@@ -152,7 +152,10 @@ SPECTACULAR_SETTINGS = {
     "OAS_VERSION": "3.0.3",
     "SERVE_PERMISSIONS": ["rest_framework.permissions.IsAdminUser"],
     "SERVE_INCLUDE_SCHEMA": True,
-    "ENUM_NAME_OVERRIDES": {"HealthStatus": ["ok"]},
+    "ENUM_NAME_OVERRIDES": {
+        "HealthStatus": ["ok"],
+        "RegistryStatus": "apps.registry.models.Status",
+    },
     "SWAGGER_UI_DIST": "SIDECAR",
     "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
 }
