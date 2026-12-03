@@ -1,0 +1,26 @@
+[
+  {
+    "model": "accounts.user",
+    "pk": "5b410731-102c-43d1-a445-9f7025040422",
+    "fields": {
+      "username": "accounts-demo-owner",
+      "email": "owner-fixture@example.test",
+      "password": "!",
+      "date_joined": "2026-12-03T08:00:00Z",
+      "role": "OWNER",
+      "is_active": true
+    }
+  },
+  {
+    "model": "accounts.user",
+    "pk": "7b148dab-3e2d-49cf-937e-184b69f782ba",
+    "fields": {
+      "username": "accounts-demo-driver",
+      "email": "driver-fixture@example.test",
+      "password": "!",
+      "date_joined": "2026-12-03T08:00:00Z",
+      "role": "DRIVER",
+      "is_active": true
+    }
+  }
+]

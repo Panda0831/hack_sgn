@@ -1,0 +1,9 @@
+**
+!backend/
+!backend/**
+!static/
+!static/**
+!templates/
+!templates/**
+!pyproject.toml
+**/__pycache__/

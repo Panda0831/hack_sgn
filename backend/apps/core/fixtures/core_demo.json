@@ -1,0 +1,15 @@
+[
+  {
+    "model": "accounts.user",
+    "pk": "b54818b0-857a-4b48-b22a-d40f45f84219",
+    "fields": {
+      "username": "core-fixture",
+      "email": "core-fixture@example.test",
+      "password": "!",
+      "date_joined": "2026-12-02T04:00:00Z",
+      "is_active": false,
+      "is_staff": false,
+      "is_superuser": false
+    }
+  }
+]
