@@ -1,0 +1,61 @@
+.access-content__eyebrow {
+  margin: 0 0 13px;
+  color: var(--color-teal);
+  font-size: 0.79rem;
+  font-weight: 700;
+}
+
+.access-content h2 {
+  margin: 0;
+  color: var(--color-ink);
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 3.1vw, 2.55rem);
+  font-weight: 600;
+  letter-spacing: -0.065em;
+  line-height: 1.18;
+  text-wrap: balance;
+}
+
+.access-content__description {
+  margin: 17px 0 0;
+  color: var(--color-ink-soft);
+  font-size: 0.95rem;
+  line-height: 1.7;
+}
+
+.access-back {
+  display: inline-flex;
+  min-height: 46px;
+  align-items: center;
+  gap: 9px;
+  margin-top: 28px;
+  color: var(--color-teal);
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.access-back svg {
+  width: 19px;
+  height: 19px;
+}
+
+.access-back:hover {
+  color: var(--color-teal-dark);
+}
+
+@media (max-width: 760px) {
+  .access-content h2 {
+    font-size: 1.65rem;
+  }
+
+  .access-content__description {
+    margin-top: 12px;
+    font-size: 0.85rem;
+  }
+
+  .access-back {
+    margin-top: 18px;
+  }
+}

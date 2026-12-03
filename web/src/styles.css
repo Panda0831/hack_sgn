@@ -1,0 +1,115 @@
+@import './app/features/auth/auth-forms.css';
+
+:root {
+  color-scheme: light;
+  font-family: 'DM Sans', 'Segoe UI', sans-serif;
+  color: #211811;
+  background: #fff8f0;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  --color-ink: #211811;
+  --color-ink-soft: #66564a;
+  --color-paper: #fff8f0;
+  --color-white: #fffdfa;
+  --color-teal: #d65f0b;
+  --color-teal-dark: #a94308;
+  --color-teal-light: #ffead8;
+  --color-sun: #ff9b2f;
+  --color-error: #a33b34;
+  --color-error-bg: #fff0ec;
+  --font-display: 'Sora', 'DM Sans', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  width: 100%;
+  height: 100%;
+  background: var(--color-paper);
+  overflow: hidden;
+}
+
+body {
+  min-width: 320px;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+app-root {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 3px solid #e66c12;
+  outline-offset: 3px;
+}
+
+::selection {
+  color: var(--color-white);
+  background: var(--color-teal-dark);
+}
+
+::view-transition-old(auth-page) {
+  animation: auth-page-leave 140ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+::view-transition-new(auth-page) {
+  animation: auth-page-enter 260ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@keyframes auth-page-leave {
+  to {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+@keyframes auth-page-enter {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  ::view-transition-old(auth-page),
+  ::view-transition-new(auth-page) {
+    animation: none;
+  }
+}

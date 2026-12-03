@@ -1,0 +1,77 @@
+:host {
+  position: relative;
+  display: block;
+  width: calc(100% + 2 * var(--story-gutter, 0px));
+  max-width: none;
+  align-self: center;
+  margin-top: auto;
+  margin-right: calc(-1 * var(--story-gutter, 0px));
+  margin-left: calc(-1 * var(--story-gutter, 0px));
+  padding-top: 24px;
+}
+
+.street-scene {
+  position: relative;
+  width: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+.street-scene__art {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: hidden;
+}
+
+.vehicle {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: vehicle-suspension 4.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.wheel {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wheel-turn 10s linear infinite;
+}
+
+.wheel--front {
+  animation-duration: 7.5s;
+}
+
+.road-markings {
+  transform-box: view-box;
+  transform-origin: 0 0;
+  animation: road-slide 8s linear infinite;
+}
+
+.scene-caption {
+  margin: 9px 0 0;
+  color: #f1c99f;
+  font-size: 0.78rem;
+  letter-spacing: 0.015em;
+  text-align: center;
+}
+
+@keyframes vehicle-suspension {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1.5px);
+  }
+}
+
+@keyframes wheel-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes road-slide {
+  to {
+    transform: translateX(-25%);
+  }
+}
