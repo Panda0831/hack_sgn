@@ -57,6 +57,7 @@ class TrafficCount(models.Model):
     duration_minutes = models.PositiveSmallIntegerField(choices=TrafficDuration)
     tuk_count = models.PositiveIntegerField()
     cyclo_count = models.PositiveIntegerField()
+    zone = models.CharField(max_length=120, blank=True, default="")
     location = gis_models.PointField(srid=4326)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -76,6 +77,10 @@ class TrafficCount(models.Model):
             models.Index(
                 fields=["agent", "started_at"],
                 name="mob_traffic_agent_start_idx",
+            ),
+            models.Index(
+                fields=["zone", "started_at"],
+                name="mob_traffic_zone_start_idx",
             ),
             models.Index(fields=["started_at"], name="mobility_traffic_start_idx"),
         ]

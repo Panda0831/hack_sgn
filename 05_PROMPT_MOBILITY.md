@@ -6,7 +6,7 @@ Copie ce prompt avec `00_INSTRUCTIONS_COMMUNES.md` et `09_CONTRATS_API.md` dans 
 Implémente de A à Z le module `mobility` dans `backend/apps/mobility/`, branche `feature/mobility`. Dépendances : accounts, registry. Respecte toutes les instructions communes et le plan v2.
 
 ## Périmètre obligatoire
-Smart Relève facultative : début/fin de service, association valide, chevauchement signalé, verrou transactionnel si nécessaire ; absence non sanctionnée. Mobility Pulse : comptage express par agent, durée positive, nombres entiers non négatifs, point GeoJSON, heure, durée 5/10/15 min. Séparer comptages et inspections. Services lecture agrégée pour analytics.
+Smart Relève facultative : début/fin de service, association valide, chevauchement signalé, verrou transactionnel si nécessaire ; absence non sanctionnée. Mobility Pulse : comptage express par agent, durée positive, nombres entiers non négatifs, point GeoJSON, heure, durée 5/10/15 min et identifiant de zone optionnel. Séparer comptages et inspections. Services lecture agrégée pour analytics.
 
 ## API à implémenter
 Implémente toutes les opérations de la section `mobility` du contrat API, avec les statuts et réponses exacts. Ne crée pas de routes implicites supplémentaires via ModelViewSet ; limiter les méthodes explicitement. Documenter paramètres, entrées, sorties et erreurs.

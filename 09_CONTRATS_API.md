@@ -758,7 +758,7 @@ Réponse :
 
 ### POST `/traffic-counts/` — 201
 Accès : police/agent municipal.
-Entrée : started_at,duration_minutes,tuk_count,cyclo_count,location.
+Entrée : started_at,duration_minutes,tuk_count,cyclo_count,location ; zone optionnelle (identifiant textuel).
 Réponse :
 ```json
 {
@@ -767,6 +767,7 @@ Réponse :
   "duration_minutes": 5,
   "tuk_count": 12,
   "cyclo_count": 8,
+  "zone": "centre",
   "location": {
     "type": "Point",
     "coordinates": [
@@ -793,6 +794,7 @@ Réponse :
       "duration_minutes": 5,
       "tuk_count": 12,
       "cyclo_count": 8,
+      "zone": "centre",
       "location": {
         "type": "Point",
         "coordinates": [

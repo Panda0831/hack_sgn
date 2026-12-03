@@ -45,8 +45,9 @@ class TrafficCountAdmin(admin.ModelAdmin):
         "duration_minutes",
         "tuk_count",
         "cyclo_count",
+        "zone",
     )
-    list_filter = ("duration_minutes", "started_at")
+    list_filter = ("duration_minutes", "zone", "started_at")
     search_fields = ("id", "agent__email")
     readonly_fields = (
         "id",
@@ -55,6 +56,7 @@ class TrafficCountAdmin(admin.ModelAdmin):
         "duration_minutes",
         "tuk_count",
         "cyclo_count",
+        "zone",
         "location",
         "created_at",
     )

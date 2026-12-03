@@ -30,3 +30,26 @@ def shifts_for(user):
 
 def traffic_counts_for():
     return TrafficCount.objects.select_related("agent")
+
+
+def traffic_counts_for_analytics(
+    *,
+    started_from=None,
+    started_before=None,
+    zone=None,
+):
+    queryset = TrafficCount.objects.only(
+        "id",
+        "started_at",
+        "tuk_count",
+        "cyclo_count",
+        "zone",
+        "location",
+    )
+    if started_from is not None:
+        queryset = queryset.filter(started_at__gte=started_from)
+    if started_before is not None:
+        queryset = queryset.filter(started_at__lt=started_before)
+    if zone is not None:
+        queryset = queryset.filter(zone=zone.strip().casefold())
+    return queryset.order_by("started_at", "id")

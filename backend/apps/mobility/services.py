@@ -174,6 +174,7 @@ def create_traffic_count(
     tuk_count,
     cyclo_count,
     location,
+    zone="",
 ):
     _require_role(actor, TRAFFIC_WRITE_ROLES)
     if timezone.is_naive(started_at):
@@ -184,17 +185,25 @@ def create_traffic_count(
         duration_minutes=duration_minutes,
         tuk_count=tuk_count,
         cyclo_count=cyclo_count,
+        zone=zone.strip().casefold(),
         location=location,
     )
 
 
-def aggregate_traffic_counts(*, started_from=None, started_before=None):
+def aggregate_traffic_counts(
+    *,
+    started_from=None,
+    started_before=None,
+    zone=None,
+):
     """Aggregate Mobility Pulse records only; inspections are not traffic counts."""
     queryset = TrafficCount.objects.all()
     if started_from is not None:
         queryset = queryset.filter(started_at__gte=started_from)
     if started_before is not None:
         queryset = queryset.filter(started_at__lt=started_before)
+    if zone is not None:
+        queryset = queryset.filter(zone=zone.strip().casefold())
     return queryset.aggregate(
         count=Count("id"),
         duration_minutes=Coalesce(Sum("duration_minutes"), 0),

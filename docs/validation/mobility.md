@@ -9,8 +9,10 @@ Registry ; aucun modèle concurrent n'a été ajouté à ces modules.
 
 La migration `mobility/0001_initial` crée `Shift` et `TrafficCount`, avec
 contraintes temporelles et numériques, index de lecture et point PostGIS SRID
-4326. Elle dépend de `registry/0002_secure_registry_updates` et du modèle
-utilisateur configuré.
+4326. La migration additive `mobility/0002_trafficcount_zone_and_more` ajoute
+l'identifiant textuel facultatif `zone` et son index pour les agrégations
+Analytics. Ces migrations dépendent de `registry/0002_secure_registry_updates`
+et du modèle utilisateur configuré.
 
 ## API et interfaces
 
@@ -21,7 +23,8 @@ utilisateur configuré.
 - `GET /api/v1/shifts/` — liste paginée filtrée pour le chauffeur, le propriétaire
   concerné ou la mairie.
 - `POST /api/v1/traffic-counts/` — police ou agent municipal ; durée 5/10/15,
-  nombres entiers non négatifs et point GeoJSON valide (201).
+  nombres entiers non négatifs, point GeoJSON valide et identifiant `zone`
+  optionnel (201).
 - `GET /api/v1/traffic-counts/` — liste paginée pour police, mairie et décideur.
 
 Les services métier publics sont `start_shift`, `end_shift`,
@@ -59,9 +62,14 @@ Content-Type: application/json
   "duration_minutes":5,
   "tuk_count":12,
   "cyclo_count":8,
+  "zone":"centre",
   "location":{"type":"Point","coordinates":[49.4,-18.15]}
 }
 ```
+
+`zone` est un identifiant textuel déclaré par le collecteur, normalisé sans
+différencier la casse et renvoyé dans les réponses. Les anciennes requêtes sans
+zone restent acceptées ; aucune zone n'est inférée à partir des coordonnées.
 
 Les erreurs suivent le format Core : validation 400, authentification 401,
 permissions 403, ressource hors périmètre 404 et affectation/rejeu incompatible
@@ -76,9 +84,9 @@ Environnement : Docker Compose et PostgreSQL/PostGIS.
 | `python manage.py check` | Réussi |
 | `python manage.py makemigrations --check --dry-run` | Réussi, aucune dérive |
 | `python manage.py migrate` | Réussi, aucune migration en attente |
-| `python manage.py showmigrations mobility` | `0001_initial` appliquée |
-| `pytest apps/mobility/test_api.py -q` | 22 tests réussis |
-| `pytest` | 128 tests backend réussis |
+| `python manage.py showmigrations mobility` | `0001_initial` et `0002_trafficcount_zone_and_more` appliquées |
+| `pytest apps/analytics/test_api.py apps/mobility/test_api.py -q` | 34 tests réussis |
+| `pytest` | 140 tests backend réussis |
 | `ruff check .` | Réussi |
 | `python manage.py spectacular --file /tmp/schema.yaml --validate` | Réussi |
 | `GET /api/v1/health/` | `status=ok`, `database=ok` |

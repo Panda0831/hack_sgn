@@ -1,0 +1,265 @@
+from datetime import UTC, datetime, time, timedelta
+from uuid import NAMESPACE_URL, UUID, uuid5
+
+from apps.analytics import selectors
+from apps.mobility.models import Shift
+from apps.mobility.services import aggregate_traffic_counts
+from apps.registry.models import Assignment, Document, Vehicle
+from apps.registry.services import find_duplicate_records, get_compliance_status
+
+OVERVIEW_LIMITATIONS = [
+    "Statuts calculés à la date de la requête.",
+    "La période filtre la date de création des véhicules, pas un état historique.",
+    "La conformité inconnue n'est pas assimilée à conforme.",
+    "La zone des véhicules provient du libellé déclaré au registre.",
+]
+OBSERVATION_LIMITATIONS = ["Observations partielles."]
+SIMULATION_LIMITATIONS = [
+    "Scénario arithmétique, pas une recommandation automatique."
+]
+
+
+def _period(from_date, to_date):
+    return {"from": from_date, "to": to_date}
+
+
+def get_overview(*, actor, from_date, to_date, zone=None):
+    vehicles = selectors.active_vehicles_for(
+        actor=actor,
+        from_date=from_date,
+        to_date=to_date,
+        zone=zone,
+    )
+    compliant = non_compliant = unknown = 0
+    for vehicle in vehicles:
+        state = get_compliance_status(vehicle)
+        if state is True:
+            compliant += 1
+        elif state is False:
+            non_compliant += 1
+        else:
+            unknown += 1
+    return {
+        "period": _period(from_date, to_date),
+        "limitations": OVERVIEW_LIMITATIONS,
+        "active_vehicles": compliant + non_compliant + unknown,
+        "compliant": compliant,
+        "non_compliant": non_compliant,
+        "unknown": unknown,
+    }
+
+
+def get_heatmap(*, actor, from_date, to_date, source):
+    locations = {}
+    if source == "inspections":
+        for inspection in selectors.inspections_in_period(
+            actor=actor,
+            from_date=from_date,
+            to_date=to_date,
+        ):
+            point = inspection.location
+            key = (point.x, point.y)
+            locations[key] = locations.get(key, 0) + 1
+        source_limitations = [
+            "Une inspection représente une observation, pas un comptage du trafic."
+        ]
+    else:
+        for count in selectors.traffic_counts_in_period(
+            from_date=from_date,
+            to_date=to_date,
+        ):
+            point = count.location
+            key = (point.x, point.y)
+            locations[key] = locations.get(key, 0) + count.tuk_count + count.cyclo_count
+        source_limitations = [
+            "Le compte est la somme des deux catégories aux coordonnées identiques."
+        ]
+
+    features = [
+        {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [longitude, latitude]},
+            "properties": {"count": count},
+        }
+        for (longitude, latitude), count in sorted(locations.items())
+    ]
+    return {
+        "period": _period(from_date, to_date),
+        "limitations": [*OBSERVATION_LIMITATIONS, *source_limitations],
+        "source": source,
+        "features": {"type": "FeatureCollection", "features": features},
+    }
+
+
+def _date_in_period(value, from_date, to_date):
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return from_date <= value.astimezone(UTC).date() <= to_date
+
+
+def _anomaly_id(*, anomaly_type, references):
+    refs = ":".join(sorted(str(reference) for reference in references))
+    return uuid5(NAMESPACE_URL, f"mobi501:analytics:{anomaly_type}:{refs}")
+
+
+def _new_anomaly(*, anomaly_type, reference_id, peer_id=None):
+    references = (reference_id,) if peer_id is None else (reference_id, peer_id)
+    return {
+        "id": _anomaly_id(anomaly_type=anomaly_type, references=references),
+        "type": anomaly_type,
+        "reference_id": UUID(str(reference_id)),
+        "status": "SUSPECTED",
+    }
+
+
+def _duplicate_group_anomalies(
+    *,
+    groups,
+    model,
+    anomaly_type,
+    from_date,
+    to_date,
+):
+    ids = {identifier for group in groups for identifier in group["ids"]}
+    timestamps = {
+        str(pk): created_at
+        for pk, created_at in model.objects.filter(pk__in=ids).values_list(
+            "pk", "created_at"
+        )
+    }
+    results = []
+    for group in groups:
+        members = [
+            identifier for identifier in group["ids"] if identifier in timestamps
+        ]
+        ordered = sorted(
+            members,
+            key=lambda identifier: (timestamps[identifier], identifier),
+        )
+        if len(ordered) < 2:
+            continue
+        canonical = ordered[0]
+        for identifier in ordered[1:]:
+            if _date_in_period(timestamps[identifier], from_date, to_date):
+                results.append(
+                    _new_anomaly(
+                        anomaly_type=anomaly_type,
+                        reference_id=identifier,
+                        peer_id=canonical,
+                    )
+                )
+    return results
+
+
+def _overlapping_assignment_anomalies(groups, *, from_date, to_date):
+    ids = {identifier for group in groups for identifier in group["ids"]}
+    assignments = {
+        str(assignment.pk): assignment
+        for assignment in Assignment.objects.filter(pk__in=ids)
+    }
+    results = []
+    for group in groups:
+        members = [assignments[identifier] for identifier in group["ids"] if identifier in assignments]
+        if len(members) < 2:
+            continue
+        first, second = sorted(members, key=lambda assignment: (assignment.starts_at, str(assignment.pk)))
+        overlap_start = second.starts_at
+        overlap_end = min(
+            (
+                assignment.ends_at
+                for assignment in members
+                if assignment.ends_at is not None
+            ),
+            default=None,
+        )
+        if overlap_end is not None and overlap_start >= overlap_end:
+            continue
+        if _date_in_period(overlap_start, from_date, to_date):
+            results.append(
+                _new_anomaly(
+                    anomaly_type="OVERLAPPING_ASSIGNMENT",
+                    reference_id=second.pk,
+                    peer_id=first.pk,
+                )
+            )
+    return results
+
+
+def get_anomalies(*, from_date, to_date):
+    duplicates = find_duplicate_records()
+    anomalies = []
+    anomalies.extend(
+        _duplicate_group_anomalies(
+            groups=duplicates["vehicles"],
+            model=Vehicle,
+            anomaly_type="DUPLICATE_REGISTRATION",
+            from_date=from_date,
+            to_date=to_date,
+        )
+    )
+    anomalies.extend(
+        _duplicate_group_anomalies(
+            groups=duplicates["documents"],
+            model=Document,
+            anomaly_type="DUPLICATE_DOCUMENT",
+            from_date=from_date,
+            to_date=to_date,
+        )
+    )
+    anomalies.extend(
+        _overlapping_assignment_anomalies(
+            duplicates["assignments"],
+            from_date=from_date,
+            to_date=to_date,
+        )
+    )
+
+    start = datetime.combine(from_date, time.min, tzinfo=UTC)
+    until = datetime.combine(to_date + timedelta(days=1), time.min, tzinfo=UTC)
+    anomalies.extend(
+        _new_anomaly(anomaly_type="OVERLAPPING_SHIFT", reference_id=shift_id)
+        for shift_id in Shift.objects.filter(
+            overlap_detected=True,
+            started_at__gte=start,
+            started_at__lt=until,
+        ).values_list("id", flat=True)
+    )
+    return sorted(
+        anomalies,
+        key=lambda anomaly: (
+            anomaly["type"],
+            str(anomaly["reference_id"]),
+            str(anomaly["id"]),
+        ),
+    )
+
+
+def get_traffic_summary(*, from_date, to_date, zone=None):
+    start, until = selectors.period_bounds(from_date, to_date)
+    totals = aggregate_traffic_counts(
+        started_from=start,
+        started_before=until,
+        zone=zone,
+    )
+    return {
+        "period": _period(from_date, to_date),
+        "limitations": [
+            *OBSERVATION_LIMITATIONS,
+            "Totaux limités aux minutes observées ; aucune extrapolation n'est calculée.",
+            "La zone est l'identifiant déclaré lors du comptage, sans découpage par polygone.",
+        ],
+        "observations": totals["count"],
+        "tuk_count": totals["tuk_count"],
+        "cyclo_count": totals["cyclo_count"],
+        "observed_minutes": totals["duration_minutes"],
+    }
+
+
+def simulate_quota(*, actor, proposed_quota):
+    current_active = selectors.active_vehicle_count(actor)
+    return {
+        "current_active": current_active,
+        "proposed_quota": proposed_quota,
+        "difference": proposed_quota - current_active,
+        "limitations": SIMULATION_LIMITATIONS,
+    }

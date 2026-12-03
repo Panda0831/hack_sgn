@@ -96,7 +96,17 @@ class TrafficCountCreateSerializer(StrictInputMixin, serializers.Serializer):
     duration_minutes = serializers.ChoiceField(choices=TrafficDuration.choices)
     tuk_count = serializers.IntegerField(min_value=0)
     cyclo_count = serializers.IntegerField(min_value=0)
+    zone = serializers.CharField(
+        required=False,
+        default="",
+        max_length=120,
+        allow_blank=True,
+        trim_whitespace=True,
+    )
     location = GeoJSONPointField()
+
+    def validate_zone(self, value):
+        return value.casefold()
 
 
 class TrafficCountSerializer(serializers.ModelSerializer):
@@ -110,6 +120,7 @@ class TrafficCountSerializer(serializers.ModelSerializer):
             "duration_minutes",
             "tuk_count",
             "cyclo_count",
+            "zone",
             "location",
         )
         read_only_fields = fields

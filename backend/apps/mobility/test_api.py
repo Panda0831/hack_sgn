@@ -29,6 +29,7 @@ def _traffic_count_payload(**overrides):
         "duration_minutes": 5,
         "tuk_count": 12,
         "cyclo_count": 8,
+        "zone": "CENTRE",
         "location": {"type": "Point", "coordinates": [49.4, -18.15]},
     }
     return {**payload, **overrides}
@@ -295,12 +296,14 @@ def test_traffic_count_create_read_and_aggregate(
         "duration_minutes",
         "tuk_count",
         "cyclo_count",
+        "zone",
         "location",
     }
     assert first.json()["location"] == {
         "type": "Point",
         "coordinates": [49.4, -18.15],
     }
+    assert first.json()["zone"] == "centre"
 
     client.force_authenticate(municipal_agent_user)
     second = client.post(
@@ -310,6 +313,7 @@ def test_traffic_count_create_read_and_aggregate(
             duration_minutes=10,
             tuk_count=3,
             cyclo_count=2,
+            zone="NORTH",
         ),
         format="json",
     )
@@ -327,7 +331,24 @@ def test_traffic_count_create_read_and_aggregate(
         "tuk_count": 15,
         "cyclo_count": 10,
     }
+    assert aggregate_traffic_counts(zone="CENTRE") == {
+        "count": 1,
+        "duration_minutes": 5,
+        "tuk_count": 12,
+        "cyclo_count": 8,
+    }
     assert TrafficCount.objects.count() == 2
+
+
+def test_traffic_count_zone_remains_optional_for_existing_clients(
+    client, police_user
+):
+    payload = _traffic_count_payload()
+    payload.pop("zone")
+    client.force_authenticate(police_user)
+    response = client.post("/api/v1/traffic-counts/", payload, format="json")
+    assert response.status_code == 201
+    assert response.json()["zone"] == ""
 
 
 @pytest.mark.parametrize("duration", [5, 10, 15])
