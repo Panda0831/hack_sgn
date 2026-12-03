@@ -1,2 +1,11 @@
+from django.urls import path
+
+from apps.accounts import api
+
 app_name = "accounts_api"
-urlpatterns = []
+urlpatterns = [
+    path("auth/register/", api.RegisterView.as_view(), name="register"),
+    path("auth/login/", api.LoginView.as_view(), name="login"),
+    path("auth/refresh/", api.RefreshView.as_view(), name="refresh"),
+    path("auth/me/", api.MeView.as_view(), name="me"),
+]

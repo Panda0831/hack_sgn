@@ -3,6 +3,130 @@ info:
   title: Mobi501
   version: '1.0'
 paths:
+  /api/v1/auth/login/:
+    post:
+      operationId: v1_auth_login_create
+      description: Connexion par e-mail. Dix requêtes par minute et par adresse réseau
+        directe.
+      tags:
+      - accounts
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Login'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/auth/me/:
+    get:
+      operationId: v1_auth_me_retrieve
+      description: Renvoie uniquement le compte identifié par le jeton d’accès Bearer.
+      tags:
+      - accounts
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/auth/refresh/:
+    post:
+      operationId: v1_auth_refresh_create
+      description: Renouvelle la paire JWT et invalide le refresh consommé.
+      tags:
+      - accounts
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Refresh'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/auth/register/:
+    post:
+      operationId: v1_auth_register_create
+      description: Inscrit un propriétaire ou un chauffeur. L’e-mail est unique et
+        normalisé.
+      tags:
+      - accounts
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Register'
+        required: true
+      security:
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
   /api/v1/health/:
     get:
       operationId: v1_health_retrieve
@@ -65,6 +189,41 @@ paths:
           description: ''
 components:
   schemas:
+    Account:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        role:
+          allOf:
+          - $ref: '#/components/schemas/AccountRoleEnum'
+          readOnly: true
+      required:
+      - email
+      - id
+      - role
+    AccountRoleEnum:
+      enum:
+      - OWNER
+      - DRIVER
+      - MUNICIPAL_AGENT
+      - POLICE
+      - DECISION_MAKER
+      - ADMIN
+      type: string
+      description: |-
+        * `OWNER` - Propriétaire
+        * `DRIVER` - Chauffeur
+        * `MUNICIPAL_AGENT` - Agent municipal
+        * `POLICE` - Agent de contrôle
+        * `DECISION_MAKER` - Décideur municipal
+        * `ADMIN` - Administrateur
     Error:
       type: object
       properties:
@@ -94,6 +253,64 @@ components:
       - ok
       type: string
       description: '* `ok` - ok'
+    Login:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          writeOnly: true
+          maxLength: 4096
+      required:
+      - email
+      - password
+    Refresh:
+      type: object
+      properties:
+        refresh:
+          type: string
+          writeOnly: true
+          maxLength: 8192
+      required:
+      - refresh
+    Register:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          writeOnly: true
+          maxLength: 4096
+        role:
+          $ref: '#/components/schemas/RegisterRoleEnum'
+      required:
+      - email
+      - password
+      - role
+    RegisterRoleEnum:
+      enum:
+      - OWNER
+      - DRIVER
+      type: string
+      description: |-
+        * `OWNER` - OWNER
+        * `DRIVER` - DRIVER
+    TokenPair:
+      type: object
+      properties:
+        access:
+          type: string
+        refresh:
+          type: string
+      required:
+      - access
+      - refresh
   securitySchemes:
     cookieAuth:
       type: apiKey
