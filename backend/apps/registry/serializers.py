@@ -20,6 +20,7 @@ from apps.registry.services import (
     register_owner,
     update_assignment,
     update_document,
+    update_profile,
     update_vehicle,
 )
 
@@ -42,7 +43,7 @@ class OwnerSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Owner
-        fields = ("id", "user_id", "status")
+        fields = ("id", "user_id", "status", "first_name", "last_name", "phone")
         read_only_fields = fields
 
 
@@ -51,7 +52,7 @@ class DriverSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Driver
-        fields = ("id", "user_id", "status")
+        fields = ("id", "user_id", "status", "first_name", "last_name", "phone")
         read_only_fields = fields
 
 
@@ -105,11 +106,15 @@ class DriverCreateSerializer(StrictInputMixin, serializers.Serializer):
         return register_driver(user=self.context["request"].user)
 
 
-class EmptyUpdateSerializer(StrictInputMixin, serializers.Serializer):
-    """Les profils Owner/Driver n’exposent aucun champ métier modifiable."""
+class ProfileUpdateSerializer(StrictInputMixin, serializers.Serializer):
+    first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    phone = serializers.RegexField(
+        r"^\+?[0-9 ()-]{3,32}$", max_length=32, required=False, allow_blank=True
+    )
 
     def update(self, instance, validated_data):
-        return instance
+        return update_profile(actor=self.context["request"].user, profile=instance, **validated_data)
 
 
 class VehicleCreateSerializer(StrictInputMixin, serializers.Serializer):

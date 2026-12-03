@@ -1,4 +1,5 @@
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 from django.conf import settings
@@ -74,3 +75,14 @@ def validate_upload(upload, *, images_only=False):
                 raise ValidationError("Seules les images JPEG ou PNG sont acceptées.")
             return extension
     raise ValidationError("Format non pris en charge : PDF, JPEG ou PNG attendu.")
+
+
+@contextmanager
+def cleanup_failed_upload(field, previous_name=""):
+    """Remove a newly written file when its database write fails."""
+    try:
+        yield
+    except Exception:
+        if field._committed and field.name and field.name != previous_name:
+            field.storage.delete(field.name)
+        raise

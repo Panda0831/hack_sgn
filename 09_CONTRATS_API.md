@@ -107,6 +107,9 @@ Réponse :
     {
       "id": "b54818b0-857a-4b48-b22a-d40f45f84219",
       "user_id": "c7808e54-1925-423f-8a39-efb2e08e0351",
+      "first_name": "Demo",
+      "last_name": "Fictif",
+      "phone": "+261 34 00 000 00",
       "status": "ACTIVE"
     }
   ]
@@ -121,6 +124,9 @@ Réponse :
 {
   "id": "b54818b0-857a-4b48-b22a-d40f45f84219",
   "user_id": "c7808e54-1925-423f-8a39-efb2e08e0351",
+  "first_name": "Demo",
+  "last_name": "Fictif",
+  "phone": "+261 34 00 000 00",
   "status": "ACTIVE"
 }
 ```
@@ -133,18 +139,24 @@ Réponse :
 {
   "id": "b54818b0-857a-4b48-b22a-d40f45f84219",
   "user_id": "c7808e54-1925-423f-8a39-efb2e08e0351",
+  "first_name": "Demo",
+  "last_name": "Fictif",
+  "phone": "+261 34 00 000 00",
   "status": "ACTIVE"
 }
 ```
 
 ### PATCH `/owners/{id}/` — 200
 Accès : propriétaire/chauffeur concerné ou mairie selon opération ; police lecture minimale via control.
-Entrée : champs métier modifiables seulement ; statut exclu.
+Entrée : first_name et last_name (150 caractères maximum), phone (32 caractères maximum, chiffres, espaces, parenthèses, tirets et + initial). Champs facultatifs et effaçables avec une chaîne vide ; statut exclu.
 Réponse :
 ```json
 {
   "id": "b54818b0-857a-4b48-b22a-d40f45f84219",
   "user_id": "c7808e54-1925-423f-8a39-efb2e08e0351",
+  "first_name": "Demo",
+  "last_name": "Fictif",
+  "phone": "+261 34 00 000 00",
   "status": "ACTIVE"
 }
 ```
@@ -157,6 +169,9 @@ Réponse :
 {
   "id": "b54818b0-857a-4b48-b22a-d40f45f84219",
   "user_id": "c7808e54-1925-423f-8a39-efb2e08e0351",
+  "first_name": "Demo",
+  "last_name": "Fictif",
+  "phone": "+261 34 00 000 00",
   "status": "ACTIVE"
 }
 ```
@@ -174,6 +189,9 @@ Réponse :
     {
       "id": "c7808e54-1925-423f-8a39-efb2e08e0351",
       "user_id": "b54818b0-857a-4b48-b22a-d40f45f84219",
+      "first_name": "Demo",
+      "last_name": "Fictif",
+      "phone": "+261 34 00 000 00",
       "status": "ACTIVE"
     }
   ]
@@ -188,6 +206,9 @@ Réponse :
 {
   "id": "c7808e54-1925-423f-8a39-efb2e08e0351",
   "user_id": "b54818b0-857a-4b48-b22a-d40f45f84219",
+  "first_name": "Demo",
+  "last_name": "Fictif",
+  "phone": "+261 34 00 000 00",
   "status": "ACTIVE"
 }
 ```
@@ -200,18 +221,24 @@ Réponse :
 {
   "id": "c7808e54-1925-423f-8a39-efb2e08e0351",
   "user_id": "b54818b0-857a-4b48-b22a-d40f45f84219",
+  "first_name": "Demo",
+  "last_name": "Fictif",
+  "phone": "+261 34 00 000 00",
   "status": "ACTIVE"
 }
 ```
 
 ### PATCH `/drivers/{id}/` — 200
 Accès : propriétaire/chauffeur concerné ou mairie selon opération ; police lecture minimale via control.
-Entrée : champs métier modifiables seulement ; statut exclu.
+Entrée : first_name et last_name (150 caractères maximum), phone (32 caractères maximum, chiffres, espaces, parenthèses, tirets et + initial). Champs facultatifs et effaçables avec une chaîne vide ; statut exclu.
 Réponse :
 ```json
 {
   "id": "c7808e54-1925-423f-8a39-efb2e08e0351",
   "user_id": "b54818b0-857a-4b48-b22a-d40f45f84219",
+  "first_name": "Demo",
+  "last_name": "Fictif",
+  "phone": "+261 34 00 000 00",
   "status": "ACTIVE"
 }
 ```
@@ -224,6 +251,9 @@ Réponse :
 {
   "id": "c7808e54-1925-423f-8a39-efb2e08e0351",
   "user_id": "b54818b0-857a-4b48-b22a-d40f45f84219",
+  "first_name": "Demo",
+  "last_name": "Fictif",
+  "phone": "+261 34 00 000 00",
   "status": "ACTIVE"
 }
 ```

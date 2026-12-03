@@ -1,3 +1,4 @@
+import re
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
@@ -26,9 +27,10 @@ from apps.registry.selectors import (
     writable_assignments_for,
     writable_documents_for,
     writable_drivers_for,
+    writable_owners_for,
     writable_vehicles_for,
 )
-from apps.registry.storage import validate_upload
+from apps.registry.storage import cleanup_failed_upload, validate_upload
 
 UNSET = object()
 ACTIVE_DOCUMENT_STATUSES = (Status.PENDING, Status.ACTIVE)
@@ -47,7 +49,7 @@ def _clean_plate(value):
 
 
 def _plate_key(value):
-    return "".join(character for character in (value or "").upper() if character.isalnum())
+    return re.sub(r"[^A-Z0-9]", "", (value or "").upper())
 
 
 def _ensure_unique_plate(value, *, exclude_pk=None):
@@ -129,6 +131,7 @@ def create_vehicle(*, actor, registration_number, type, declared_zone=""):
         raise Conflict() from exc
 
 
+@transaction.atomic
 def update_vehicle(
     *,
     actor,
@@ -136,9 +139,11 @@ def update_vehicle(
     registration_number=None,
     declared_zone=None,
     type=None,
+    photo=None,
 ):
     if not writable_vehicles_for(actor).filter(pk=vehicle.pk).exists():
         raise NotFound()
+    vehicle = Vehicle.objects.select_for_update().get(pk=vehicle.pk)
     if type is not None and type != vehicle.type:
         raise ValidationError({"type": ["Le type n’est pas modifiable."]})
     if registration_number is not None:
@@ -148,8 +153,17 @@ def update_vehicle(
         vehicle.registration_number = plate
     if declared_zone is not None:
         vehicle.declared_zone = declared_zone.strip()
+    previous_photo = vehicle.photo.name
+    if photo is not None:
+        try:
+            extension = validate_upload(photo, images_only=True)
+        except DjangoValidationError as exc:
+            raise ValidationError({"photo": exc.messages}) from exc
+        photo.name = f"photo{extension}"
+        vehicle.photo = photo
     try:
-        vehicle.save()
+        with cleanup_failed_upload(vehicle.photo, previous_photo):
+            vehicle.save()
     except IntegrityError as exc:
         raise Conflict() from exc
     return vehicle
@@ -175,33 +189,35 @@ def create_document(*, actor, type, expires_on, file, vehicle_id=None, driver_id
         vehicle = None
     extension = _validate_file(file)
     file.name = f"upload{extension}"
+    document = Document(
+        vehicle=vehicle, driver=driver, type=type, expires_on=expires_on,
+        file=file, uploaded_by=actor,
+    )
     try:
-        with transaction.atomic():
-            return Document.objects.create(
-                vehicle=vehicle,
-                driver=driver,
-                type=type,
-                expires_on=expires_on,
-                file=file,
-                uploaded_by=actor,
-            )
+        with cleanup_failed_upload(document.file), transaction.atomic():
+            document.save(force_insert=True)
+        return document
     except IntegrityError as exc:
         raise Conflict() from exc
 
 
+@transaction.atomic
 def update_document(*, actor, document, expires_on=None, file=None):
     if not writable_documents_for(actor).filter(pk=document.pk).exists():
         raise NotFound()
+    document = Document.objects.select_for_update().get(pk=document.pk)
     if document.status != Status.PENDING and (expires_on is not None or file is not None):
         raise Conflict()
     if expires_on is not None:
         document.expires_on = expires_on
+    previous_file = document.file.name
     if file is not None:
         extension = _validate_file(file)
         file.name = f"upload{extension}"
         document.file = file
     try:
-        document.save()
+        with cleanup_failed_upload(document.file, previous_file):
+            document.save()
     except IntegrityError as exc:
         raise Conflict() from exc
     return document
@@ -240,6 +256,7 @@ def create_assignment(
     return assignment
 
 
+@transaction.atomic
 def update_assignment(
     *,
     actor,
@@ -249,8 +266,15 @@ def update_assignment(
 ):
     if not writable_assignments_for(actor).filter(pk=assignment.pk).exists():
         raise NotFound()
-    if get_user_role(actor) == UserRole.DRIVER and starts_at is not None:
-        raise PermissionDenied()
+    assignment = Assignment.objects.select_for_update().get(pk=assignment.pk)
+    if get_user_role(actor) == UserRole.DRIVER:
+        if starts_at is not None:
+            raise PermissionDenied()
+        if ends_at is not UNSET:
+            if ends_at is None or ends_at > timezone.now():
+                raise PermissionDenied()
+            if assignment.ends_at is not None and ends_at > assignment.ends_at:
+                raise PermissionDenied()
     if starts_at is not None:
         assignment.starts_at = starts_at
     if ends_at is not UNSET:
@@ -264,6 +288,7 @@ def update_assignment(
 
 
 def validate_registry_object(*, obj, actor, decision, reason=""):
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
     if decision not in Decision.values:
         raise ValidationError({"decision": ["Décision inconnue."]})
     reason = (reason or "").strip()
@@ -294,7 +319,7 @@ def validate_registry_object(*, obj, actor, decision, reason=""):
             reason=reason,
             actor=actor,
         )
-        emit_validation(entity_type, locked.pk, decision, locked.status)
+        emit_validation(locked, decision)
     return locked
 
 
@@ -349,7 +374,23 @@ def get_driver_snapshot(driver):
     }
 
 
-def verify_assignment(vehicle, driver, at=None):
+def verify_assignment(vehicle=None, driver=None, at=None, *, vehicle_id=None, driver_id=None):
+    canonical = vehicle_id is not None or driver_id is not None
+    if canonical:
+        vehicle = Vehicle.objects.filter(pk=vehicle_id).first()
+        driver = Driver.objects.filter(pk=driver_id).first()
+        if vehicle is None or driver is None:
+            return {"status": "UNKNOWN", "reason_code": "RECORD_NOT_FOUND"}
+    result = _assignment_details(vehicle, driver, at)
+    if canonical:
+        return {
+            "status": "VALID" if result["is_valid"] else "INVALID",
+            "reason_code": result["reason_codes"][0] if result["reason_codes"] else "ASSIGNMENT_ACTIVE",
+        }
+    return result
+
+
+def _assignment_details(vehicle, driver, at=None):
     moment = _as_datetime(at)
     reasons = []
     if vehicle.status != Status.ACTIVE:
@@ -465,3 +506,17 @@ def get_expiring_documents(days=30, at=None):
         .select_related("vehicle", "driver")
         .order_by("expires_on", "pk")
     )
+
+
+@transaction.atomic
+def update_profile(*, actor, profile, **fields):
+    queryset = writable_owners_for(actor) if isinstance(profile, Owner) else writable_drivers_for(actor)
+    locked = queryset.select_for_update().filter(pk=profile.pk).first()
+    if locked is None:
+        raise NotFound()
+    for field, value in fields.items():
+        if field not in {"first_name", "last_name", "phone"}:
+            raise ValidationError({field: ["Champ non autorisé."]})
+        setattr(locked, field, value)
+    locked.save(update_fields=[*fields, "updated_at"])
+    return locked

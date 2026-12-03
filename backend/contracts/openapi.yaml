@@ -795,7 +795,7 @@ paths:
           description: ''
     patch:
       operationId: v1_drivers_partial_update
-      description: Aucun champ métier n’est modifiable sur ce profil.
+      description: Modifie le prénom, le nom et le téléphone du profil courant.
       parameters:
       - in: path
         name: id
@@ -805,6 +805,17 @@ paths:
         required: true
       tags:
       - registry
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedProfileUpdate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedProfileUpdate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedProfileUpdate'
       security:
       - jwtAuth: []
       responses:
@@ -1083,7 +1094,7 @@ paths:
           description: ''
     patch:
       operationId: v1_owners_partial_update
-      description: Aucun champ métier n’est modifiable sur ce profil.
+      description: Modifie le prénom, le nom et le téléphone du profil courant.
       parameters:
       - in: path
         name: id
@@ -1093,6 +1104,17 @@ paths:
         required: true
       tags:
       - registry
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedProfileUpdate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedProfileUpdate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedProfileUpdate'
       security:
       - jwtAuth: []
       responses:
@@ -1723,8 +1745,20 @@ components:
           allOf:
           - $ref: '#/components/schemas/RegistryStatus'
           readOnly: true
+        first_name:
+          type: string
+          readOnly: true
+        last_name:
+          type: string
+          readOnly: true
+        phone:
+          type: string
+          readOnly: true
       required:
+      - first_name
       - id
+      - last_name
+      - phone
       - status
       - user_id
     Error:
@@ -1785,8 +1819,20 @@ components:
           allOf:
           - $ref: '#/components/schemas/RegistryStatus'
           readOnly: true
+        first_name:
+          type: string
+          readOnly: true
+        last_name:
+          type: string
+          readOnly: true
+        phone:
+          type: string
+          readOnly: true
       required:
+      - first_name
       - id
+      - last_name
+      - phone
       - status
       - user_id
     PaginatedAssignmentList:
@@ -1926,6 +1972,23 @@ components:
           type: string
           format: uri
           nullable: true
+    PatchedProfileUpdate:
+      type: object
+      description: Refuse les champs non prévus au contrat.
+      properties:
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+        phone:
+          oneOf:
+          - type: string
+            maxLength: 32
+            pattern: ^\+?[0-9 ()-]{3,32}$
+          - type: string
+            maxLength: 0
     PatchedVehicleUpdate:
       type: object
       description: Refuse les champs non prévus au contrat.

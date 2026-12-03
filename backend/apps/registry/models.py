@@ -3,7 +3,7 @@ import uuid
 from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
-from django.db.models.functions import Lower
+from django.db.models.functions import Lower, Upper
 
 from apps.registry.storage import document_upload_to, photo_upload_to, private_storage
 
@@ -43,7 +43,16 @@ class TimestampedModel(models.Model):
         ordering = ("-created_at", "id")
 
 
-class Owner(TimestampedModel):
+class PersonProfile(TimestampedModel):
+    first_name = models.CharField(max_length=150, blank=True, default="")
+    last_name = models.CharField(max_length=150, blank=True, default="")
+    phone = models.CharField(max_length=32, blank=True, default="")
+
+    class Meta(TimestampedModel.Meta):
+        abstract = True
+
+
+class Owner(PersonProfile):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -61,7 +70,7 @@ class Owner(TimestampedModel):
         indexes = [models.Index(fields=["status"], name="registry_owner_status_idx")]
 
 
-class Driver(TimestampedModel):
+class Driver(PersonProfile):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -105,6 +114,14 @@ class Vehicle(TimestampedModel):
             models.CheckConstraint(
                 condition=~Q(registration_number=""),
                 name="registry_vehicle_plate_present",
+            ),
+            models.UniqueConstraint(
+                models.Func(
+                    Upper("registration_number"), models.Value("[^A-Z0-9]"),
+                    models.Value(""), models.Value("g"),
+                    function="REGEXP_REPLACE", output_field=models.CharField(),
+                ),
+                name="registry_vehicle_plate_normalized_unique",
             ),
             models.UniqueConstraint(
                 Lower("registration_number"),

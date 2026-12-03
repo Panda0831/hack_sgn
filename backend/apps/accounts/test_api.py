@@ -208,15 +208,15 @@ def test_role_and_object_permissions_and_admin():
 @pytest.mark.django_db(transaction=True)
 def test_migration_preserves_core_users():
     before = [("accounts", "0001_initial")]
-    after = [("accounts", "0002_user_role")]
     executor = MigrationExecutor(connection)
+    latest = executor.loader.graph.leaf_nodes()
     executor.migrate(before)
     try:
         old = executor.loader.project_state(before).apps.get_model("accounts", "User")
         ordinary = old.objects.create(username="old", email="old@example.test", is_staff=True)
         root = old.objects.create(username="root", email="root@example.test", is_superuser=True)
     finally:
-        MigrationExecutor(connection).migrate(after)
+        MigrationExecutor(connection).migrate(latest)
     assert User.objects.get(pk=ordinary.pk).role == UserRole.OWNER
     assert User.objects.get(pk=root.pk).role == UserRole.ADMIN
 

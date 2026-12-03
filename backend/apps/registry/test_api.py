@@ -1,12 +1,12 @@
 from datetime import date, timedelta
 
 import pytest
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User, UserRole
 from apps.registry import services
+from apps.registry.conftest import PASSWORD, make_user, pdf_upload
 from apps.registry.events import assignment_created, vehicle_validated
 from apps.registry.models import (
     Assignment,
@@ -22,114 +22,11 @@ from apps.registry.models import (
 
 pytestmark = pytest.mark.django_db
 
-PASSWORD = "Registry-case 5813 violet!"
-
-
-@pytest.fixture(autouse=True)
-def private_media(tmp_path, monkeypatch):
-    from apps.registry import storage
-
-    monkeypatch.setattr(storage.private_storage, "_location", str(tmp_path))
-    for attribute in ("location", "base_location", "base_url"):
-        storage.private_storage.__dict__.pop(attribute, None)
-    yield tmp_path
-    for attribute in ("location", "base_location", "base_url"):
-        storage.private_storage.__dict__.pop(attribute, None)
-
-
-@pytest.fixture
-def client():
-    return APIClient()
-
-
-def make_user(email, role):
-    return User.objects.create_user(
-        username=email.split("@")[0], email=email, password=PASSWORD, role=role
-    )
-
-
-@pytest.fixture
-def owner_user():
-    return make_user("owner@example.test", UserRole.OWNER)
-
-
-@pytest.fixture
-def other_owner_user():
-    return make_user("other-owner@example.test", UserRole.OWNER)
-
-
-@pytest.fixture
-def driver_user():
-    return make_user("driver@example.test", UserRole.DRIVER)
-
-
-@pytest.fixture
-def second_driver_user():
-    return make_user("driver2@example.test", UserRole.DRIVER)
-
-
-@pytest.fixture
-def agent_user():
-    return make_user("agent@example.test", UserRole.MUNICIPAL_AGENT)
-
-
-@pytest.fixture
-def police_user():
-    return make_user("police@example.test", UserRole.POLICE)
-
-
-@pytest.fixture
-def owner(owner_user):
-    return Owner.objects.create(user=owner_user, status=Status.ACTIVE)
-
-
-@pytest.fixture
-def other_owner(other_owner_user):
-    return Owner.objects.create(user=other_owner_user, status=Status.ACTIVE)
-
-
-@pytest.fixture
-def driver(driver_user):
-    return Driver.objects.create(user=driver_user, status=Status.ACTIVE)
-
-
-@pytest.fixture
-def second_driver(second_driver_user):
-    return Driver.objects.create(user=second_driver_user, status=Status.ACTIVE)
-
-
-@pytest.fixture
-def vehicle(owner):
-    return Vehicle.objects.create(
-        owner=owner,
-        registration_number="TM-501-0001",
-        type=VehicleType.TUK_TUK,
-        status=Status.ACTIVE,
-    )
-
-
-@pytest.fixture
-def authenticated(client):
-    def authenticate(user):
-        client.force_authenticate(user)
-        return client
-
-    return authenticate
-
-
-def pdf_upload(name="permit.pdf", content=None):
-    return SimpleUploadedFile(
-        name,
-        content if content is not None else b"%PDF-1.4\n% demo\n",
-        content_type="application/pdf",
-    )
-
-
 def test_owner_profile_creation_and_duplicate(client, owner_user, driver_user):
     client.force_authenticate(owner_user)
     response = client.post("/api/v1/owners/", {}, format="json")
     assert response.status_code == 201
-    assert set(response.json()) == {"id", "user_id", "status"}
+    assert set(response.json()) == {"id", "user_id", "status", "first_name", "last_name", "phone"}
     assert response.json()["user_id"] == str(owner_user.pk)
     assert response.json()["status"] == Status.PENDING
     assert client.post("/api/v1/owners/", {}, format="json").status_code == 409
@@ -145,7 +42,7 @@ def test_driver_profile_creation_and_duplicate(client, driver_user, owner_user):
     client.force_authenticate(driver_user)
     response = client.post("/api/v1/drivers/", {}, format="json")
     assert response.status_code == 201
-    assert set(response.json()) == {"id", "user_id", "status"}
+    assert set(response.json()) == {"id", "user_id", "status", "first_name", "last_name", "phone"}
     assert response.json()["status"] == Status.PENDING
     assert client.post("/api/v1/drivers/", {}, format="json").status_code == 409
 
@@ -558,10 +455,10 @@ def test_two_drivers_one_vehicle_and_one_driver_two_vehicles(
         status=Status.ACTIVE,
     )
     client.force_authenticate(owner_user)
-    starts = "2026-12-03T07:00:00Z"
+    starts = (timezone.now() - timedelta(days=1)).isoformat()
     for driver_id, vehicle_id, ends in [
-        (driver.pk, vehicle.pk, "2026-12-03T12:00:00Z"),
-        (second_driver.pk, vehicle.pk, "2026-12-03T18:00:00Z"),
+        (driver.pk, vehicle.pk, (timezone.now() + timedelta(hours=1)).isoformat()),
+        (second_driver.pk, vehicle.pk, (timezone.now() + timedelta(hours=2)).isoformat()),
         (driver.pk, second_vehicle.pk, None),
     ]:
         response = client.post(
@@ -619,10 +516,10 @@ def test_two_drivers_one_vehicle_and_one_driver_two_vehicles(
         ).status_code
         == 403
     )
-    own = Assignment.objects.filter(driver=driver).first()
+    own = Assignment.objects.get(driver=driver, ends_at__isnull=True)
     closed = client.patch(
         f"/api/v1/assignments/{own.pk}/",
-        {"ends_at": "2026-12-03T20:00:00Z"},
+        {"ends_at": (timezone.now() - timedelta(minutes=1)).isoformat()},
         format="json",
     )
     assert closed.status_code == 200
@@ -672,9 +569,12 @@ def test_verify_assignment_states(client, owner_user, owner, driver, vehicle):
 
 
 def test_duplicate_detection(owner, driver, vehicle, owner_user):
-    second = Vehicle.objects.create(
-        owner=owner, registration_number="TM 501 0001", type=VehicleType.TUK_TUK
-    )
+    from django.db import IntegrityError, transaction
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Vehicle.objects.create(
+            owner=owner, registration_number="TM 501 0001", type=VehicleType.TUK_TUK
+        )
     today = timezone.now().date()
     for days in (10, 20):
         Document.objects.create(
@@ -696,7 +596,7 @@ def test_duplicate_detection(owner, driver, vehicle, owner_user):
         )
 
     duplicates = services.find_duplicate_records()
-    assert duplicates["vehicles"][0]["ids"] == sorted([str(vehicle.pk), str(second.pk)])
+    assert duplicates["vehicles"] == []
     assert len(duplicates["documents"]) == 1
     assert len(duplicates["assignments"]) == 1
     assert duplicates["owners"] == [] and duplicates["drivers"] == []

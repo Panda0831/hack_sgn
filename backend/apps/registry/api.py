@@ -31,9 +31,9 @@ from apps.registry.serializers import (
     DocumentUpdateSerializer,
     DriverCreateSerializer,
     DriverSerializer,
-    EmptyUpdateSerializer,
     OwnerCreateSerializer,
     OwnerSerializer,
+    ProfileUpdateSerializer,
     ValidationSerializer,
     VehicleCreateSerializer,
     VehicleSerializer,
@@ -84,6 +84,7 @@ class ReadOutputMixin:
 
 
 class OwnerListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
+    http_method_names = ["get", "post"]
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
     write_roles = (UserRole.OWNER,)
@@ -129,7 +130,7 @@ class OwnerDetailView(ReadOutputMixin, generics.RetrieveUpdateAPIView):
 
     def get_serializer_class(self):
         if self.request.method == "PATCH":
-            return EmptyUpdateSerializer
+            return ProfileUpdateSerializer
         return OwnerSerializer
 
     @extend_schema(tags=["registry"], responses={200: OwnerSerializer, **ERROR_RESPONSES})
@@ -138,9 +139,9 @@ class OwnerDetailView(ReadOutputMixin, generics.RetrieveUpdateAPIView):
 
     @extend_schema(
         tags=["registry"],
-        request=EmptyUpdateSerializer,
+        request=ProfileUpdateSerializer,
         responses={200: OwnerSerializer, **ERROR_RESPONSES},
-        description="Aucun champ métier n’est modifiable sur ce profil.",
+        description="Modifie le prénom, le nom et le téléphone du profil courant.",
     )
     def patch(self, request, *args, **kwargs):
         return super().partial_update(request, *args, **kwargs)
@@ -168,6 +169,7 @@ class OwnerValidateView(APIView):
 
 
 class DriverListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
+    http_method_names = ["get", "post"]
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
     write_roles = (UserRole.DRIVER,)
@@ -213,7 +215,7 @@ class DriverDetailView(ReadOutputMixin, generics.RetrieveUpdateAPIView):
 
     def get_serializer_class(self):
         if self.request.method == "PATCH":
-            return EmptyUpdateSerializer
+            return ProfileUpdateSerializer
         return DriverSerializer
 
     @extend_schema(tags=["registry"], responses={200: DriverSerializer, **ERROR_RESPONSES})
@@ -222,9 +224,9 @@ class DriverDetailView(ReadOutputMixin, generics.RetrieveUpdateAPIView):
 
     @extend_schema(
         tags=["registry"],
-        request=EmptyUpdateSerializer,
+        request=ProfileUpdateSerializer,
         responses={200: DriverSerializer, **ERROR_RESPONSES},
-        description="Aucun champ métier n’est modifiable sur ce profil.",
+        description="Modifie le prénom, le nom et le téléphone du profil courant.",
     )
     def patch(self, request, *args, **kwargs):
         return super().partial_update(request, *args, **kwargs)
@@ -252,6 +254,7 @@ class DriverValidateView(APIView):
 
 
 class VehicleListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
+    http_method_names = ["get", "post"]
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
     write_roles = (UserRole.OWNER,)
@@ -335,6 +338,7 @@ class VehicleValidateView(APIView):
 
 
 class DocumentListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
+    http_method_names = ["get", "post"]
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
     write_roles = (
@@ -428,6 +432,7 @@ class DocumentValidateView(APIView):
 
 
 class AssignmentListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
+    http_method_names = ["get", "post"]
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
     write_roles = (UserRole.OWNER, *MUNICIPAL_WRITE_ROLES)
