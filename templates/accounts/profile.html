@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}Mon profil — Novem{% endblock %}
+
+{% block content %}
+  <section class="section dashboard">
+    <div class="container">
+      <div class="dashboard__top" data-motion="fade-up">
+        <div>
+          <p class="eyebrow">✦ Espace personnel</p>
+          <h1 class="section-title">Salut, <em>{{ user.username }}</em>.</h1>
+          <p class="text-muted">{{ user.email|default:"Ajoute une adresse e-mail dans l'admin pour compléter ton profil." }}</p>
+        </div>
+        <div class="dashboard__actions">
+          <a class="btn btn--primary" href="{% url 'projects:create' %}">Nouveau projet ↗</a>
+          <a class="btn btn--outline" href="{% url 'accounts:password_change' %}">Changer le mot de passe</a>
+        </div>
+      </div>
+
+      <div class="dashboard__stats" data-motion="fade-up" data-motion-stagger="80">
+        <div class="stat"><span class="stat__number">{{ my_projects.count }}</span><span class="stat__label">projets personnels</span></div>
+        <div class="stat"><span class="stat__number">{{ building_count }}</span><span class="stat__label">en cours de construction</span></div>
+        <div class="stat"><span class="stat__number">{{ user.date_joined|date:"d/m/Y" }}</span><span class="stat__label">membre depuis</span></div>
+      </div>
+
+      <div class="section-heading section-heading--split" data-motion="fade-up">
+        <h2 class="section-title section-title--small">Mes projets</h2>
+        <a class="btn btn--ghost btn--small" href="{% url 'projects:list' %}">Voir tous les projets ↗</a>
+      </div>
+
+      {% if my_projects %}
+        <div class="work-grid" data-motion-stagger="90">
+          {% for project in my_projects %}
+            {% include "components/project_card.html" with project=project %}
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty-state" data-motion="fade-up">
+          <h3>Ton espace est encore vide.</h3>
+          <p>Crée ton premier projet — le formulaire est déjà prêt.</p>
+          <a class="btn btn--primary" href="{% url 'projects:create' %}">Créer un projet ↗</a>
+        </div>
+      {% endif %}
+    </div>
+  </section>
+{% endblock %}

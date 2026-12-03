@@ -1,0 +1,10 @@
+{% if messages %}
+  <div class="messages" aria-live="polite">
+    {% for message in messages %}
+      <div class="alert alert--{{ message.tags|default:'info' }}">
+        <span aria-hidden="true">✦</span>
+        <span>{{ message }}</span>
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}

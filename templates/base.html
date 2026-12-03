@@ -1,0 +1,46 @@
+{% load static %}<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#08090a" />
+    <title>{% block title %}Novem — Studio créatif{% endblock %}</title>
+    <meta
+      name="description"
+      content="{% block description %}Template Django prêt à l'emploi pour hackathon, avec landing animée, UI kit et CRUD de démonstration.{% endblock %}"
+    />
+    <script>
+      document.documentElement.classList.add("js");
+    </script>
+    <link rel="stylesheet" href="{% static 'css/tokens.css' %}" />
+    <link rel="stylesheet" href="{% static 'css/base.css' %}" />
+    <link rel="stylesheet" href="{% static 'css/components.css' %}" />
+    <link rel="stylesheet" href="{% static 'css/motion.css' %}" />
+    <link rel="stylesheet" href="{% static 'css/landing.css' %}" />
+    <noscript>
+      <style>
+        [data-motion] { opacity: 1 !important; transform: none !important; }
+      </style>
+    </noscript>
+    {% block extra_head %}{% endblock %}
+  </head>
+  <body{% block body_class %}{% endblock %}>
+    <a class="skip-link" href="#main">Aller au contenu</a>
+    <div class="scroll-progress" data-scroll-progress aria-hidden="true"></div>
+
+    {% include "components/nav.html" %}
+
+    <main id="main">
+      <div class="container messages-wrap">
+        {% include "components/messages.html" %}
+      </div>
+      {% block content %}{% endblock %}
+    </main>
+
+    {% include "components/footer.html" %}
+
+    <script src="{% static 'js/motion.js' %}" defer></script>
+    <script src="{% static 'js/app.js' %}" defer></script>
+    {% block extra_scripts %}{% endblock %}
+  </body>
+</html>

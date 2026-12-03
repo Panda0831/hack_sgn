@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}Connexion — Novem{% endblock %}
+
+{% block content %}
+  <section class="section auth-section">
+    <div class="container auth-layout">
+      <div class="auth-intro" data-motion="fade-up">
+        <p class="eyebrow">✦ Espace personnel</p>
+        <h1 class="section-title">Bon retour<br /><em>parmi nous.</em></h1>
+        <p class="lede">
+          Connecte-toi pour créer des projets, retrouver les tiens et personnaliser
+          ton espace.
+        </p>
+        <div class="auth-hint">
+          <span>Compte démo</span>
+          <code>demo / demo1234</code>
+        </div>
+      </div>
+
+      <div class="form-card" data-motion="fade-up" data-motion-delay="120">
+        <form method="post">
+          {% csrf_token %}
+          {{ form.next }}
+          {% if form.non_field_errors %}
+            {% for error in form.non_field_errors %}<div class="alert alert--error">{{ error }}</div>{% endfor %}
+          {% endif %}
+          {% include "components/field.html" with field=form.username %}
+          {% include "components/field.html" with field=form.password %}
+          <label class="checkbox" for="{{ form.remember_me.id_for_label }}">
+            {{ form.remember_me }} Se souvenir de moi
+          </label>
+          <div class="form-card__footer form-card__footer--stack">
+            <button class="btn btn--primary btn--large" type="submit">Se connecter ↗</button>
+            <p class="form-card__note">
+              Pas encore de compte ?
+              <a href="{% url 'accounts:signup' %}">Créer un compte</a>
+            </p>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+{% endblock %}

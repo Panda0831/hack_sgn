@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}
+  {% if form.instance.pk %}Modifier {{ project.title }} — Novem{% else %}Nouveau projet — Novem{% endif %}
+{% endblock %}
+
+{% block content %}
+  <section class="section dashboard">
+    <div class="container auth-layout auth-layout--centered">
+      <div class="form-card form-card--wide" data-motion="fade-up">
+        <p class="eyebrow">✦ {% if form.instance.pk %}Édition{% else %}Nouvelle idée{% endif %}</p>
+        <h1 class="section-title section-title--small">
+          {% if form.instance.pk %}Affiner le projet{% else %}Donner vie au projet{% endif %}
+        </h1>
+        <p class="text-muted form-card__intro">
+          Remplis l'essentiel : tu pourras toujours revenir modifier la fiche.
+        </p>
+
+        <form method="post" novalidate>
+          {% csrf_token %}
+          {% if form.non_field_errors %}
+            {% for error in form.non_field_errors %}<div class="alert alert--error">{{ error }}</div>{% endfor %}
+          {% endif %}
+          {% include "components/field.html" with field=form.title %}
+          {% include "components/field.html" with field=form.tagline %}
+          {% include "components/field.html" with field=form.description %}
+          <div class="form-grid">
+            {% include "components/field.html" with field=form.status %}
+            {% include "components/field.html" with field=form.accent %}
+          </div>
+          {% include "components/field.html" with field=form.stack %}
+          {% include "components/field.html" with field=form.link %}
+          <div class="form-card__footer">
+            <button class="btn btn--primary btn--large" type="submit">
+              {% if form.instance.pk %}Enregistrer ↗{% else %}Créer le projet ↗{% endif %}
+            </button>
+            <a class="btn btn--ghost" href="{% if form.instance.pk %}{{ project.get_absolute_url }}{% else %}{% url 'projects:list' %}{% endif %}">
+              Annuler
+            </a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+{% endblock %}

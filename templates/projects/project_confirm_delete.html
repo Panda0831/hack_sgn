@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}Supprimer {{ project.title }} — Novem{% endblock %}
+
+{% block content %}
+  <section class="section dashboard">
+    <div class="container auth-layout auth-layout--centered">
+      <div class="form-card form-card--wide" data-motion="fade-up">
+        <p class="eyebrow eyebrow--danger">✦ Confirmation</p>
+        <h1 class="section-title section-title--small">Supprimer « {{ project.title }} » ?</h1>
+        <p class="lede">
+          Cette action est définitive. Le projet disparaîtra de la vitrine et de ton profil.
+        </p>
+        <form method="post">
+          {% csrf_token %}
+          <div class="form-card__footer">
+            <button class="btn btn--danger" type="submit">Oui, supprimer</button>
+            <a class="btn btn--ghost" href="{{ project.get_absolute_url }}">Garder le projet</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+{% endblock %}

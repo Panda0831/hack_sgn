@@ -1,0 +1,118 @@
+/* ---------- Révélations au scroll ----------
+   Usage : data-motion="fade-up|fade-in|slide-left|scale-in"
+          data-motion-delay="120" (ms)
+          data-motion-duration="900" (ms)
+   Sur un parent : data-motion-stagger="90" décale ses enfants animés.
+*/
+.js [data-motion] {
+  opacity: 0;
+  transform: translate3d(0, var(--motion-y, 28px), 0) scale(var(--motion-scale, 1));
+  transition:
+    opacity var(--motion-duration, 800ms) var(--ease) var(--motion-delay, 0ms),
+    transform var(--motion-duration, 800ms) var(--ease) var(--motion-delay, 0ms);
+  will-change: opacity, transform;
+}
+
+.js [data-motion="fade-in"] {
+  --motion-y: 0px;
+}
+
+.js [data-motion="slide-left"] {
+  transform: translate3d(-38px, 0, 0);
+}
+
+.js [data-motion="scale-in"] {
+  transform: scale(0.94);
+}
+
+.js [data-motion].is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* ---------- Halo qui suit le curseur ---------- */
+[data-cursor-glow] {
+  position: relative;
+  isolation: isolate;
+}
+
+.cursor-glow {
+  position: absolute;
+  z-index: 0;
+  left: var(--cursor-x, 50%);
+  top: var(--cursor-y, 50%);
+  width: min(520px, 70vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(217, 255, 61, 0.13), transparent 68%);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+[data-cursor-glow]:hover .cursor-glow {
+  opacity: 1;
+}
+
+/* ---------- Petits effets interactifs ---------- */
+.blast {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  padding: 0.45rem 0.85rem;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.05em;
+  transition: color 0.2s ease, border-color 0.2s ease;
+}
+
+.blast:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.blast.is-blasting {
+  animation: blast-text 0.7s var(--ease);
+}
+
+.hero.is-blasting .hero__orb {
+  animation: orb-blast 0.7s var(--ease);
+}
+
+@keyframes blast-text {
+  0% { letter-spacing: 0.05em; }
+  35% { letter-spacing: 0.28em; color: var(--accent); }
+  100% { letter-spacing: 0.05em; }
+}
+
+@keyframes orb-blast {
+  0% { transform: scale(1); filter: blur(0); }
+  35% { transform: scale(1.25); filter: blur(2px); }
+  100% { transform: scale(1); filter: blur(0); }
+}
+
+/* ---------- Accessibilité ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .js [data-motion],
+  .js [data-motion="slide-left"],
+  .js [data-motion="scale-in"] {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .cursor-glow,
+  .blast.is-blasting,
+  .hero.is-blasting .hero__orb {
+    display: none;
+  }
+
+  .marquee__track,
+  .hero__ring,
+  .hero__orb,
+  .hero__spark {
+    animation: none !important;
+  }
+}

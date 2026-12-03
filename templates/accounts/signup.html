@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block title %}Créer un compte — Novem{% endblock %}
+
+{% block content %}
+  <section class="section auth-section">
+    <div class="container auth-layout">
+      <div class="auth-intro" data-motion="fade-up">
+        <p class="eyebrow">✦ Rejoindre le studio</p>
+        <h1 class="section-title">Commençons<br /><em>par toi.</em></h1>
+        <p class="lede">
+          Un compte, et tu peux déjà publier tes projets et les faire vivre.
+          Pas de carte bancaire, pas de formulaire interminable.
+        </p>
+      </div>
+
+      <div class="form-card" data-motion="fade-up" data-motion-delay="120">
+        <form method="post" novalidate>
+          {% csrf_token %}
+          {% if form.non_field_errors %}
+            {% for error in form.non_field_errors %}<div class="alert alert--error">{{ error }}</div>{% endfor %}
+          {% endif %}
+          {% include "components/field.html" with field=form.username %}
+          {% include "components/field.html" with field=form.email %}
+          {% include "components/field.html" with field=form.password1 %}
+          {% include "components/field.html" with field=form.password2 %}
+          <div class="form-card__footer form-card__footer--stack">
+            <button class="btn btn--primary btn--large" type="submit">Créer mon compte ↗</button>
+            <p class="form-card__note">
+              Déjà inscrit ? <a href="{% url 'accounts:login' %}">Se connecter</a>
+            </p>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+{% endblock %}

@@ -1,0 +1,216 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Novem — Studio créatif & produits digitaux{% endblock %}
+{% block description %}Design, produits digitaux et motion design. Un template Django prêt à hacker en quelques minutes.{% endblock %}
+{% block body_class %} class="page-landing"{% endblock %}
+
+{% block content %}
+  <section class="hero" data-cursor-glow>
+    <div class="hero__grid-bg" aria-hidden="true"></div>
+    <div class="container hero__inner">
+      <div class="hero__copy">
+        <p class="eyebrow eyebrow--dot" data-motion="fade-up">Inspire · Innove · Impact</p>
+        <h1 class="hero__title" data-motion-stagger="110">
+          <span data-motion="fade-up">Pensé pour</span>
+          <span data-motion="fade-up">marquer <em>les esprits.</em></span>
+        </h1>
+        <p class="hero__lede" data-motion="fade-up">
+          Studio indépendant de design et de technologie. Nous transformons des idées
+          encore floues en expériences claires, rapides et vivantes.
+        </p>
+        <div class="hero__actions" data-motion="fade-up" data-motion-stagger="90">
+          <a class="btn btn--primary btn--large" href="#contact" data-magnetic>
+            Parlons de votre idée <span aria-hidden="true">↗</span>
+          </a>
+          <a class="btn btn--outline btn--large" href="{% url 'projects:list' %}">
+            Explorer les projets
+          </a>
+        </div>
+        <div class="hero__meta" data-motion="fade-up">
+          <span><strong>Est. 2026</strong> — zéro année à faire pareil que tout le monde.</span>
+          <span class="hero__scroll">Défiler pour voir <span aria-hidden="true">↓</span></span>
+        </div>
+      </div>
+
+      <div class="hero__visual" data-motion="scale-in">
+        <div class="hero__ring hero__ring--outer" aria-hidden="true"></div>
+        <div class="hero__ring hero__ring--inner" aria-hidden="true"></div>
+        <div class="hero__orb" aria-hidden="true"></div>
+        <div class="hero__visual-card">
+          <span class="hero__visual-label">Manifeste n°01</span>
+          <p>Osez toucher les lignes.</p>
+          <button class="blast" type="button" data-blast>Cliquez pour ≋</button>
+        </div>
+        <span class="hero__spark hero__spark--1" aria-hidden="true">✦</span>
+        <span class="hero__spark hero__spark--2" aria-hidden="true">✳</span>
+        <span class="hero__spark hero__spark--3" aria-hidden="true">✦</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="marquee" aria-hidden="true">
+    <div class="marquee__track">
+      {% for i in marquee_repeats %}
+        <span>Design avec intention</span><span class="marquee__star">✦</span>
+        <span>Products that feel human</span><span class="marquee__star">✦</span>
+        <span>Motion pour raconter</span><span class="marquee__star">✦</span>
+      {% endfor %}
+    </div>
+  </div>
+
+  <section class="section about" id="about">
+    <div class="container about__inner">
+      <div class="section-heading" data-motion="fade-up">
+        <p class="eyebrow">✦ À propos</p>
+        <h2 class="section-title">La clarté d'abord.<br /><em>Le craft toujours.</em></h2>
+      </div>
+      <div class="about__body" data-motion="fade-up" data-motion-delay="120">
+        <p class="lede">
+          Novem est un petit studio avec de grandes ambitions : rendre la technologie
+          plus humaine, une interface à la fois.
+        </p>
+        <p class="text-muted">
+          Nous croyons aux produits qui durent : une stratégie nette, un design sans
+          bruit et une exécution soignée. Ce template est notre boîte à outils —
+          remplacez le contenu, gardez le rythme.
+        </p>
+        <ul class="principles" data-motion-stagger="80">
+          <li data-motion="slide-left"><span>01</span> Comprendre avant de dessiner</li>
+          <li data-motion="slide-left"><span>02</span> Prototyper avant de perfectionner</li>
+          <li data-motion="slide-left"><span>03</span> Mesurer ce qui compte vraiment</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="container stats" data-motion-stagger="100">
+      <div class="stat" data-motion="fade-up"><span class="stat__number">{{ projects_count|default:0 }}</span><span class="stat__label">projets en vitrine</span></div>
+      <div class="stat" data-motion="fade-up"><span class="stat__number">14+</span><span class="stat__label">ans d'expérience cumulée</span></div>
+      <div class="stat" data-motion="fade-up"><span class="stat__number">90%</span><span class="stat__label">de clients qui reviennent</span></div>
+      <div class="stat" data-motion="fade-up"><span class="stat__number">∞</span><span class="stat__label">idées encore à tester</span></div>
+    </div>
+  </section>
+
+  <section class="section section--surface" id="services">
+    <div class="container">
+      <div class="section-heading section-heading--split" data-motion="fade-up">
+        <div>
+          <p class="eyebrow">✦ Ce qu'on fait</p>
+          <h2 class="section-title">Des services qui<br /><em>se voient et se sentent.</em></h2>
+        </div>
+        <p class="text-muted section-heading__note">
+          Quatre briques simples, combinables à l'infini. Chaque projet commence
+          par une conversation, jamais par un devis.
+        </p>
+      </div>
+
+      <div class="services-grid" data-motion-stagger="90">
+        <article class="service" data-motion="fade-up">
+          <span class="service__index">01</span>
+          <span class="service__icon" aria-hidden="true">◈</span>
+          <h3>Sites & landing pages</h3>
+          <p>Des pages rapides, lisibles et animées juste ce qu'il faut.</p>
+        </article>
+        <article class="service" data-motion="fade-up">
+          <span class="service__index">02</span>
+          <span class="service__icon" aria-hidden="true">◎</span>
+          <h3>Produits digitaux</h3>
+          <p>Du prototype au produit réel, avec une architecture qui suit.</p>
+        </article>
+        <article class="service" data-motion="fade-up">
+          <span class="service__index">03</span>
+          <span class="service__icon" aria-hidden="true">✳</span>
+          <h3>Identité & design system</h3>
+          <p>Une langue visuelle cohérente, documentée et facile à étendre.</p>
+        </article>
+        <article class="service" data-motion="fade-up">
+          <span class="service__index">04</span>
+          <span class="service__icon" aria-hidden="true">↗</span>
+          <h3>Motion & interactions</h3>
+          <p>Le mouvement au service du sens, jamais l'inverse.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section work" id="work">
+    <div class="container">
+      <div class="section-heading section-heading--split" data-motion="fade-up">
+        <div>
+          <p class="eyebrow">✦ Œuvres choisies</p>
+          <h2 class="section-title">Du travail qui<br /><em>tient la route.</em></h2>
+        </div>
+        <a class="btn btn--outline" href="{% url 'projects:list' %}">
+          Tous les projets <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+
+      {% if projects %}
+        <div class="work-grid" data-motion-stagger="110">
+          {% for project in projects %}
+            {% include "components/project_card.html" with project=project %}
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty-state" data-motion="fade-up">
+          <h3>Aucun projet pour l'instant.</h3>
+          <p>Lance <code>python manage.py seed</code> pour charger la démo, ou crée le tien.</p>
+          <a class="btn btn--primary" href="{% url 'projects:create' %}">Créer un projet</a>
+        </div>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="section process">
+    <div class="container">
+      <div class="section-heading" data-motion="fade-up">
+        <p class="eyebrow">✦ Méthode</p>
+        <h2 class="section-title">De l'étincelle<br /><em>au résultat.</em></h2>
+      </div>
+      <ol class="process-steps" data-motion-stagger="90">
+        <li data-motion="fade-up"><span>01 — Écoute</span><p>On comprend le problème, pas seulement la demande.</p></li>
+        <li data-motion="fade-up"><span>02 — Cadre</span><p>On pose les objectifs, les contraintes et les priorités.</p></li>
+        <li data-motion="fade-up"><span>03 — Prototype</span><p>On construit vite, on teste tôt, on corrige ensemble.</p></li>
+        <li data-motion="fade-up"><span>04 — Livraison</span><p>On livre propre, documenté, prêt à évoluer.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section contact" id="contact">
+    <div class="container contact__inner">
+      <div class="contact__intro" data-motion="fade-up">
+        <p class="eyebrow">✦ Contact</p>
+        <h2 class="section-title">Parlons de<br /><em>votre projet.</em></h2>
+        <p class="lede">
+          Dites-nous ce que vous avez en tête. Nous répondons généralement sous
+          un jour ouvré — et sans jargon.
+        </p>
+        <a class="contact__email" href="mailto:hello@novem.studio">hello@novem.studio ↗</a>
+      </div>
+
+      <div class="form-card" data-motion="fade-up" data-motion-delay="120">
+        <form method="post" novalidate>
+          {% csrf_token %}
+          {% if form.non_field_errors %}
+            {% for error in form.non_field_errors %}<div class="alert alert--error">{{ error }}</div>{% endfor %}
+          {% endif %}
+          <div class="form-grid">
+            {% include "components/field.html" with field=form.name %}
+            {% include "components/field.html" with field=form.email %}
+          </div>
+          <div class="form-grid">
+            {% include "components/field.html" with field=form.service %}
+            {% include "components/field.html" with field=form.budget %}
+          </div>
+          {% include "components/field.html" with field=form.message %}
+          <div class="form-card__footer">
+            <button class="btn btn--primary btn--large" type="submit" data-magnetic>
+              Envoyer la demande <span aria-hidden="true">↗</span>
+            </button>
+            <p class="form-card__note">Pas de newsletter, promis.</p>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+{% endblock %}

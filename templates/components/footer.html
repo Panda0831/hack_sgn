@@ -1,0 +1,50 @@
+{% url 'core:landing' as landing_url %}
+<footer class="footer">
+  <div class="container">
+    <div class="footer__cta" data-motion="fade-up">
+      <p class="eyebrow">Un projet en tête ?</p>
+      <h2 class="footer__title">Faisons-le <em>ensemble.</em></h2>
+      <a class="btn btn--primary btn--large" href="{{ landing_url }}#contact" data-magnetic>
+        Démarrer une conversation <span aria-hidden="true">↗</span>
+      </a>
+    </div>
+
+    <div class="footer__grid">
+      <div>
+        <a class="brand" href="{{ landing_url }}" aria-label="Novem, accueil">
+          <span class="brand__mark" aria-hidden="true">N<span>°</span></span>
+          <span class="brand__name">NOVEM</span>
+        </a>
+        <p class="footer__note">
+          Template de hackathon — design, motion et Django prêts à l'emploi.
+        </p>
+      </div>
+      <div>
+        <p class="footer__label">Explorer</p>
+        <a class="footer__link" href="{{ landing_url }}#work">Œuvres</a>
+        <a class="footer__link" href="{{ landing_url }}#services">Services</a>
+        <a class="footer__link" href="{% url 'projects:list' %}">Projets</a>
+      </div>
+      <div>
+        <p class="footer__label">Compte</p>
+        {% if user.is_authenticated %}
+          <a class="footer__link" href="{% url 'accounts:profile' %}">Mon profil</a>
+          <a class="footer__link" href="{% url 'projects:create' %}">Nouveau projet</a>
+        {% else %}
+          <a class="footer__link" href="{% url 'accounts:login' %}">Connexion</a>
+          <a class="footer__link" href="{% url 'accounts:signup' %}">Inscription</a>
+        {% endif %}
+      </div>
+      <div>
+        <p class="footer__label">Contact</p>
+        <a class="footer__link" href="mailto:hello@novem.studio">hello@novem.studio</a>
+        <span class="footer__muted">Paris · partout</span>
+      </div>
+    </div>
+
+    <div class="footer__bottom">
+      <span>© <span data-year>2026</span> Novem. Tous droits réservés.</span>
+      <span>Fait pour les idées qui ne tiennent pas en place. ⚡</span>
+    </div>
+  </div>
+</footer>

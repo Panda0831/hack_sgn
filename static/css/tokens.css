@@ -1,0 +1,69 @@
+/* Design tokens — change ces valeurs pour re-skinner tout le template. */
+:root {
+  color-scheme: dark;
+
+  --bg: #08090a;
+  --bg-soft: #0d0e10;
+  --surface: #141518;
+  --surface-2: #1a1c20;
+  --surface-3: #22242a;
+
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.2);
+
+  --text: #f3f2ed;
+  --text-muted: #a2a39e;
+  --text-dim: #6f716e;
+
+  --accent: #d9ff3d;
+  --accent-ink: #0b0c0a;
+  --violet: #9b8cff;
+  --cyan: #6ee7ff;
+  --coral: #ff8a70;
+  --amber: #ffc857;
+  --danger: #ff6b6b;
+
+  --radius-sm: 10px;
+  --radius: 18px;
+  --radius-lg: 28px;
+  --radius-pill: 999px;
+
+  --container: 1240px;
+  --gutter: clamp(1.25rem, 4vw, 3rem);
+  --section-y: clamp(5rem, 10vw, 9rem);
+
+  --font-sans: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-display: "Arial Black", "Helvetica Neue", Impact, sans-serif;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+
+  --shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+  --shadow-soft: 0 12px 40px rgba(0, 0, 0, 0.25);
+
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* Couleurs des cartes projet — utilisées par .card--* */
+  --card-accent: var(--accent);
+  --card-glow: rgba(217, 255, 61, 0.18);
+}
+
+.card--lime {
+  --card-accent: var(--accent);
+  --card-glow: rgba(217, 255, 61, 0.18);
+}
+.card--violet {
+  --card-accent: var(--violet);
+  --card-glow: rgba(155, 140, 255, 0.2);
+}
+.card--cyan {
+  --card-accent: var(--cyan);
+  --card-glow: rgba(110, 231, 255, 0.18);
+}
+.card--coral {
+  --card-accent: var(--coral);
+  --card-glow: rgba(255, 138, 112, 0.18);
+}
+.card--amber {
+  --card-accent: var(--amber);
+  --card-glow: rgba(255, 200, 87, 0.18);
+}

@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+
+{% block title %}Projets — Novem{% endblock %}
+{% block description %}Tous les projets du studio, du prototype au produit livré.{% endblock %}
+
+{% block content %}
+  <section class="section dashboard">
+    <div class="container">
+      <div class="section-heading section-heading--split" data-motion="fade-up">
+        <div>
+          <p class="eyebrow">✦ Laboratoire</p>
+          <h1 class="section-title">Projets<br /><em>en mouvement.</em></h1>
+        </div>
+        {% if user.is_authenticated %}
+          <a class="btn btn--primary" href="{% url 'projects:create' %}">Nouveau projet ↗</a>
+        {% else %}
+          <a class="btn btn--outline" href="{% url 'accounts:signup' %}">Rejoindre le studio</a>
+        {% endif %}
+      </div>
+
+      <form class="toolbar" method="get" data-motion="fade-up">
+        <input
+          class="input"
+          type="search"
+          name="q"
+          value="{{ query }}"
+          placeholder="Rechercher un projet…"
+          aria-label="Rechercher un projet"
+        />
+        <select class="select" name="status" aria-label="Filtrer par statut">
+          <option value="">Tous les statuts</option>
+          {% for value, label in statuses %}
+            <option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <button class="btn btn--outline" type="submit">Filtrer</button>
+      </form>
+
+      {% if projects %}
+        <div class="work-grid" data-motion-stagger="90">
+          {% for project in projects %}
+            {% include "components/project_card.html" with project=project %}
+          {% endfor %}
+        </div>
+
+        {% if is_paginated %}
+          <nav class="pagination" aria-label="Pagination">
+            {% if page_obj.has_previous %}
+              <a class="btn btn--ghost btn--small" href="?page={{ page_obj.previous_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status %}&status={{ status|urlencode }}{% endif %}">← Précédent</a>
+            {% endif %}
+            <span>Page {{ page_obj.number }} / {{ paginator.num_pages }}</span>
+            {% if page_obj.has_next %}
+              <a class="btn btn--ghost btn--small" href="?page={{ page_obj.next_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status %}&status={{ status|urlencode }}{% endif %}">Suivant →</a>
+            {% endif %}
+          </nav>
+        {% endif %}
+      {% else %}
+        <div class="empty-state" data-motion="fade-up">
+          <h3>Rien ici pour le moment.</h3>
+          <p>
+            {% if query or status %}
+              Essayez une autre recherche ou un autre statut.
+            {% else %}
+              Lance <code>python manage.py seed</code> pour charger les projets de démo.
+            {% endif %}
+          </p>
+          {% if user.is_authenticated %}
+            <a class="btn btn--primary" href="{% url 'projects:create' %}">Créer un projet ↗</a>
+          {% endif %}
+        </div>
+      {% endif %}
+    </div>
+  </section>
+{% endblock %}

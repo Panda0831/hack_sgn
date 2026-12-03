@@ -1,0 +1,18 @@
+<article class="project-card card--{{ project.accent }}" data-tilt data-motion="fade-up">
+  <div class="project-card__media">
+    <span class="project-card__glyph" aria-hidden="true">{{ project.title|slice:":1" }}</span>
+    <span class="project-card__status">{{ project.get_status_display }}</span>
+  </div>
+  <div class="project-card__body">
+    <p class="project-card__tagline">{{ project.tagline }}</p>
+    <h3 class="project-card__title">{{ project.title }}</h3>
+    {% if project.stack_list %}
+      <div class="tags">
+        {% for item in project.stack_list %}<span class="tag">{{ item }}</span>{% endfor %}
+      </div>
+    {% endif %}
+    <a class="project-card__link" href="{{ project.get_absolute_url }}">
+      Voir le projet <span aria-hidden="true">↗</span>
+    </a>
+  </div>
+</article>

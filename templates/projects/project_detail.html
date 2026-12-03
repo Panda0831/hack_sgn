@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}{{ project.title }} — Novem{% endblock %}
+{% block description %}{{ project.tagline }}{% endblock %}
+
+{% block content %}
+  <article class="project-detail">
+    <header class="project-hero card--{{ project.accent }}">
+      <div class="container project-hero__inner" data-motion-stagger="100">
+        <p class="eyebrow eyebrow--dot" data-motion="fade-up">{{ project.get_status_display }}</p>
+        <h1 class="project-hero__title" data-motion="fade-up">{{ project.title }}</h1>
+        <p class="project-hero__tagline lede" data-motion="fade-up">{{ project.tagline }}</p>
+        {% if project.stack_list %}
+          <div class="tags tags--large" data-motion="fade-up">
+            {% for item in project.stack_list %}<span class="tag">{{ item }}</span>{% endfor %}
+          </div>
+        {% endif %}
+        {% if user == project.owner or user.is_staff %}
+          <div class="project-hero__actions" data-motion="fade-up">
+            <a class="btn btn--light" href="{% url 'projects:update' project.slug %}">Modifier</a>
+            <a class="btn btn--danger-ghost" href="{% url 'projects:delete' project.slug %}">Supprimer</a>
+          </div>
+        {% endif %}
+      </div>
+    </header>
+
+    <div class="container project-body">
+      <div class="project-body__main" data-motion="fade-up">
+        <p class="eyebrow">✦ Le projet</p>
+        <div class="prose">{{ project.description|linebreaks }}</div>
+        {% if project.link %}
+          <a class="btn btn--primary" href="{{ project.link }}" target="_blank" rel="noopener noreferrer">
+            Voir le projet en ligne ↗
+          </a>
+        {% endif %}
+      </div>
+
+      <aside class="project-body__aside" data-motion="fade-up" data-motion-delay="100">
+        <div class="meta-card">
+          <p class="footer__label">Fiche projet</p>
+          <dl>
+            <div><dt>Statut</dt><dd>{{ project.get_status_display }}</dd></div>
+            <div><dt>Porté par</dt><dd>{{ project.owner.username }}</dd></div>
+            <div><dt>Créé le</dt><dd>{{ project.created_at|date:"d F Y" }}</dd></div>
+            <div><dt>Mis à jour</dt><dd>{{ project.updated_at|date:"d F Y" }}</dd></div>
+          </dl>
+          <a class="footer__link" href="{% url 'projects:list' %}">← Tous les projets</a>
+        </div>
+      </aside>
+    </div>
+  </article>
+{% endblock %}
