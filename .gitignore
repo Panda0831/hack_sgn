@@ -11,3 +11,8 @@ media/*
 .DS_Store
 .idea/
 .vscode/
+.pytest_cache/
+.ruff_cache/
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/

@@ -1,45 +1,20 @@
-# Novem — template de hackathon Django
+# Mobi’501
 
-Un point de départ **prêt à utiliser** pour un hackathon : landing page éditoriale
-inspirée des studios créatifs, UI kit en CSS pur, motion design sans dépendance,
-authentification/sessions et un CRUD de démonstration.
+Le socle Django REST Framework utilise PostGIS pour les données géographiques. Docker Compose lance Django, Angular, PostgreSQL/PostGIS, Redis, un worker Celery et Celery Beat.
 
-- Back **et** front rendus par Django (templates + CSS + un peu de JS).
-- Aucun build npm, aucun CDN : ça tourne en local immédiatement.
-- SQLite par défaut, comptes de démo et projets fictifs inclus.
+## Démarrage local
 
----
-
-## Démarrage en 30 secondes
+Depuis la racine du dépôt, copier `.env.example` dans `.env`. Renseigner `DJANGO_SECRET_KEY` et `POSTGRES_PASSWORD` avec deux valeurs distinctes générées par `openssl rand -hex 32`.
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py seed
-python manage.py runserver
+docker compose up -d --build --wait
+docker compose exec backend python manage.py migrate
+docker compose exec backend python manage.py loaddata core_demo
 ```
 
-Ouvre <http://127.0.0.1:8000/>.
+Angular affiche l’état du service sur <http://localhost:4200/>. La sonde publique est disponible sur <http://localhost:8000/api/v1/health/>. La démo de Swagger, les droits d’accès et les résultats des tests figurent dans le [rapport Core](docs/validation/core.md).
 
-Version courte avec Make :
-
-```bash
-make init
-make dev
-```
-
-### Comptes créés par `seed`
-
-| Compte | Mot de passe | Rôle |
-| --- | --- | --- |
-| `demo` | `demo1234` | Utilisateur classique, propriétaire des projets de démo |
-| `admin` | `admin1234` | Staff + superuser, accès à `/admin/` |
-
-> Ces comptes sont **uniquement pour le local**. Change-les avant toute mise en ligne.
-
----
+Le site Django d’origine reste accessible sur <http://localhost:8000/>. La commande facultative `seed` charge ses projets fictifs. À la création des comptes de démonstration, elle accepte `DEMO_PASSWORD` et `DEMO_ADMIN_PASSWORD` dans son environnement. Sans valeur, le compte correspondant reçoit un mot de passe inutilisable.
 
 ## Ce qui est déjà câblé
 
@@ -52,7 +27,7 @@ make dev
 | Auth + sessions (inscription, login, logout, profil, mot de passe) | `apps/accounts/` |
 | CRUD de démo (`Project`) avec recherche, filtre et permissions | `apps/projects/` |
 | Données de démo (idempotentes) | `apps/core/management/commands/seed.py` |
-| Réglages locaux (SQLite, langue FR, timezone, redirects) | `config/settings.py` |
+| Réglages locaux (PostGIS, langue FR, timezone, redirects) | `config/settings.py` |
 
 Routes utiles :
 
@@ -156,7 +131,7 @@ visible sans animation.
    python manage.py migrate
    ```
 
-5. **Formulaire de contact** : aujourd'hui il logge la demande dans la console
+5. **Formulaire de contact** : il journalise uniquement la réception
    et affiche un message Django. Pour envoyer de vrais e-mails, édite
    `LandingView.form_valid` dans `apps/core/views.py` et configure `EMAIL_*`
    dans `config/settings.py`.
@@ -180,8 +155,8 @@ Les champs de formulaire n'ont pas besoin de classe : le composant
 ## Vérifications
 
 ```bash
-python manage.py check
-python manage.py test
+docker compose exec backend python manage.py check
+docker compose exec backend pytest
 ```
 
 ---
@@ -192,7 +167,6 @@ Le template est volontairement *local first*. Pour déployer :
 
 - définir `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0` et `DJANGO_ALLOWED_HOSTS` ;
 - `DEBUG=False` impose `python manage.py collectstatic` ;
-- utiliser PostgreSQL plutôt que SQLite ;
 - supprimer ou protéger les comptes de démo créés par `seed`.
 
 ---

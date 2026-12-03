@@ -1,0 +1,17 @@
+from django import forms
+from django.contrib.auth.forms import UserCreationForm
+
+from apps.accounts.models import User
+
+
+class SignUpForm(UserCreationForm):
+    email = forms.EmailField(
+        required=True,
+        widget=forms.EmailInput(
+            attrs={"placeholder": "vous@exemple.com", "autocomplete": "email"}
+        ),
+    )
+
+    class Meta(UserCreationForm.Meta):
+        model = User
+        fields = ("username", "email", "password1", "password2")

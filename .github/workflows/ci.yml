@@ -1,0 +1,34 @@
+name: Core
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  postgis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Paramétrer le projet CI
+        run: |
+          echo "DJANGO_SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - name: Démarrer les six services et le proxy Angular
+        run: docker compose up -d --build --wait
+      - name: Valider Django, les migrations et le contrat
+        run: |
+          docker compose exec -T backend python manage.py check --fail-level WARNING
+          docker compose exec -T backend python manage.py makemigrations --check --dry-run
+          docker compose exec -T backend python manage.py migrate --noinput
+          docker compose exec -T backend pytest
+          docker compose exec -T backend ruff check .
+          docker compose exec -T backend python manage.py spectacular --file /tmp/schema.yaml --validate --fail-on-warn
+      - name: Vérifier le volume PostGIS après recréation
+        run: |
+          docker compose exec -T backend python manage.py loaddata core_demo
+          docker compose up -d --force-recreate --wait db
+          docker compose exec -T backend python manage.py migrate --noinput
+          docker compose exec -T backend python manage.py shell -c "from apps.accounts.models import User; assert User.objects.get(username='core-fixture').email == 'core-fixture@example.test'"
+          curl --fail --retry 5 --retry-all-errors http://localhost:4200/api/v1/health/
+      - name: État des services en cas d’échec
+        if: failure()
+        run: docker compose ps --all

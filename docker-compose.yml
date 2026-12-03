@@ -1,0 +1,96 @@
+x-django: &django
+  image: ${COMPOSE_PROJECT_NAME:-mobi501}-backend:local
+  environment:
+    DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Définir DJANGO_SECRET_KEY}
+    DJANGO_DEBUG: ${DJANGO_DEBUG:-0}
+    DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost 127.0.0.1 [::1] backend}
+    POSTGRES_DB: ${POSTGRES_DB:-mobi501}
+    POSTGRES_USER: ${POSTGRES_USER:-mobi501}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définir POSTGRES_PASSWORD}
+    POSTGRES_HOST: db
+    CELERY_BROKER_URL: redis://redis:6379/0
+    CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:4200}
+
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-mobi501}
+      POSTGRES_USER: ${POSTGRES_USER:-mobi501}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définir POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  backend:
+    <<: *django
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    depends_on:
+      db: {condition: service_healthy}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - media:/app/media
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/', timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  worker:
+    <<: *django
+    pull_policy: never
+    command: ["celery", "-A", "config", "worker", "-l", "INFO", "--concurrency=2"]
+    depends_on:
+      backend: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$$HOSTNAME --timeout=3"]
+      interval: 30s
+      timeout: 8s
+      retries: 5
+  beat:
+    <<: *django
+    pull_policy: never
+    command: ["celery", "-A", "config", "beat", "-l", "INFO", "--schedule=/app/beat/schedule", "--pidfile=/app/beat/beat.pid"]
+    volumes:
+      - beatdata:/app/beat
+    depends_on:
+      backend: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 $$(cat /app/beat/beat.pid)"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-4200}:4200"
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4200/api/v1/health/').then(async r=>process.exit(r.ok && (await r.json()).database==='ok'?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  pgdata:
+  redisdata:
+  media:
+  beatdata:
