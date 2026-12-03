@@ -1562,6 +1562,105 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: ''
+  /api/v1/notifications/:
+    get:
+      operationId: v1_notifications_list
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Un numéro de page de l'ensemble des résultats.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Nombre de résultats à retourner par page.
+        schema:
+          type: integer
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedNotificationList'
+          description: ''
+  /api/v1/notifications/{id}/read/:
+    post:
+      operationId: v1_notifications_read_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Notification'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Notification'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Notification'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+          description: ''
+  /api/v1/notifications/read-all/:
+    post:
+      operationId: v1_notifications_read_all_create
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReadAll'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ReadAll'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ReadAll'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadAll'
+          description: ''
+  /api/v1/notifications/unread-count/:
+    get:
+      operationId: v1_notifications_unread_count_retrieve
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCount'
+          description: ''
   /api/v1/owners/:
     get:
       operationId: v1_owners_list
@@ -3352,6 +3451,59 @@ components:
       required:
       - email
       - password
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        type:
+          allOf:
+          - $ref: '#/components/schemas/NotificationTypeEnum'
+          readOnly: true
+        message:
+          type: string
+          readOnly: true
+        reference_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        read_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - created_at
+      - id
+      - message
+      - read_at
+      - reference_id
+      - type
+    NotificationTypeEnum:
+      enum:
+      - DOCUMENT_VALIDATED
+      - DOCUMENT_REJECTED
+      - ASSIGNMENT_CREATED
+      - INSPECTION_CREATED
+      - ANOMALY_DETECTED
+      - REPORT_READY
+      - DOCUMENT_EXPIRING
+      type: string
+      description: |-
+        * `DOCUMENT_VALIDATED` - Document validé
+        * `DOCUMENT_REJECTED` - Document refusé
+        * `ASSIGNMENT_CREATED` - Affectation créée
+        * `INSPECTION_CREATED` - Contrôle effectué
+        * `ANOMALY_DETECTED` - Anomalie suspectée
+        * `REPORT_READY` - Rapport disponible
+        * `DOCUMENT_EXPIRING` - Document proche de l'échéance
     Owner:
       type: object
       properties:
@@ -3495,6 +3647,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Inspection'
+    PaginatedNotificationList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
     PaginatedOwnerList:
       type: object
       required:
@@ -3722,6 +3897,14 @@ components:
       required:
       - driver_token
       - vehicle_token
+    ReadAll:
+      type: object
+      properties:
+        updated_count:
+          type: integer
+          minimum: 0
+      required:
+      - updated_count
     Refresh:
       type: object
       properties:
@@ -4151,6 +4334,14 @@ components:
       - observed_minutes
       - period
       - tuk_count
+    UnreadCount:
+      type: object
+      properties:
+        count:
+          type: integer
+          minimum: 0
+      required:
+      - count
     Validation:
       type: object
       description: Refuse les champs non prévus au contrat.

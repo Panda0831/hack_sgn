@@ -503,7 +503,7 @@ def get_expiring_documents(days=30, at=None):
             expires_on__gte=today,
             expires_on__lte=today + timedelta(days=days),
         )
-        .select_related("vehicle", "driver")
+        .select_related("vehicle__owner__user", "driver__user")
         .order_by("expires_on", "pk")
     )
 
