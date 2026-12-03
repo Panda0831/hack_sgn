@@ -1,0 +1,155 @@
+import * as SecureStore from 'expo-secure-store';
+
+const sessionKey = 'mobi501.agent.jwt';
+const apiBaseUrl = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+
+export type AgentAccount = {
+  id: string;
+  email: string;
+  role: string;
+};
+
+type TokenPair = {
+  access: string;
+  refresh: string;
+};
+
+type ApiErrorBody = {
+  code?: string;
+  message?: string;
+  details?: Record<string, unknown>;
+};
+
+export class AuthRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number | null,
+  ) {
+    super(message);
+    this.name = 'AuthRequestError';
+  }
+}
+
+export function isApiConfigured() {
+  return apiBaseUrl.length > 0;
+}
+
+async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (!apiBaseUrl) {
+    throw new AuthRequestError('Configure EXPO_PUBLIC_API_URL pour joindre le backend.', null);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl}/${path}`, {
+      ...init,
+      headers: {
+        Accept: 'application/json',
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...init.headers,
+      },
+    });
+  } catch {
+    throw new AuthRequestError('Backend injoignable. Vérifie l’adresse API et le réseau du téléphone.', null);
+  }
+
+  const payload = (await response.json().catch(() => null)) as T | ApiErrorBody | null;
+  if (!response.ok) {
+    const errorBody = payload as ApiErrorBody | null;
+    throw new AuthRequestError(errorBody?.message ?? 'La requête n’a pas abouti.', response.status);
+  }
+  return payload as T;
+}
+
+async function fetchAccount(access: string) {
+  return requestJson<AgentAccount>('auth/me/', {
+    headers: { Authorization: `Bearer ${access}` },
+  });
+}
+
+function requireControlAgent(account: AgentAccount) {
+  if (account.role !== 'POLICE') {
+    throw new AuthRequestError('Ce compte n’a pas le rôle « Agent de contrôle ».', 403);
+  }
+  return account;
+}
+
+function explainAuthError(error: unknown, phase: 'login' | 'restore') {
+  if (!(error instanceof AuthRequestError)) {
+    return 'Une erreur inattendue est survenue. Réessaie.';
+  }
+
+  if (error.status === 401) {
+    return phase === 'login'
+      ? 'E-mail ou mot de passe incorrect.'
+      : 'La session a expiré. Connecte-toi à nouveau.';
+  }
+  if (error.status === 403) return error.message;
+  if (error.status === 429) return 'Trop de tentatives. Attends un peu avant de réessayer.';
+  if (error.status === 503) return 'Le service de connexion est momentanément indisponible.';
+  if (error.status === 400) return 'Vérifie les champs saisis puis réessaie.';
+  if (error.status === null) return error.message;
+  return 'La connexion a échoué. Réessaie dans quelques instants.';
+}
+
+export async function loginControlAgent(email: string, password: string) {
+  try {
+    const tokens = await requestJson<TokenPair>('auth/login/', {
+      method: 'POST',
+      body: JSON.stringify({ email: email.trim(), password }),
+    });
+    const account = requireControlAgent(await fetchAccount(tokens.access));
+    await SecureStore.setItemAsync(sessionKey, JSON.stringify(tokens));
+    return account;
+  } catch (error) {
+    throw new Error(explainAuthError(error, 'login'));
+  }
+}
+
+async function refreshTokenPair(refresh: string) {
+  return requestJson<TokenPair>('auth/refresh/', {
+    method: 'POST',
+    body: JSON.stringify({ refresh }),
+  });
+}
+
+export async function restoreControlAgentSession(): Promise<AgentAccount | null> {
+  const savedTokens = await SecureStore.getItemAsync(sessionKey);
+  if (!savedTokens) return null;
+
+  let tokens: TokenPair;
+  try {
+    tokens = JSON.parse(savedTokens) as TokenPair;
+    if (!tokens.access || !tokens.refresh) throw new Error('Jetons incomplets');
+  } catch {
+    await SecureStore.deleteItemAsync(sessionKey);
+    return null;
+  }
+
+  try {
+    return requireControlAgent(await fetchAccount(tokens.access));
+  } catch (error) {
+    if (!(error instanceof AuthRequestError) || error.status !== 401) {
+      if (error instanceof AuthRequestError && error.status === 403) {
+        await SecureStore.deleteItemAsync(sessionKey);
+      }
+      throw new Error(explainAuthError(error, 'restore'));
+    }
+  }
+
+  try {
+    const renewedTokens = await refreshTokenPair(tokens.refresh);
+    const account = requireControlAgent(await fetchAccount(renewedTokens.access));
+    await SecureStore.setItemAsync(sessionKey, JSON.stringify(renewedTokens));
+    return account;
+  } catch (error) {
+    if (error instanceof AuthRequestError && (error.status === 400 || error.status === 401 || error.status === 403)) {
+      await SecureStore.deleteItemAsync(sessionKey);
+    }
+    throw new Error(explainAuthError(error, 'restore'));
+  }
+}
+
+export async function logoutControlAgent() {
+  await SecureStore.deleteItemAsync(sessionKey);
+}
