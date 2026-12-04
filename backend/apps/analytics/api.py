@@ -9,6 +9,8 @@ from apps.analytics.serializers import (
     AnalyticsSummarySerializer,
     AnomaliesQuerySerializer,
     AnomalySerializer,
+    DriversQuerySerializer,
+    DriversSummarySerializer,
     HeatmapQuerySerializer,
     HeatmapSerializer,
     OverviewQuerySerializer,
@@ -80,6 +82,7 @@ class AnalyticsHeatmapView(APIView):
             from_date=query["from"],
             to_date=query["to"],
             source=query["source"],
+            zone=query.get("zone"),
         )
         return Response(HeatmapSerializer(result).data)
 
@@ -156,3 +159,27 @@ class AnalyticsSimulationView(APIView):
             SimulationResponseSerializer(result).data,
             status=status.HTTP_200_OK,
         )
+
+
+class AnalyticsDriversView(APIView):
+    permission_classes = (AnalyticsPermission,)
+    http_method_names = ["get"]
+
+    @extend_schema(
+        tags=["analytics"],
+        parameters=[DriversQuerySerializer],
+        responses={200: DriversSummarySerializer, **ERROR_RESPONSES},
+        description=(
+            "Compte les conducteurs actifs créés dans la période, leur "
+            "affectation active et la conformité de leurs documents."
+        ),
+    )
+    def get(self, request):
+        query = _validated_query(DriversQuerySerializer, request)
+        result = services.get_driver_statistics(
+            actor=request.user,
+            from_date=query["from"],
+            to_date=query["to"],
+            zone=query.get("zone"),
+        )
+        return Response(DriversSummarySerializer(result).data)

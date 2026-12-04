@@ -104,7 +104,24 @@
           <option value="traffic_counts">Comptages de trafic</option>
         </select>
       </label>
-      <button type="submit" [disabled]="overviewLoading() || trafficLoading() || heatmapLoading()">
+      <label>
+        <span>Seuil indicatif</span>
+        <input
+          type="number"
+          min="1"
+          step="1"
+          formControlName="threshold"
+          (input)="updateThresholdPreview()"
+        />
+      </label>
+      <label>
+        <span>Base du seuil</span>
+        <select formControlName="thresholdBasis" (change)="updateThresholdPreview()">
+          <option value="traffic">Passages observés</option>
+          <option value="fleet">Parc actif déclaré</option>
+        </select>
+      </label>
+      <button type="submit" [disabled]="overviewLoading() || driversLoading() || trafficLoading() || heatmapLoading()">
         Actualiser
       </button>
     </form>
@@ -113,6 +130,24 @@
       <p class="analytics-message analytics-message--error" role="alert">{{ periodError() }}</p>
     }
   </section>
+
+  @if (concentrationAlert(); as alert) {
+    <article
+      class="concentration-alert"
+      [class.concentration-alert--warning]="alert.level === 'warning'"
+      [class.concentration-alert--critical]="alert.level === 'critical'"
+      role="status"
+    >
+      <div class="concentration-alert__head">
+        <span class="concentration-alert__badge">{{ alert.percent }} %</span>
+        <div>
+          <h2>{{ alert.title }}</h2>
+          <p>{{ alert.summary }}</p>
+        </div>
+      </div>
+      <p class="analytics-card__limitation">{{ alert.note }}</p>
+    </article>
+  }
 
   <div class="analytics-panels__grid">
     <article class="analytics-card">
@@ -137,6 +172,28 @@
     </article>
 
     <article class="analytics-card">
+      <h3>Conducteurs dans la période</h3>
+      @if (driversLoading()) {
+        <p role="status">Chargement des conducteurs…</p>
+      } @else if (driversError()) {
+        <p class="analytics-message--error" role="alert">{{ driversError() }}</p>
+      } @else if (drivers(); as result) {
+        <p class="analytics-card__metric">
+          {{ formatNumber(result.active_drivers) }} conducteurs actifs ·
+          {{ formatNumber(result.assigned_drivers) }} affectés
+        </p>
+        <p>
+          {{ formatNumber(result.compliant) }} conformes ·
+          {{ formatNumber(result.non_compliant) }} non conformes ·
+          {{ formatNumber(result.unknown) }} conformité inconnue
+        </p>
+        @for (limitation of result.limitations; track limitation) {
+          <p class="analytics-card__limitation">{{ limitation }}</p>
+        }
+      }
+    </article>
+
+    <article class="analytics-card">
       <h3>Comptages de trafic</h3>
       @if (trafficLoading()) {
         <p role="status">Chargement des comptages…</p>
@@ -148,6 +205,7 @@
           {{ formatNumber(result.cyclo_count) }} cyclo-pousses
         </p>
         <p>
+          {{ formatNumber(result.tuk_count + result.cyclo_count) }} passages ·
           {{ formatNumber(result.observations) }} observations ·
           {{ formatNumber(result.observed_minutes) }} min observées
         </p>
@@ -167,6 +225,16 @@
         @if (points().length === 0) {
           <p>Aucun point pour cette période et cette source.</p>
         } @else {
+          @if (primaryHotspot(); as hotspot) {
+            <p class="hotspot-banner">
+              Point chaud principal :
+              <strong>
+                {{ formatCoordinate(hotspot.geometry.coordinates[1]) }}° lat.,
+                {{ formatCoordinate(hotspot.geometry.coordinates[0]) }}° long.
+              </strong>
+              ({{ formatNumber(hotspot.properties.count) }} observations)
+            </p>
+          }
           <ul class="heatmap-points">
             @for (point of points(); track $index) {
               <li>
@@ -188,7 +256,15 @@
 
     <article class="analytics-card">
       <h3>Simulateur de quota</h3>
-      <p>Comparez un quota au parc actif, sans modifier les données.</p>
+      <p>
+        Comparez un quota au parc actif
+        @if (activeZone(); as zone) {
+          <span>(zone « {{ zone }} »)</span>
+        } @else {
+          <span>(parc global)</span>
+        }
+        sans modifier les données.
+      </p>
       <form class="quota-form" [formGroup]="quotaForm" (ngSubmit)="simulateQuota()">
         <label for="proposed-quota">Quota proposé</label>
         <input id="proposed-quota" type="number" min="0" step="1" formControlName="proposedQuota" />
@@ -207,6 +283,58 @@
         @for (limitation of result.limitations; track limitation) {
           <p class="analytics-card__limitation">{{ limitation }}</p>
         }
+      }
+    </article>
+
+    <article class="analytics-card">
+      <div class="decision-card__head">
+        <div>
+          <h3>Aide à la décision &amp; IA</h3>
+          <p>Pistes d’action humaines et synthèse MobiPulse / MobiAdvisor.</p>
+        </div>
+        <button
+          type="button"
+          class="btn-secondary"
+          [disabled]="aiLoading()"
+          (click)="requestAiInterpretation()"
+        >
+          {{ aiLoading() ? 'Analyse IA…' : 'Interpréter avec l’IA' }}
+        </button>
+      </div>
+
+      <p class="decision-card__note">
+        L’anticipation combine les faits observés, le point chaud et les scénarios simulés.
+        Les propositions restent soumises à validation humaine.
+      </p>
+
+      <ul class="decision-hints">
+        @for (hint of actionHints(); track hint) {
+          <li>{{ hint }}</li>
+        }
+      </ul>
+
+      @if (aiError()) {
+        <p class="analytics-card__limitation" role="status">{{ aiError() }}</p>
+      }
+
+      @if (mobilityAi(); as run) {
+        <div class="ai-result">
+          <strong>{{ run.agent }} · Lecture de la situation</strong>
+          <p>{{ run.answer }}</p>
+          @if (run.limitations.length) {
+            <p class="analytics-card__limitation">{{ run.limitations.join(' ') }}</p>
+          }
+        </div>
+      }
+
+      @if (adviceAi(); as run) {
+        <div class="ai-result">
+          <strong>{{ run.agent }} · Scénario d’anticipation</strong>
+          <p>{{ run.answer }}</p>
+          @if (run.limitations.length) {
+            <p class="analytics-card__limitation">{{ run.limitations.join(' ') }}</p>
+          }
+        </div>
       }
     </article>
   </div>

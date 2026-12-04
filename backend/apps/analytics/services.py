@@ -1,10 +1,12 @@
 from datetime import UTC, datetime, time, timedelta
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from django.utils import timezone
+
 from apps.analytics import selectors
 from apps.mobility.models import Shift
 from apps.mobility.services import aggregate_traffic_counts
-from apps.registry.models import Assignment, Document, Vehicle
+from apps.registry.models import Assignment, Document, DocumentType, Status, Vehicle
 from apps.registry.services import find_duplicate_records, get_compliance_status
 
 OVERVIEW_LIMITATIONS = [
@@ -12,6 +14,12 @@ OVERVIEW_LIMITATIONS = [
     "La période filtre la date de création des véhicules, pas un état historique.",
     "La conformité inconnue n'est pas assimilée à conforme.",
     "La zone des véhicules provient du libellé déclaré au registre.",
+]
+DRIVERS_LIMITATIONS = [
+    "Statuts calculés à la date de la requête.",
+    "La période filtre la date de création des conducteurs, pas un état historique.",
+    "La conformité inconnue n'est pas assimilée à conforme.",
+    "La zone des conducteurs provient de la zone déclarée de leurs véhicules affectés.",
 ]
 OBSERVATION_LIMITATIONS = ["Observations partielles."]
 SIMULATION_LIMITATIONS = [
@@ -49,13 +57,14 @@ def get_overview(*, actor, from_date, to_date, zone=None):
     }
 
 
-def get_heatmap(*, actor, from_date, to_date, source):
+def get_heatmap(*, actor, from_date, to_date, source, zone=None):
     locations = {}
     if source == "inspections":
         for inspection in selectors.inspections_in_period(
             actor=actor,
             from_date=from_date,
             to_date=to_date,
+            zone=zone,
         ):
             point = inspection.location
             key = (point.x, point.y)
@@ -67,6 +76,7 @@ def get_heatmap(*, actor, from_date, to_date, source):
         for count in selectors.traffic_counts_in_period(
             from_date=from_date,
             to_date=to_date,
+            zone=zone,
         ):
             point = count.location
             key = (point.x, point.y)
@@ -255,11 +265,80 @@ def get_traffic_summary(*, from_date, to_date, zone=None):
     }
 
 
-def simulate_quota(*, actor, proposed_quota):
-    current_active = selectors.active_vehicle_count(actor)
+def simulate_quota(*, actor, proposed_quota, zone=None):
+    normalized_zone = zone.strip() if zone else None
+    current_active = selectors.active_vehicle_count(actor, zone=normalized_zone)
+    limitations = list(SIMULATION_LIMITATIONS)
+    if normalized_zone:
+        limitations.append(
+            "La zone des véhicules provient du libellé déclaré au registre."
+        )
     return {
+        "zone": normalized_zone,
         "current_active": current_active,
         "proposed_quota": proposed_quota,
         "difference": proposed_quota - current_active,
-        "limitations": SIMULATION_LIMITATIONS,
+        "limitations": limitations,
+    }
+
+
+def _driver_compliance_status(driver, *, today):
+    documents = list(driver.documents.all())
+    if not documents:
+        return None
+    if driver.status != Status.ACTIVE:
+        return False
+    active = [doc for doc in documents if doc.status == Status.ACTIVE]
+    if any(doc.expires_on < today for doc in active):
+        return False
+    if not any(doc.type == DocumentType.DRIVER_LICENSE for doc in active):
+        return False
+    return True
+
+
+def _driver_has_active_assignment(driver, *, moment, zone=None):
+    normalized_zone = zone.strip().lower() if zone else None
+    for assignment in driver.assignments.all():
+        if assignment.starts_at > moment:
+            continue
+        if assignment.ends_at is not None and assignment.ends_at < moment:
+            continue
+        if (
+            normalized_zone is not None
+            and assignment.vehicle.declared_zone.strip().lower() != normalized_zone
+        ):
+            continue
+        return True
+    return False
+
+
+def get_driver_statistics(*, actor, from_date, to_date, zone=None):
+    drivers = selectors.active_drivers_for(
+        actor=actor,
+        from_date=from_date,
+        to_date=to_date,
+        zone=zone,
+    )
+    today = timezone.localdate()
+    moment = timezone.now()
+    compliant = non_compliant = unknown = assigned_drivers = 0
+    for driver in drivers:
+        state = _driver_compliance_status(driver, today=today)
+        if state is True:
+            compliant += 1
+        elif state is False:
+            non_compliant += 1
+        else:
+            unknown += 1
+        if _driver_has_active_assignment(driver, moment=moment, zone=zone):
+            assigned_drivers += 1
+
+    return {
+        "period": _period(from_date, to_date),
+        "limitations": DRIVERS_LIMITATIONS,
+        "active_drivers": compliant + non_compliant + unknown,
+        "assigned_drivers": assigned_drivers,
+        "compliant": compliant,
+        "non_compliant": non_compliant,
+        "unknown": unknown,
     }

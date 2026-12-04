@@ -65,6 +65,7 @@ class MobilityQuerySerializer(DateRangeInputMixin, StrictSerializer):
 
 class QuotaSerializer(StrictSerializer):
     proposed_quota = serializers.IntegerField(min_value=0, max_value=1_000_000)
+    zone = serializers.CharField(required=False, allow_blank=False, max_length=120)
 
 
 class ReportSerializer(DateRangeInputMixin, QuestionSerializer):

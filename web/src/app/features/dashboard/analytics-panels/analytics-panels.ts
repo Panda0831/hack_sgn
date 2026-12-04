@@ -1,9 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { finalize } from 'rxjs';
 import { AnalyticsApiService } from '../../../core/analytics/analytics-api.service';
 import {
+  AiAgentRun,
+  AnalyticsDrivers,
   AnalyticsHeatmap,
   AnalyticsHeatmapFeature,
   AnalyticsHeatmapSource,
@@ -12,6 +14,19 @@ import {
   AnalyticsQuotaSimulation,
   AnalyticsTraffic,
 } from '../../../core/analytics/analytics.models';
+
+export type ThresholdBasis = 'traffic' | 'fleet';
+export type AlertLevel = 'normal' | 'warning' | 'critical';
+
+export interface ConcentrationAlert {
+  level: AlertLevel;
+  title: string;
+  observed: number;
+  threshold: number;
+  percent: number;
+  summary: string;
+  note: string;
+}
 
 @Component({
   selector: 'app-analytics-panels',
@@ -22,9 +37,11 @@ import {
 export class AnalyticsPanels {
   private readonly api = inject(AnalyticsApiService);
   private overviewRequestId = 0;
+  private driversRequestId = 0;
   private trafficRequestId = 0;
   private heatmapRequestId = 0;
   private simulationRequestId = 0;
+  private aiRequestId = 0;
 
   protected readonly filterForm = new FormGroup({
     from: new FormControl('2026-12-01', {
@@ -39,6 +56,13 @@ export class AnalyticsPanels {
     source: new FormControl<AnalyticsHeatmapSource>('traffic_counts', {
       nonNullable: true,
     }),
+    threshold: new FormControl(200, {
+      nonNullable: true,
+      validators: [Validators.required, Validators.min(1)],
+    }),
+    thresholdBasis: new FormControl<ThresholdBasis>('traffic', {
+      nonNullable: true,
+    }),
   });
   protected readonly quotaForm = new FormGroup({
     proposedQuota: new FormControl(15, {
@@ -47,20 +71,121 @@ export class AnalyticsPanels {
     }),
   });
 
+  protected readonly activePeriod = signal<AnalyticsPeriod>({ from: '2026-12-01', to: '2026-12-04' });
+  protected readonly activeZone = signal<string | undefined>(undefined);
+  protected readonly thresholdValue = signal(200);
+  protected readonly thresholdBasis = signal<ThresholdBasis>('traffic');
+
   protected readonly periodError = signal<string | null>(null);
   protected readonly quotaError = signal<string | null>(null);
   protected readonly overview = signal<AnalyticsOverview | null>(null);
+  protected readonly drivers = signal<AnalyticsDrivers | null>(null);
   protected readonly traffic = signal<AnalyticsTraffic | null>(null);
   protected readonly heatmap = signal<AnalyticsHeatmap | null>(null);
   protected readonly simulation = signal<AnalyticsQuotaSimulation | null>(null);
+  protected readonly mobilityAi = signal<AiAgentRun | null>(null);
+  protected readonly adviceAi = signal<AiAgentRun | null>(null);
+
   protected readonly overviewLoading = signal(false);
+  protected readonly driversLoading = signal(false);
   protected readonly trafficLoading = signal(false);
   protected readonly heatmapLoading = signal(false);
   protected readonly simulationLoading = signal(false);
+  protected readonly aiLoading = signal(false);
+
   protected readonly overviewError = signal<string | null>(null);
+  protected readonly driversError = signal<string | null>(null);
   protected readonly trafficError = signal<string | null>(null);
   protected readonly heatmapError = signal<string | null>(null);
   protected readonly simulationError = signal<string | null>(null);
+  protected readonly aiError = signal<string | null>(null);
+
+  protected readonly sortedPoints = computed<AnalyticsHeatmapFeature[]>(() => {
+    const features = this.heatmap()?.features.features ?? [];
+    return [...features].sort((a, b) => b.properties.count - a.properties.count);
+  });
+
+  protected readonly primaryHotspot = computed<AnalyticsHeatmapFeature | null>(
+    () => this.sortedPoints()[0] ?? null,
+  );
+
+  protected readonly concentrationAlert = computed<ConcentrationAlert | null>(() => {
+    const threshold = this.thresholdValue();
+    if (!Number.isFinite(threshold) || threshold < 1) return null;
+
+    const zone = this.activeZone();
+    const zoneLabel = zone ? ` en zone « ${zone} »` : '';
+    let observed: number;
+    let unit: string;
+    let context: string;
+
+    if (this.thresholdBasis() === 'fleet') {
+      const ov = this.overview();
+      if (!ov) return null;
+      observed = ov.active_vehicles;
+      unit = 'véhicules actifs';
+      context = 'parc actif déclaré sur la période';
+    } else {
+      const tr = this.traffic();
+      if (!tr) return null;
+      observed = tr.tuk_count + tr.cyclo_count;
+      unit = 'passages';
+      context = `${this.formatNumber(tr.observed_minutes)} min observées`;
+    }
+
+    const ratio = observed / threshold;
+    const percent = Math.round(ratio * 100);
+    const level: AlertLevel = ratio >= 1 ? 'critical' : ratio >= 0.75 ? 'warning' : 'normal';
+    const title =
+      level === 'critical'
+        ? 'Seuil indicatif atteint ou dépassé'
+        : level === 'warning'
+          ? 'Concentration élevée à vérifier'
+          : 'Sous le seuil indicatif';
+
+    return {
+      level,
+      title,
+      observed,
+      threshold,
+      percent,
+      summary: `${this.formatNumber(observed)} / ${this.formatNumber(threshold)} ${unit} (${this.formatNumber(percent)} % du seuil indicatif)${zoneLabel} · ${context}.`,
+      note: 'Alerte indicative sans extrapolation ni blocage automatique des véhicules.',
+    };
+  });
+
+  protected readonly actionHints = computed<string[]>(() => {
+    const hints: string[] = [];
+    const alert = this.concentrationAlert();
+    const hotspot = this.primaryHotspot();
+    const sim = this.simulation();
+
+    if (alert && (alert.level === 'warning' || alert.level === 'critical')) {
+      if (hotspot) {
+        const [lon, lat] = hotspot.geometry.coordinates;
+        hints.push(
+          `Orienter les contrôles de conformité vers le point chaud principal (${this.formatCoordinate(lat)}° lat., ${this.formatCoordinate(lon)}° long. · ${this.formatNumber(hotspot.properties.count)} observations).`,
+        );
+      }
+      hints.push(
+        'Programmer des comptages répétés (5/10/15 min) pour vérifier si la concentration est ponctuelle ou récurrente.',
+      );
+      hints.push(
+        'Envisager un rééquilibrage des nouvelles autorisations vers les zones moins chargées (soumis à validation humaine).',
+      );
+    } else {
+      hints.push(
+        'Maintenir la veille périodique et comparer les relevés sur plusieurs créneaux horaires.',
+      );
+    }
+
+    if (sim && sim.difference < 0) {
+      hints.push(
+        `Le parc actif dépasse le quota simulé de ${this.formatNumber(Math.abs(sim.difference))} véhicule(s) : ajuster le plafond ou étaler les renouvellements.`,
+      );
+    }
+    return hints;
+  });
 
   constructor() {
     this.loadAnalytics();
@@ -68,8 +193,8 @@ export class AnalyticsPanels {
 
   protected loadAnalytics(): void {
     this.filterForm.markAllAsTouched();
-    const { from, to, zone, source } = this.filterForm.getRawValue();
-    if (this.filterForm.invalid || from > to) {
+    const { from, to, zone, source, threshold, thresholdBasis } = this.filterForm.getRawValue();
+    if (this.filterForm.controls.from.invalid || this.filterForm.controls.to.invalid || from > to) {
       this.periodError.set(
         from > to
           ? 'La date de fin doit être postérieure ou égale à la date de début.'
@@ -78,12 +203,31 @@ export class AnalyticsPanels {
       return;
     }
 
+    if (!Number.isInteger(threshold) || threshold < 1) {
+      this.periodError.set('Saisissez un seuil indicatif entier supérieur ou égal à 1.');
+      return;
+    }
+
     this.periodError.set(null);
     const period = { from, to };
     const normalizedZone = zone.trim() || undefined;
+    this.activePeriod.set(period);
+    this.activeZone.set(normalizedZone);
+    this.thresholdValue.set(threshold);
+    this.thresholdBasis.set(thresholdBasis);
+
     this.loadOverview(period, normalizedZone);
+    this.loadDrivers(period, normalizedZone);
     this.loadTraffic(period, normalizedZone);
-    this.loadHeatmap(period, source);
+    this.loadHeatmap(period, source, normalizedZone);
+  }
+
+  protected updateThresholdPreview(): void {
+    const threshold = this.filterForm.controls.threshold.value;
+    if (Number.isInteger(threshold) && threshold >= 1) {
+      this.thresholdValue.set(threshold);
+    }
+    this.thresholdBasis.set(this.filterForm.controls.thresholdBasis.value);
   }
 
   protected simulateQuota(): void {
@@ -95,10 +239,11 @@ export class AnalyticsPanels {
     }
 
     const requestId = ++this.simulationRequestId;
+    const zone = this.activeZone();
     this.simulationLoading.set(true);
     this.simulationError.set(null);
     this.api
-      .simulateQuota(proposedQuota)
+      .simulateQuota(proposedQuota, zone)
       .pipe(
         finalize(() => {
           if (requestId === this.simulationRequestId) this.simulationLoading.set(false);
@@ -119,8 +264,57 @@ export class AnalyticsPanels {
     this.quotaError.set(null);
   }
 
+  protected requestAiInterpretation(): void {
+    const requestId = ++this.aiRequestId;
+    const period = this.activePeriod();
+    const zone = this.activeZone();
+    const rawQuota = this.quotaForm.controls.proposedQuota.value;
+    const quota = Number.isInteger(rawQuota) && rawQuota >= 0 ? rawQuota : 15;
+
+    this.aiLoading.set(true);
+    this.aiError.set(null);
+    this.mobilityAi.set(null);
+    this.adviceAi.set(null);
+
+    let pending = 2;
+    let firstError: string | null = null;
+    const done = () => {
+      pending -= 1;
+      if (pending === 0 && requestId === this.aiRequestId) {
+        this.aiLoading.set(false);
+        if (!this.mobilityAi() && !this.adviceAi() && firstError) {
+          this.aiError.set(firstError);
+        }
+      }
+    };
+
+    this.api
+      .interpretMobility(period, zone)
+      .pipe(finalize(done))
+      .subscribe({
+        next: (run) => {
+          if (requestId === this.aiRequestId) this.mobilityAi.set(run);
+        },
+        error: (error: unknown) => {
+          firstError ??= this.aiErrorMessage(error);
+        },
+      });
+
+    this.api
+      .interpretQuota(quota, zone)
+      .pipe(finalize(done))
+      .subscribe({
+        next: (run) => {
+          if (requestId === this.aiRequestId) this.adviceAi.set(run);
+        },
+        error: (error: unknown) => {
+          firstError ??= this.aiErrorMessage(error);
+        },
+      });
+  }
+
   protected points(): AnalyticsHeatmapFeature[] {
-    return this.heatmap()?.features.features ?? [];
+    return this.sortedPoints();
   }
 
   protected formatNumber(value: number): string {
@@ -156,6 +350,31 @@ export class AnalyticsPanels {
       });
   }
 
+  private loadDrivers(period: AnalyticsPeriod, zone?: string): void {
+    const requestId = ++this.driversRequestId;
+    this.driversLoading.set(true);
+    this.driversError.set(null);
+    this.api
+      .getDrivers(period, zone)
+      .pipe(
+        finalize(() => {
+          if (requestId === this.driversRequestId) this.driversLoading.set(false);
+        }),
+      )
+      .subscribe({
+        next: (result) => {
+          if (requestId === this.driversRequestId) this.drivers.set(result);
+        },
+        error: (error: unknown) => {
+          if (requestId === this.driversRequestId) {
+            this.driversError.set(
+              this.errorMessage(error, 'Impossible de charger les statistiques des conducteurs.'),
+            );
+          }
+        },
+      });
+  }
+
   private loadTraffic(period: AnalyticsPeriod, zone?: string): void {
     const requestId = ++this.trafficRequestId;
     this.trafficLoading.set(true);
@@ -181,12 +400,12 @@ export class AnalyticsPanels {
       });
   }
 
-  private loadHeatmap(period: AnalyticsPeriod, source: AnalyticsHeatmapSource): void {
+  private loadHeatmap(period: AnalyticsPeriod, source: AnalyticsHeatmapSource, zone?: string): void {
     const requestId = ++this.heatmapRequestId;
     this.heatmapLoading.set(true);
     this.heatmapError.set(null);
     this.api
-      .getHeatmap(period, source)
+      .getHeatmap(period, source, zone)
       .pipe(
         finalize(() => {
           if (requestId === this.heatmapRequestId) this.heatmapLoading.set(false);
@@ -204,6 +423,13 @@ export class AnalyticsPanels {
           }
         },
       });
+  }
+
+  private aiErrorMessage(error: unknown): string {
+    if (error instanceof HttpErrorResponse && error.status === 503) {
+      return 'Service IA indisponible (clé ou fournisseur non configuré) — l’analyse déterministe et la simulation restent opérationnelles.';
+    }
+    return this.errorMessage(error, 'Impossible de récupérer l’interprétation IA.');
   }
 
   private errorMessage(error: unknown, fallback: string): string {

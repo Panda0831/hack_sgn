@@ -177,4 +177,67 @@ describe('AnalyticsApiService', () => {
       limitations: ['Scénario arithmétique, pas une recommandation automatique.'],
     });
   });
+
+  it('includes non-empty zone in quota simulation and requests AI interpretations', () => {
+    service.simulateQuota(10, '  centre  ').subscribe();
+    const simRequest = http.expectOne('/api/v1/analytics/simulation/');
+    expect(simRequest.request.body).toEqual({ proposed_quota: 10, zone: 'centre' });
+    simRequest.flush({
+      zone: 'centre',
+      current_active: 5,
+      proposed_quota: 10,
+      difference: 5,
+      limitations: [],
+    });
+
+    service.interpretMobility({ from: '2026-12-01', to: '2026-12-04' }, 'centre').subscribe();
+    const mobilityRequest = http.expectOne('/api/v1/ai/mobility/');
+    expect(mobilityRequest.request.method).toBe('POST');
+    expect(mobilityRequest.request.body).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-04',
+      zone: 'centre',
+    });
+    mobilityRequest.flush({
+      id: 'run-1',
+      agent: 'MobiPulse',
+      status: 'COMPLETED',
+      answer: 'Synthèse observée.',
+      sources: ['traffic_counts:3'],
+      limitations: ['Aucune extrapolation.'],
+      created_at: '2026-12-04T09:00:00Z',
+    });
+
+    service.interpretQuota(15, 'centre').subscribe();
+    const adviceRequest = http.expectOne('/api/v1/ai/advice/');
+    expect(adviceRequest.request.method).toBe('POST');
+    expect(adviceRequest.request.body).toEqual({ proposed_quota: 15, zone: 'centre' });
+    adviceRequest.flush({
+      id: 'run-2',
+      agent: 'MobiAdvisor',
+      status: 'COMPLETED',
+      answer: 'Scénario expliqué.',
+      sources: ['vehicles:8'],
+      limitations: ['Scénario arithmétique.'],
+      created_at: '2026-12-04T09:00:00Z',
+    });
+  });
+
+  it('requests driver statistics with optional zone filter', () => {
+    service.getDrivers({ from: '2026-12-01', to: '2026-12-04' }, 'centre').subscribe();
+
+    const request = http.expectOne(
+      '/api/v1/analytics/drivers/?from=2026-12-01&to=2026-12-04&zone=centre',
+    );
+    expect(request.request.method).toBe('GET');
+    request.flush({
+      period: { from: '2026-12-01', to: '2026-12-04' },
+      limitations: [],
+      active_drivers: 6,
+      assigned_drivers: 4,
+      compliant: 4,
+      non_compliant: 1,
+      unknown: 1,
+    });
+  });
 });

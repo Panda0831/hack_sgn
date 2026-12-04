@@ -17,8 +17,18 @@ describe('DashboardPage', () => {
     non_compliant: 2,
     unknown: 2,
   };
+  const drivers = {
+    period,
+    limitations: ['La conformité est calculée à la date de consultation.'],
+    active_drivers: 9,
+    assigned_drivers: 7,
+    compliant: 6,
+    non_compliant: 2,
+    unknown: 1,
+  };
   let api: {
     getOverview: ReturnType<typeof vi.fn>;
+    getDrivers: ReturnType<typeof vi.fn>;
     getAnomalies: ReturnType<typeof vi.fn>;
     getTraffic: ReturnType<typeof vi.fn>;
   };
@@ -34,24 +44,21 @@ describe('DashboardPage', () => {
   beforeEach(async () => {
     api = {
       getOverview: vi.fn().mockReturnValue(of(overview)),
-      getAnomalies: vi.fn().mockReturnValue(
-        of({
-          count: 0,
-          next: null,
-          previous: null,
-          results: [],
-        }),
-      ),
-      getTraffic: vi.fn().mockReturnValue(
-        of({
-          period,
-          limitations: ['Aucune extrapolation n’est calculée.'],
-          observations: 2,
-          tuk_count: 5,
-          cyclo_count: 4,
-          observed_minutes: 15,
-        }),
-      ),
+      getDrivers: vi.fn().mockReturnValue(of(drivers)),
+      getAnomalies: vi.fn().mockReturnValue(of({
+        count: 0,
+        next: null,
+        previous: null,
+        results: [],
+      })),
+      getTraffic: vi.fn().mockReturnValue(of({
+        period,
+        limitations: ['Aucune extrapolation n’est calculée.'],
+        observations: 2,
+        tuk_count: 5,
+        cyclo_count: 4,
+        observed_minutes: 15,
+      })),
     };
 
     await TestBed.configureTestingModule({
@@ -68,19 +75,23 @@ describe('DashboardPage', () => {
     fixture.detectChanges();
   });
 
-  it('loads the three endpoints for the selected period and renders the analytics', () => {
+  it('loads the four endpoints for the selected period and renders the analytics', () => {
     const selectedPeriod = expect.objectContaining({
       from: expect.any(String),
       to: expect.any(String),
     });
     expect(api.getOverview).toHaveBeenCalledWith(selectedPeriod, '');
+    expect(api.getDrivers).toHaveBeenCalledWith(selectedPeriod);
     expect(api.getAnomalies).toHaveBeenCalledWith(selectedPeriod);
     expect(api.getTraffic).toHaveBeenCalledWith(selectedPeriod, '');
 
     const content = fixture.nativeElement.textContent as string;
     expect(content).toContain('Parc actif');
     expect(content).toContain('Véhicules actifs');
-    expect(content).not.toContain('Véhicules créés');
+    expect(content).toContain('Conducteurs actifs');
+    expect(content).toContain('Affectés');
+    expect(content).toContain('9');
+    expect(content).toContain('Véhicules actifs créés pendant la période sélectionnée');
     expect(content).toContain('Conformes');
     expect(content).toContain('Conformité inconnue');
     expect(content).toContain('67%');
@@ -108,6 +119,21 @@ describe('DashboardPage', () => {
     const content = fixture.nativeElement.textContent as string;
     expect(content).toContain('Impossible de charger les anomalies.');
     expect(content).toContain('Véhicules actifs');
+    expect(content).toContain('Conducteurs actifs');
+    expect(content).toContain('Tuk-tuk');
+  });
+
+  it('keeps the dashboard usable when driver statistics fail', () => {
+    fixture.destroy();
+    api.getDrivers.mockReturnValue(
+      throwError(() => new Error('drivers unavailable')),
+    );
+    fixture = TestBed.createComponent(DashboardPage);
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.textContent as string;
+    expect(content).toContain('Impossible de charger les statistiques conducteurs.');
+    expect(content).toContain('Véhicules actifs');
     expect(content).toContain('Tuk-tuk');
   });
 
@@ -127,6 +153,7 @@ describe('DashboardPage', () => {
       'La date de fin doit être postérieure ou égale à la date de début.',
     );
     expect(api.getOverview).toHaveBeenCalledTimes(1);
+    expect(api.getDrivers).toHaveBeenCalledTimes(1);
     expect(api.getAnomalies).toHaveBeenCalledTimes(1);
     expect(api.getTraffic).toHaveBeenCalledTimes(1);
   });

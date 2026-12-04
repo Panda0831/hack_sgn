@@ -9,6 +9,7 @@ import { AuthSessionService } from '../../../core/auth/auth-session.service';
 import { AnalyticsApiService } from '../../../core/analytics/analytics-api.service';
 import {
   AnalyticsAnomaly,
+  AnalyticsDrivers,
   AnalyticsOverview,
   AnalyticsPeriod,
   AnalyticsTraffic,
@@ -43,6 +44,7 @@ export class DashboardPage {
   private readonly registryApi = inject(RegistryApiService);
   private readonly session = inject(AuthSessionService);
   private overviewRequestId = 0;
+  private driversRequestId = 0;
   private anomaliesRequestId = 0;
   private trafficRequestId = 0;
 
@@ -60,14 +62,17 @@ export class DashboardPage {
   protected readonly periodError = signal<string | null>(null);
   protected readonly activePeriod = signal<AnalyticsPeriod | null>(null);
   protected readonly overview = signal<AnalyticsOverview | null>(null);
+  protected readonly drivers = signal<AnalyticsDrivers | null>(null);
   protected readonly anomalies = signal<PaginatedAnalyticsAnomalies | null>(null);
   protected readonly traffic = signal<AnalyticsTraffic | null>(null);
   protected readonly registrySummary = signal<RegistrySummary | null>(null);
   protected readonly overviewLoading = signal(false);
+  protected readonly driversLoading = signal(false);
   protected readonly anomaliesLoading = signal(false);
   protected readonly trafficLoading = signal(false);
   protected readonly registryLoading = signal(false);
   protected readonly overviewError = signal<string | null>(null);
+  protected readonly driversError = signal<string | null>(null);
   protected readonly anomaliesError = signal<string | null>(null);
   protected readonly trafficError = signal<string | null>(null);
   protected readonly registryError = signal<string | null>(null);
@@ -96,6 +101,7 @@ export class DashboardPage {
     this.activePeriod.set(period);
     this.activeZone.set(zone.trim());
     this.loadOverview(period);
+    this.loadDrivers(period);
     this.loadAnomalies(period);
     this.loadTraffic(period);
   }
@@ -122,6 +128,7 @@ export class DashboardPage {
     const period = this.activePeriod();
     if (!period) return;
     this.loadOverview(period);
+    this.loadDrivers(period);
     this.loadAnomalies(period);
     this.loadTraffic(period);
   }
@@ -145,6 +152,29 @@ export class DashboardPage {
           if (requestId === this.overviewRequestId) {
             this.overviewError.set(
               this.errorMessage(error, 'Impossible de charger les indicateurs du parc.'),
+            );
+          }
+        },
+      });
+  }
+
+  private loadDrivers(period: AnalyticsPeriod): void {
+    const requestId = ++this.driversRequestId;
+    this.driversLoading.set(true);
+    this.driversError.set(null);
+    this.api
+      .getDrivers(period)
+      .pipe(finalize(() => {
+        if (requestId === this.driversRequestId) this.driversLoading.set(false);
+      }))
+      .subscribe({
+        next: (result) => {
+          if (requestId === this.driversRequestId) this.drivers.set(result);
+        },
+        error: (error: unknown) => {
+          if (requestId === this.driversRequestId) {
+            this.driversError.set(
+              this.errorMessage(error, 'Impossible de charger les statistiques conducteurs.'),
             );
           }
         },
