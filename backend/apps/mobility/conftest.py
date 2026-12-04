@@ -7,6 +7,8 @@ from rest_framework.test import APIClient
 from apps.accounts.models import User, UserRole
 from apps.registry.models import (
     Assignment,
+    Document,
+    DocumentType,
     Driver,
     Owner,
     Status,
@@ -98,9 +100,53 @@ def vehicle(owner):
 
 @pytest.fixture
 def assignment(vehicle, driver, owner_user):
+    expires_on = timezone.localdate() + timedelta(days=30)
+    for document_type in (
+        DocumentType.REGISTRATION_CARD,
+        DocumentType.PATENTE,
+        DocumentType.PURPLE_CARD,
+        DocumentType.INSPECTION,
+        DocumentType.CONFORMITY,
+        DocumentType.INSURANCE,
+        DocumentType.PROVISIONAL_LICENSE_1,
+        DocumentType.PROVISIONAL_LICENSE_2,
+        DocumentType.OPERATING_AUTHORIZATION,
+    ):
+        Document.objects.create(
+            vehicle=vehicle,
+            type=document_type,
+            expires_on=expires_on,
+            file=f"registry/documents/{document_type.lower()}.pdf",
+            status=Status.ACTIVE,
+            uploaded_by=owner_user,
+        )
+    for document_type in (DocumentType.IDENTITY_CARD, DocumentType.CAPACITY_CERTIFICATE):
+        Document.objects.create(
+            driver=driver,
+            type=document_type,
+            expires_on=expires_on,
+            file=f"registry/documents/driver-{document_type.lower()}.pdf",
+            status=Status.ACTIVE,
+            uploaded_by=driver.user,
+        )
     return Assignment.objects.create(
         vehicle=vehicle,
         driver=driver,
         starts_at=timezone.now() - timedelta(hours=2),
         created_by=owner_user,
     )
+
+
+@pytest.fixture
+def compliant_other_driver(other_driver, other_driver_user):
+    expires_on = timezone.localdate() + timedelta(days=30)
+    for document_type in (DocumentType.IDENTITY_CARD, DocumentType.CAPACITY_CERTIFICATE):
+        Document.objects.create(
+            driver=other_driver,
+            type=document_type,
+            expires_on=expires_on,
+            file=f"registry/documents/other-driver-{document_type.lower()}.pdf",
+            status=Status.ACTIVE,
+            uploaded_by=other_driver_user,
+        )
+    return other_driver

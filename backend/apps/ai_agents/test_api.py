@@ -345,7 +345,7 @@ def test_mobility_rejects_invalid_period_and_advice_uses_deterministic_tool(
             {"proposed_quota": 3},
             format="json",
         )
-    assert advice.status_code == 200
+    assert advice.status_code == 200, advice.data
     assert generate.call_args.kwargs["source_data"]["difference"] == 2
     assert vehicle.__class__.objects.count() == 1
 

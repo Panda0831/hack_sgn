@@ -2,16 +2,18 @@
 
 ## Accès à l’API
 
-Les chemins sont relatifs à `/api/v1`. Les requêtes POST acceptent un objet JSON. L’inscription et le profil utilisent les mêmes trois champs en réponse. Un appel qui échoue retourne l’enveloppe Core `code`, `message`, `details`.
+Les chemins sont relatifs à `/api/v1`. Les requêtes POST acceptent un objet JSON. Un appel qui échoue retourne l’enveloppe Core `code`, `message`, `details`.
 
 | Opération | Entrée | Succès | Erreurs principales |
 | --- | --- | --- | --- |
-| `POST /auth/register/` | `email`, `password`, `role` | 201 avec `id` UUID, `email` normalisé, `role` | 400 pour e-mail déjà utilisé, données invalides, rôle réservé ou champ supplémentaire |
+| `POST /auth/register/` | JSON | 403 ; inscription publique désactivée | 403 |
 | `POST /auth/login/` | `email`, `password` | 200 avec `access` et `refresh` | 400 pour un corps incomplet, 401 pour des identifiants incorrects ou un compte inactif, 429 avec `Retry-After` lorsque la limite est atteinte, 503 si Redis est indisponible |
 | `POST /auth/refresh/` | `refresh` | 200 avec une nouvelle paire `access`, `refresh` | 400 si le champ manque, 401 pour un jeton invalide, expiré, déjà consommé ou un compte inactif ou supprimé |
 | `GET /auth/me/` | En-tête `Authorization: Bearer <access>` | 200 avec `id`, `email`, `role` du titulaire | 401 sans jeton d’accès valide |
+| `POST /auth/password-reset/request/` | `email` | 200 avec message générique; envoi si le compte est actif | 400 pour e-mail invalide |
+| `POST /auth/password-reset/confirm/` | `uid`, `token`, `new_password` | 200 après validation du jeton et du mot de passe | 400 si le jeton est invalide/expiré ou le mot de passe faible |
 
-Le serveur conserve un seul rôle métier par compte conformément au contrat. Un superutilisateur Django peut provisionner les six rôles dans `/admin/accounts/user/`. Seuls `OWNER` et `DRIVER` sont ouverts à l’inscription publique. L’attribution d’un rôle métier ne confère pas de droits de gestion Django. Les comptes créés par API reçoivent un identifiant de connexion interne généré. Les comptes du site Django conservent leur nom d’utilisateur existant.
+Le serveur conserve un seul rôle métier par compte conformément au contrat. Un superutilisateur Django peut provisionner les six rôles dans `/admin/accounts/user/`. Les comptes titulaires sont provisionnés par la municipalité; le signup public reste désactivé. L’attribution d’un rôle métier ne confère pas de droits de gestion Django. Les comptes créés par API reçoivent un identifiant de connexion interne généré. Les comptes du site Django conservent leur nom d’utilisateur existant.
 
 La limitation de connexion utilise un compteur Redis atomique, partagé entre les processus Django, avec dix requêtes par fenêtre fixe d’une minute et par adresse réseau directe. Les clients passant par le même proxy partagent ce quota. Les clés Redis contiennent une empreinte de l’adresse. La rotation des refresh est sérialisée sur le compte dans PostgreSQL et SimpleJWT inscrit l’ancien jeton sur liste noire. Le client doit conserver la dernière paire reçue.
 
@@ -27,7 +29,7 @@ La migration `accounts.0002_user_role` succède à la migration UUID fournie par
 | `apps.accounts.permissions.IsCurrentUser` | Vérifie que l’objet `User` retourné est l’utilisateur authentifié. Les autres domaines doivent filtrer leurs objets selon leur propre relation de propriété. |
 | `apps.accounts.services.register_user(*, email, password, role)` | Valide le rôle public et le mot de passe, le hache et enregistre le compte de façon atomique. Les erreurs de champ sont des `ValidationError` Django. |
 
-Les routes, serializers, services, permissions, migrations, fixtures et tests se trouvent dans `backend/apps/accounts/`. Le [schéma OpenAPI](../../backend/contracts/openapi.yaml) décrit les quatre opérations.
+Les routes, serializers, services, permissions, migrations, fixtures et tests se trouvent dans `backend/apps/accounts/`. Le [schéma OpenAPI](../../backend/contracts/openapi.yaml) décrit l’authentification, l’administration et les opérations de récupération du mot de passe. Les endpoints publics `POST /api/v1/auth/password-reset/request/` et `POST /api/v1/auth/password-reset/confirm/` utilisent une réponse générique pour la demande, puis un `uid` et un jeton Django à usage unique pour confirmer le nouveau mot de passe.
 
 ## Démonstration reproductible
 

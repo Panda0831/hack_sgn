@@ -5,7 +5,12 @@ from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings
 
 from apps.accounts.models import User, UserRole
-from apps.accounts.services import login_by_email, register_user
+from apps.accounts.services import (
+    confirm_password_reset,
+    login_by_email,
+    register_user,
+    request_password_reset,
+)
 
 
 class AccountSerializer(serializers.ModelSerializer):
@@ -96,3 +101,29 @@ class RefreshSerializer(TokenRefreshSerializer):
 class TokenPairSerializer(serializers.Serializer):
     access = serializers.CharField()
     refresh = serializers.CharField()
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+
+    def create(self, validated_data):
+        request_password_reset(**validated_data)
+        return {"detail": "Si ce compte existe, un lien de réinitialisation a été envoyé."}
+
+
+class PasswordResetDetailSerializer(serializers.Serializer):
+    detail = serializers.CharField()
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    uid = serializers.CharField(max_length=200)
+    token = serializers.CharField(max_length=200)
+    new_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        max_length=4096,
+    )
+
+    def create(self, validated_data):
+        confirm_password_reset(**validated_data)
+        return {"detail": "Mot de passe réinitialisé."}

@@ -7,7 +7,7 @@ from django.utils import timezone
 from weasyprint import HTML
 from weasyprint.urls import URLFetcher, URLFetchingError
 
-from apps.registry.models import IssuedDocumentType
+from apps.registry.models import CertificateTemplate, IssuedDocumentType
 
 MAX_PDF_SIZE = 5 * 1024 * 1024
 
@@ -48,8 +48,12 @@ def _verification_url(document):
 
 
 def render_issued_document_pdf(document, *, issued_at):
-    if not document.is_demo:
-        raise DocumentGenerationError("Official document templates are unavailable.")
+    if not document.is_demo and not CertificateTemplate.objects.filter(
+        document_type=document.document_type,
+        version=document.template_version,
+        is_approved=True,
+    ).exists():
+        raise DocumentGenerationError("The issued template is no longer approved.")
     if document.document_type == IssuedDocumentType.CAPACITY_CERTIFICATE:
         template_name = "registry/issued_documents/capacity_certificate.html"
     elif document.document_type == IssuedDocumentType.OPERATING_AUTHORIZATION:
@@ -70,6 +74,7 @@ def render_issued_document_pdf(document, *, issued_at):
                 if document.expires_at is not None
                 else None
             ),
+            "is_demo": document.is_demo,
             "qr_image": qr_image,
             "verification_url": verification_url,
         },

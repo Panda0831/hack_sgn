@@ -10,7 +10,7 @@ from apps.control.models import QRCode
 from apps.control.services import issue_qr_if_missing
 from apps.control.signing import verify_token
 from apps.registry import services
-from apps.registry.conftest import make_user, pdf_upload
+from apps.registry.conftest import pdf_upload
 from apps.registry.models import (
     Assignment,
     Decision,
@@ -38,7 +38,10 @@ def image_upload():
 
 def test_municipal_profile_creation_duplicates_and_permissions(client, agent_user, owner_user):
     client.force_authenticate(owner_user)
-    assert client.post("/api/v1/owners/", {}, format="json").status_code == 403
+    self_profile = client.post("/api/v1/owners/", {}, format="json")
+    assert self_profile.status_code == 201
+    assert self_profile.json()["user_id"] == str(owner_user.pk)
+    assert client.post("/api/v1/owners/", {}, format="json").status_code == 409
 
     client.force_authenticate(agent_user)
     payload = {
@@ -212,17 +215,22 @@ def test_approval_issues_one_opaque_qr_and_keeps_uploaded_certificates(agent_use
         ).exists()
 
 
-def test_assignment_management_is_municipal_only(client, owner_user, owner, agent_user, driver, vehicle):
+def test_assignment_management_is_owner_scoped_and_municipal(client, owner_user, owner, agent_user, driver, vehicle):
     client.force_authenticate(owner_user)
     payload = {
         "vehicle_id": str(vehicle.pk),
         "driver_id": str(driver.pk),
         "starts_at": timezone.now().isoformat(),
     }
-    assert client.post("/api/v1/assignments/", payload, format="json").status_code == 403
+    owner_created = client.post("/api/v1/assignments/", payload, format="json")
+    assert owner_created.status_code == 201
 
     client.force_authenticate(agent_user)
-    response = client.post("/api/v1/assignments/", payload, format="json")
+    municipal_payload = {
+        **payload,
+        "starts_at": (timezone.now() + timedelta(minutes=1)).isoformat(),
+    }
+    response = client.post("/api/v1/assignments/", municipal_payload, format="json")
     assert response.status_code == 201
     assignment = Assignment.objects.get(pk=response.json()["id"])
     updated = client.patch(

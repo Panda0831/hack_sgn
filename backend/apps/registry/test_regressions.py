@@ -194,15 +194,21 @@ def test_edit_profile(client, owner_user, driver_user, other_owner, profile_kind
     assert client.patch(url, fields, format="json").status_code in (403, 404)
 
 
-def test_assignment_id_interface(vehicle, driver, owner_user):
+def test_assignment_id_interface(compliant_vehicle, compliant_driver, owner_user):
     Assignment.objects.create(
-        vehicle=vehicle, driver=driver, starts_at=timezone.now()-timedelta(hours=1),
+        vehicle=compliant_vehicle,
+        driver=compliant_driver,
+        starts_at=timezone.now()-timedelta(hours=1),
         created_by=owner_user,
     )
-    assert services.verify_assignment(vehicle_id=vehicle.pk, driver_id=driver.pk) == {
+    assert services.verify_assignment(
+        vehicle_id=compliant_vehicle.pk, driver_id=compliant_driver.pk
+    ) == {
         "status": "VALID", "reason_code": "ASSIGNMENT_ACTIVE",
     }
-    assert services.verify_assignment(vehicle_id=uuid4(), driver_id=driver.pk) == {
+    assert services.verify_assignment(
+        vehicle_id=uuid4(), driver_id=compliant_driver.pk
+    ) == {
         "status": "UNKNOWN", "reason_code": "RECORD_NOT_FOUND",
     }
 

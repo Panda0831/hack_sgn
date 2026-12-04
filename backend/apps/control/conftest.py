@@ -144,6 +144,30 @@ def operating_permit(vehicle, owner_user):
 
 
 @pytest.fixture
+def driver_identity(driver, driver_user):
+    return Document.objects.create(
+        driver=driver,
+        type=DocumentType.IDENTITY_CARD,
+        expires_on=timezone.localdate() + timedelta(days=30),
+        file="registry/documents/control-driver-identity.pdf",
+        status=Status.ACTIVE,
+        uploaded_by=driver_user,
+    )
+
+
+@pytest.fixture
+def driver_capacity(driver, driver_user):
+    return Document.objects.create(
+        driver=driver,
+        type=DocumentType.CAPACITY_CERTIFICATE,
+        expires_on=timezone.localdate() + timedelta(days=30),
+        file="registry/documents/control-driver-capacity.pdf",
+        status=Status.ACTIVE,
+        uploaded_by=driver_user,
+    )
+
+
+@pytest.fixture
 def assignment(vehicle, driver, owner_user):
     return Assignment.objects.create(
         vehicle=vehicle,

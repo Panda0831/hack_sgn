@@ -598,8 +598,8 @@ def test_dashboard_endpoints_empty_data_contract_and_types(client, decision_user
 def test_driver_statistics_counts_compliance_assignments_and_zone(
     client, municipal_user, admin_user, owner, make_vehicle
 ):
-    from apps.analytics.conftest import make_user
     from apps.accounts.models import UserRole
+    from apps.analytics.conftest import make_user
 
     today = timezone.localdate()
     now = timezone.now()

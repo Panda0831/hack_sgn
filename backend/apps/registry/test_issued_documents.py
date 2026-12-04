@@ -20,6 +20,7 @@ from apps.notifications.models import Notification, NotificationType
 from apps.notifications.services import create_expiry_reminders
 from apps.registry import issued_document_pdf
 from apps.registry.models import (
+    CertificateTemplate,
     Document,
     DocumentType,
     IssuedDocument,
@@ -457,6 +458,156 @@ def test_official_issuance_is_blocked_without_approved_rules_and_templates(
     assert IssuedDocument.objects.count() == 0
 
 
+def test_approved_template_issues_sequential_official_certificates(
+    client,
+    driver_user,
+    driver,
+    second_driver_user,
+    second_driver,
+    agent_user,
+    owner_user,
+    vehicle,
+    settings,
+):
+    settings.ISSUED_DOCUMENT_DEMO_MODE = False
+    settings.ISSUED_DOCUMENT_RULES = {}
+    CertificateTemplate.objects.create(
+        document_type=IssuedDocumentType.CAPACITY_CERTIFICATE,
+        version="municipal-v1",
+        validity_days=365,
+        is_approved=True,
+        approved_by=agent_user,
+        approved_at=timezone.now(),
+    )
+    CertificateTemplate.objects.create(
+        document_type=IssuedDocumentType.OPERATING_AUTHORIZATION,
+        version="municipal-v1",
+        validity_days=365,
+        is_approved=True,
+        approved_by=agent_user,
+        approved_at=timezone.now(),
+    )
+    _supporting_document(target=driver, target_type="driver", actor=driver_user)
+    _supporting_document(
+        target=second_driver,
+        target_type="driver",
+        actor=second_driver_user,
+    )
+    _supporting_document(target=vehicle, target_type="vehicle", actor=owner_user)
+    Document.objects.create(
+        vehicle=vehicle,
+        type=DocumentType.REGISTRATION_CARD,
+        expires_on=timezone.localdate() + timedelta(days=60),
+        file="registry/documents/vehicle-registration.pdf",
+        status=Status.ACTIVE,
+        uploaded_by=owner_user,
+    )
+    client.force_authenticate(agent_user)
+    payload = {
+        "document_type": IssuedDocumentType.CAPACITY_CERTIFICATE,
+        "driver_id": str(driver.pk),
+    }
+    first = client.post(
+        "/api/v1/issued-documents/issue/",
+        payload,
+        format="json",
+        HTTP_IDEMPOTENCY_KEY="official-sequence-1",
+    )
+    second = client.post(
+        "/api/v1/issued-documents/issue/",
+        {**payload, "driver_id": str(second_driver.pk)},
+        format="json",
+        HTTP_IDEMPOTENCY_KEY="official-sequence-2",
+    )
+    assert first.status_code == second.status_code == 202
+    first_document = IssuedDocument.objects.get(pk=first.json()["id"])
+    second_document = IssuedDocument.objects.get(pk=second.json()["id"])
+    year = timezone.localtime().year
+    assert first_document.reference_number == f"CC-{year}-000001"
+    assert second_document.reference_number == f"CC-{year}-000002"
+    assert first_document.is_demo is False
+    assert generate_issued_document.apply(
+        args=(str(first_document.pk),), throw=True
+    ).get() == "issued"
+    first_document.refresh_from_db()
+    assert first_document.is_valid is True
+    assert "SPÉCIMEN — NON OFFICIEL" not in _pdf_text(first_document)
+    authorization = client.post(
+        "/api/v1/issued-documents/issue/",
+        {
+            "document_type": IssuedDocumentType.OPERATING_AUTHORIZATION,
+            "vehicle_id": str(vehicle.pk),
+        },
+        format="json",
+        HTTP_IDEMPOTENCY_KEY="official-authorization-1",
+    )
+    assert authorization.status_code == 202
+    assert IssuedDocument.objects.get(
+        pk=authorization.json()["id"]
+    ).reference_number == f"AE-{year}-000001"
+
+
+def test_official_document_renewal_is_transactional_and_idempotent(
+    client, driver_user, driver, agent_user, settings
+):
+    settings.ISSUED_DOCUMENT_DEMO_MODE = False
+    CertificateTemplate.objects.create(
+        document_type=IssuedDocumentType.CAPACITY_CERTIFICATE,
+        version="municipal-v1",
+        validity_days=365,
+        is_approved=True,
+        approved_by=agent_user,
+        approved_at=timezone.now(),
+    )
+    _supporting_document(target=driver, target_type="driver", actor=driver_user)
+    client.force_authenticate(agent_user)
+    issued = client.post(
+        "/api/v1/issued-documents/issue/",
+        {
+            "document_type": IssuedDocumentType.CAPACITY_CERTIFICATE,
+            "driver_id": str(driver.pk),
+        },
+        format="json",
+        HTTP_IDEMPOTENCY_KEY="renewal-source",
+    )
+    original = IssuedDocument.objects.get(pk=issued.json()["id"])
+    generate_issued_document.apply(args=(str(original.pk),), throw=True)
+
+    renewal_url = f"/api/v1/issued-documents/{original.pk}/renew/"
+    renewed = client.post(
+        renewal_url,
+        {},
+        format="json",
+        HTTP_IDEMPOTENCY_KEY="renewal-target",
+    )
+    assert renewed.status_code == 202
+    replacement = IssuedDocument.objects.get(pk=renewed.json()["id"])
+    original.refresh_from_db()
+    assert original.status == IssuedDocumentStatus.REVOKED
+    assert replacement.renewed_from == original
+    assert replacement.reference_number == f"CC-{timezone.localtime().year}-000002"
+
+    replay = client.post(
+        renewal_url,
+        {},
+        format="json",
+        HTTP_IDEMPOTENCY_KEY="renewal-target",
+    )
+    assert replay.status_code == 200
+    assert replay.json()["id"] == str(replacement.pk)
+    assert client.post(
+        renewal_url,
+        {},
+        format="json",
+        HTTP_IDEMPOTENCY_KEY="different-renewal-key",
+    ).status_code == 409
+    assert generate_issued_document.apply(
+        args=(str(replacement.pk),), throw=True
+    ).get() == "issued"
+    replacement.refresh_from_db()
+    assert replacement.is_valid is True
+
+
 @pytest.mark.parametrize(
     "role",
     (
@@ -563,6 +714,23 @@ def test_issued_document_events_are_verified_and_deduplicated(
     with pytest.raises(ValueError):
         consume_domain_event(event)
 
+    document.status = IssuedDocumentStatus.GENERATION_FAILED
+    document.save(update_fields=("status",))
+    failure_event = {
+        "event_id": "a49683fb-d129-4a77-8da2-43fa8ac6a201",
+        "event_type": "issued_document.generation_failed",
+        "payload": {
+            "issued_document_id": str(document.pk),
+            "recipient_id": str(agent_user.pk),
+        },
+    }
+    assert consume_domain_event(failure_event) == 1
+    failure_notification = Notification.objects.get(
+        reference_id=document.pk,
+        type=NotificationType.ISSUED_DOCUMENT_GENERATION_FAILED,
+    )
+    assert failure_notification.recipient == agent_user
+
 
 def test_official_expiry_reminder_is_scheduled_once_and_demo_is_excluded(
     agent_user, driver_user, driver
@@ -629,6 +797,64 @@ def test_renderer_escapes_snapshot_and_blocks_external_resources(
     assert "&lt;script&gt;" in captured["html"]
     with pytest.raises(issued_document_pdf.URLFetchingError):
         captured["url_fetcher"]("https://example.test/secret")
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_official_issuance_allocates_unique_annual_numbers(
+    agent_user,
+    driver_user,
+    driver,
+    second_driver_user,
+    second_driver,
+    monkeypatch,
+    settings,
+):
+    settings.ISSUED_DOCUMENT_DEMO_MODE = False
+    CertificateTemplate.objects.create(
+        document_type=IssuedDocumentType.CAPACITY_CERTIFICATE,
+        version="municipal-v1",
+        validity_days=365,
+        is_approved=True,
+        approved_by=agent_user,
+        approved_at=timezone.now(),
+    )
+    _supporting_document(target=driver, target_type="driver", actor=driver_user)
+    _supporting_document(
+        target=second_driver,
+        target_type="driver",
+        actor=second_driver_user,
+    )
+    if connections["default"].vendor == "postgresql":
+        with connections["default"].cursor() as cursor:
+            cursor.execute("SELECT inet_server_addr()")
+            database_host = cursor.fetchone()[0]
+        if database_host:
+            monkeypatch.setitem(
+                connections.databases["default"], "HOST", str(database_host)
+            )
+
+    def issue_for(driver_record, key):
+        try:
+            return issue_issued_document(
+                actor=agent_user,
+                document_type=IssuedDocumentType.CAPACITY_CERTIFICATE,
+                driver_id=driver_record.pk,
+                idempotency_key=key,
+            )
+        finally:
+            connections.close_all()
+
+    with patch("apps.registry.services.enqueue_issued_document_generation"):
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(
+                executor.map(
+                    lambda pair: issue_for(*pair),
+                    ((driver, "sequence-race-a"), (second_driver, "sequence-race-b")),
+                )
+            )
+    references = sorted(document.reference_number for document, _ in results)
+    year = timezone.localtime().year
+    assert references == [f"CC-{year}-000001", f"CC-{year}-000002"]
 
 
 @pytest.mark.django_db(transaction=True)

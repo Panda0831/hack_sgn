@@ -1,5 +1,6 @@
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, status
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -7,8 +8,17 @@ from apps.accounts.models import UserRole
 from apps.control import services
 from apps.control.models import SubjectType
 from apps.control.permissions import ControlPermission
-from apps.control.selectors import MUNICIPAL_ROLES, inspections_for
+from apps.control.selectors import (
+    MUNICIPAL_ROLES,
+    authority_reports_for,
+    inspections_for,
+)
 from apps.control.serializers import (
+    AuthorityReportCreateSerializer,
+    AuthorityReportDecisionSerializer,
+    AuthorityReportEvidenceUploadSerializer,
+    AuthorityReportSerializer,
+    AuthorityReportTakeSerializer,
     InspectionCreateSerializer,
     InspectionSerializer,
     QRCodeSerializer,
@@ -170,6 +180,138 @@ class InspectionDetailView(generics.RetrieveAPIView):
         return super().get(request, *args, **kwargs)
 
 
+class AuthorityReportListCreateView(generics.ListAPIView):
+    permission_classes = (ControlPermission,)
+    http_method_names = ["get", "post"]
+    read_roles = (UserRole.POLICE, *MUNICIPAL_ROLES)
+    write_roles = (UserRole.POLICE,)
+    pagination_class = StandardPagination
+
+    def get_queryset(self):
+        return authority_reports_for(self.request.user)
+
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return AuthorityReportCreateSerializer
+        return AuthorityReportSerializer
+
+    @extend_schema(
+        tags=["control"],
+        responses={200: AuthorityReportSerializer(many=True), **ERROR_RESPONSES},
+        description="Liste les signalements du policier courant ou la file municipale.",
+    )
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    @extend_schema(
+        tags=["control"],
+        request=AuthorityReportCreateSerializer,
+        responses={
+            201: AuthorityReportSerializer,
+            200: AuthorityReportSerializer,
+            **ERROR_RESPONSES,
+        },
+        description="Crée un signalement sans modifier automatiquement le statut de la cible.",
+    )
+    def post(self, request, *args, **kwargs):
+        serializer = AuthorityReportCreateSerializer(
+            data=request.data,
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        report, result = serializer.save()
+        return Response(
+            AuthorityReportSerializer(report).data,
+            status=status.HTTP_201_CREATED if result == "ACCEPTED" else status.HTTP_200_OK,
+        )
+
+
+class AuthorityReportDetailView(generics.RetrieveAPIView):
+    permission_classes = (ControlPermission,)
+    http_method_names = ["get"]
+    read_roles = (UserRole.POLICE, *MUNICIPAL_ROLES)
+    serializer_class = AuthorityReportSerializer
+
+    def get_queryset(self):
+        return authority_reports_for(self.request.user)
+
+    @extend_schema(
+        tags=["control"],
+        responses={200: AuthorityReportSerializer, **ERROR_RESPONSES},
+    )
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+
+class AuthorityReportEvidenceView(APIView):
+    permission_classes = (ControlPermission,)
+    http_method_names = ["post"]
+    allowed_roles = (UserRole.POLICE,)
+    parser_classes = (MultiPartParser, FormParser)
+
+    @extend_schema(
+        tags=["control"],
+        request=AuthorityReportEvidenceUploadSerializer,
+        responses={
+            200: AuthorityReportSerializer,
+            201: AuthorityReportSerializer,
+            **ERROR_RESPONSES,
+        },
+        description="Ajoute jusqu’à trois preuves privées au signalement du policier.",
+    )
+    def post(self, request, pk):
+        serializer = AuthorityReportEvidenceUploadSerializer(
+            data=request.data,
+            context={"request": request, "report_id": pk},
+        )
+        serializer.is_valid(raise_exception=True)
+        report, created_count = serializer.save()
+        return Response(
+            AuthorityReportSerializer(report).data,
+            status=status.HTTP_201_CREATED if created_count else status.HTTP_200_OK,
+        )
+
+
+class AuthorityReportTakeView(APIView):
+    permission_classes = (ControlPermission,)
+    http_method_names = ["post"]
+    allowed_roles = MUNICIPAL_ROLES
+
+    @extend_schema(
+        tags=["control"],
+        request=None,
+        responses={200: AuthorityReportSerializer, **ERROR_RESPONSES},
+        description="Prend en charge un signalement soumis.",
+    )
+    def post(self, request, pk):
+        serializer = AuthorityReportTakeSerializer(
+            data=request.data,
+            context={"request": request, "report_id": pk},
+        )
+        serializer.is_valid(raise_exception=True)
+        return Response(AuthorityReportSerializer(serializer.save()).data)
+
+
+class AuthorityReportDecisionView(APIView):
+    permission_classes = (ControlPermission,)
+    http_method_names = ["post"]
+    allowed_roles = MUNICIPAL_ROLES
+
+    @extend_schema(
+        tags=["control"],
+        request=AuthorityReportDecisionSerializer,
+        responses={200: AuthorityReportSerializer, **ERROR_RESPONSES},
+        description="Confirme ou classe manuellement un signalement pris en charge.",
+    )
+    def post(self, request, pk):
+        serializer = AuthorityReportDecisionSerializer(
+            data=request.data,
+            context={"request": request, "report_id": pk},
+        )
+        serializer.is_valid(raise_exception=True)
+        return Response(AuthorityReportSerializer(serializer.save()).data)
+
+
 class SyncPullView(APIView):
     permission_classes = (ControlPermission,)
     http_method_names = ["get"]
@@ -202,4 +344,8 @@ class SyncPushView(APIView):
         results = services.sync_push(
             actor=request.user, items=serializer.validated_data["items"]
         )
-        return Response({"results": results})
+        report_results = services.sync_push_reports(
+            actor=request.user,
+            reports=serializer.validated_data["reports"],
+        )
+        return Response({"results": results, "report_results": report_results})

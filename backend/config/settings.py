@@ -176,8 +176,6 @@ SPECTACULAR_SETTINGS = {
     "ENUM_NAME_OVERRIDES": {
         "HealthStatus": ["ok"],
         "RegistryStatus": "apps.registry.models.Status",
-        "DocumentTypeEnum": "apps.registry.models.DocumentType",
-        "IssuedDocumentTypeEnum": "apps.registry.models.IssuedDocumentType",
         "AccountRoleEnum": "apps.accounts.models.UserRole",
         "PublicRegistrationRoleEnum": ["OWNER", "DRIVER"],
     },

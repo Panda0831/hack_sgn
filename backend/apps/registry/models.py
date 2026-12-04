@@ -78,6 +78,74 @@ class TimestampedModel(models.Model):
         ordering = ("-created_at", "id")
 
 
+class CertificateTemplate(TimestampedModel):
+    document_type = models.CharField(max_length=32, choices=IssuedDocumentType)
+    version = models.CharField(max_length=32)
+    validity_days = models.PositiveSmallIntegerField()
+    is_approved = models.BooleanField(default=False)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="approved_certificate_templates",
+        null=True,
+        blank=True,
+    )
+    is_active = models.BooleanField(default=True)
+
+    class Meta(TimestampedModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=("document_type", "version"),
+                name="registry_template_type_version_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=("document_type",),
+                condition=Q(is_approved=True, is_active=True),
+                name="registry_template_active_type_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(validity_days__gt=0),
+                name="registry_template_validity_positive",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        is_approved=False,
+                        approved_at__isnull=True,
+                        approved_by__isnull=True,
+                    )
+                    | Q(
+                        is_approved=True,
+                        approved_at__isnull=False,
+                        approved_by__isnull=False,
+                    )
+                ),
+                name="registry_template_approval_complete",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=("document_type", "is_active"),
+                name="registry_template_active_idx",
+            ),
+        ]
+
+
+class IssuedDocumentSequence(models.Model):
+    document_type = models.CharField(max_length=32, choices=IssuedDocumentType)
+    year = models.PositiveSmallIntegerField()
+    last_number = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("document_type", "year"),
+                name="registry_issued_sequence_year_uniq",
+            ),
+        ]
+
+
 class PersonProfile(TimestampedModel):
     first_name = models.CharField(max_length=150, blank=True, default="")
     last_name = models.CharField(max_length=150, blank=True, default="")
@@ -276,6 +344,13 @@ class IssuedDocument(TimestampedModel):
         Vehicle,
         on_delete=models.PROTECT,
         related_name="issued_documents",
+        null=True,
+        blank=True,
+    )
+    renewed_from = models.OneToOneField(
+        "self",
+        on_delete=models.PROTECT,
+        related_name="renewal",
         null=True,
         blank=True,
     )

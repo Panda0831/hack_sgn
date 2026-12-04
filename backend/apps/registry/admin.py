@@ -6,6 +6,7 @@ from apps.accounts.models import UserRole
 from apps.accounts.selectors import get_user_role
 from apps.registry.models import (
     Assignment,
+    CertificateTemplate,
     Decision,
     Document,
     Driver,
@@ -127,6 +128,30 @@ class ReadOnlyAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(CertificateTemplate)
+class CertificateTemplateAdmin(admin.ModelAdmin):
+    list_display = (
+        "document_type",
+        "version",
+        "validity_days",
+        "is_approved",
+        "is_active",
+    )
+    list_filter = ("document_type", "is_approved", "is_active")
+    search_fields = ("version",)
+    readonly_fields = ("approved_by", "approved_at")
+
+    def save_model(self, request, obj, form, change):
+        if obj.is_approved:
+            if obj.approved_at is None:
+                obj.approved_at = timezone.now()
+                obj.approved_by = request.user
+        else:
+            obj.approved_at = None
+            obj.approved_by = None
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(Assignment)

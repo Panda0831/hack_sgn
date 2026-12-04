@@ -1,10 +1,19 @@
 
+import base64
+import json
+from datetime import timedelta
+
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User, UserRole
 from apps.registry.models import (
+    Document,
+    DocumentType,
     Driver,
     Owner,
     Status,
@@ -13,6 +22,20 @@ from apps.registry.models import (
 )
 
 PASSWORD = "Registry-case 5813 violet!"
+
+
+@pytest.fixture(autouse=True)
+def registry_qr_keys(settings):
+    private_key = Ed25519PrivateKey.generate()
+    seed = private_key.private_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PrivateFormat.Raw,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    settings.CONTROL_QR_KEYS = json.dumps(
+        {"test": base64.urlsafe_b64encode(seed).decode().rstrip("=")}
+    )
+    settings.CONTROL_QR_ACTIVE_KID = "test"
 
 
 @pytest.fixture(autouse=True)
@@ -96,6 +119,46 @@ def vehicle(owner):
         type=VehicleType.TUK_TUK,
         status=Status.ACTIVE,
     )
+
+
+@pytest.fixture
+def compliant_vehicle(vehicle, owner_user):
+    expires_on = timezone.localdate() + timedelta(days=30)
+    for document_type in (
+        DocumentType.REGISTRATION_CARD,
+        DocumentType.PATENTE,
+        DocumentType.PURPLE_CARD,
+        DocumentType.INSPECTION,
+        DocumentType.CONFORMITY,
+        DocumentType.INSURANCE,
+        DocumentType.PROVISIONAL_LICENSE_1,
+        DocumentType.PROVISIONAL_LICENSE_2,
+        DocumentType.OPERATING_AUTHORIZATION,
+    ):
+        Document.objects.create(
+            vehicle=vehicle,
+            type=document_type,
+            expires_on=expires_on,
+            file=f"registry/documents/compliant-{document_type.lower()}.pdf",
+            status=Status.ACTIVE,
+            uploaded_by=owner_user,
+        )
+    return vehicle
+
+
+@pytest.fixture
+def compliant_driver(driver, driver_user):
+    expires_on = timezone.localdate() + timedelta(days=30)
+    for document_type in (DocumentType.IDENTITY_CARD, DocumentType.CAPACITY_CERTIFICATE):
+        Document.objects.create(
+            driver=driver,
+            type=document_type,
+            expires_on=expires_on,
+            file=f"registry/documents/compliant-driver-{document_type.lower()}.pdf",
+            status=Status.ACTIVE,
+            uploaded_by=driver_user,
+        )
+    return driver
 
 
 @pytest.fixture

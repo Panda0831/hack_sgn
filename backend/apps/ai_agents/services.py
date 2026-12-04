@@ -168,13 +168,15 @@ def prepare_agent(*, agent, actor, payload, is_report=False):
         question = "Explique les indices vérifiables concernant cette référence."
     elif agent == AgentName.PULSE:
         from_date, to_date = _period_dates(payload)
+        traffic_arguments = {
+            "from_date": payload["from"],
+            "to_date": payload["to"],
+        }
+        if payload.get("zone") is not None:
+            traffic_arguments["zone"] = payload["zone"]
         traffic, traffic_sources = _append_source_data(
             name="get_traffic_summary",
-            arguments={
-                "from_date": payload["from"],
-                "to_date": payload["to"],
-                "zone": payload.get("zone"),
-            },
+            arguments=traffic_arguments,
             actor=actor,
         )
         overview = analytics_services.get_overview(
@@ -228,12 +230,12 @@ def prepare_agent(*, agent, actor, payload, is_report=False):
         tool_names = ()
         question = "Interprète les faits, le niveau de concentration, le point chaud et les options de vérification à proposer au décideur."
     elif agent == AgentName.ADVISOR:
+        quota_arguments = {"proposed_quota": payload["proposed_quota"]}
+        if payload.get("zone") is not None:
+            quota_arguments["zone"] = payload["zone"]
         data, sources = _append_source_data(
             name="simulate_quota",
-            arguments={
-                "proposed_quota": payload["proposed_quota"],
-                "zone": payload.get("zone"),
-            },
+            arguments=quota_arguments,
             actor=actor,
         )
         limitations = list(data.get("limitations", []))

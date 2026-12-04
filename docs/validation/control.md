@@ -55,7 +55,7 @@ Environnement : Docker Compose avec PostgreSQL/PostGIS.
 | `python manage.py check` | Réussi, aucun problème |
 | `python manage.py makemigrations --check --dry-run` | Réussi, aucune migration manquante |
 | `python manage.py migrate` | Réussi, aucune migration en attente |
-| `pytest apps/control/test_api.py -q` | 15 tests réussis |
+| `pytest apps/control/test_api.py -q` | 18 tests réussis, incluant les signalements F15 |
 | `pytest` | 106 tests réussis |
 | `ruff check .` | Réussi |
 | `python manage.py spectacular --file /tmp/control-schema.yaml --validate` | Réussi |
@@ -63,8 +63,11 @@ Environnement : Docker Compose avec PostgreSQL/PostGIS.
 Les tests HTTP couvrent l’émission et révocation, signatures altérées, QR
 révoqués ou de mauvais type, droits police/mairie/propriétaire, conformité
 inconnue, coordonnées invalides, rejeu idempotent, réutilisation conflictuelle
-d’un UUID, rotation des clés et snapshot de synchronisation. Le test complet
-utilise la base de test PostGIS et valide également l’application des migrations.
+d’un UUID, rotation des clés et snapshot de synchronisation. Ils couvrent aussi
+les signalements F15 : motifs officiels, cible exclusive, maximum trois preuves,
+prise en charge municipale, confirmation/classement manuel et refus de toute
+sanction automatique. Le test complet utilise la base de test PostGIS et valide
+également l’application des migrations.
 
 ## Démonstration et limites
 

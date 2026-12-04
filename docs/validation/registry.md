@@ -7,9 +7,9 @@ Les chemins sont relatifs à `/api/v1`. Les réponses sont des objets directs ou
 | Opération | Entrée | Succès | Erreurs principales |
 | --- | --- | --- | --- |
 | `GET /owners/` | query `page`, `page_size` | 200 paginé | 401, 403 |
-| `POST /owners/` | aucun champ | 201 `id`, `user_id`, `status` (`PENDING`), `first_name`, `last_name`, `phone` | 401, 403, 409 si profil déjà créé |
+| `POST /owners/` | titulaire : corps vide; municipalité : champs du profil et photo | 201 profil `PENDING` lié au titulaire ou créé par la municipalité | 400, 401, 403, 409 si profil déjà créé |
 | `GET /owners/{id}/` | aucun corps | 200 | 401, 403, 404 hors périmètre |
-| `PATCH /owners/{id}/` | `first_name`, `last_name`, `phone` facultatifs | 200 | 400 si champ inconnu, 403, 404 |
+| `PATCH /owners/{id}/` | titulaire du profil ou admin : `first_name`, `last_name`, `phone`, CIN, adresse, photo | 200 | 400 si champ inconnu, 403, 404 |
 | `POST /owners/{id}/validate/` | `decision` `APPROVE`/`REJECT`, `reason` si refus | 200 | 400, 403, 404, 409 si déjà traité |
 | `GET/POST /drivers/`, `GET/PATCH /drivers/{id}/`, `POST /drivers/{id}/validate/` | idem owners | idem | idem |
 | `GET /vehicles/` | query `page`, `page_size` | 200 paginé | 401, 403 |
@@ -20,7 +20,23 @@ Les chemins sont relatifs à `/api/v1`. Les réponses sont des objets directs ou
 | `POST /documents/` | `vehicle_id` ou `driver_id`, `type`, `expires_on`, `file` | 201 `id`, `vehicle_id`, `driver_id`, `type`, `expires_on`, `status` | 400, 401, 403, 404, 409 |
 | `GET/PATCH /documents/{id}/` | `expires_on`, `file` | 200 | 400, 401, 403, 404 |
 | `POST /documents/{id}/validate/` | `decision`, `reason` | 200 | 400, 403, 404, 409 document expiré |
-| `GET/POST /assignments/`, `GET/PATCH /assignments/{id}/` | `vehicle_id`, `driver_id`, `starts_at`, `ends_at` | 200/201 | 400, 401, 403, 404, 409 |
+| `GET/POST /assignments/`, `GET/PATCH /assignments/{id}/` | `vehicle_id`, `driver_id`, `starts_at`, `ends_at`; liste: `status=active|ended|all` | 200/201 | 400, 401, 403, 404, 409 |
+| `POST /issued-documents/issue/` | `document_type` et `driver_id` ou `vehicle_id`, en-tête `Idempotency-Key` | 202 en création, 200 au rejeu | 400, 403, 409, 503 si aucun template approuvé |
+| `GET /issued-documents/` et `GET /issued-documents/{id}/` | filtres `document_type`, `status`, `driver_id`, `vehicle_id` | 200, titres limités au rôle et au titulaire | 400, 403, 404 |
+| `GET /issued-documents/{id}/download/` | aucun corps | 200 PDF privé, `no-store` | 403, 404, 409 en attente, 503 stockage indisponible |
+| `GET /issued-documents/verify/{token}/` | jeton du QR | 200 statut courant, validité et échéance, sans identité | 403, 404, 429 |
+| `POST /issued-documents/{id}/revoke/` | `reason` | 200 | 400, 403, 404 |
+| `POST /issued-documents/{id}/renew/` | en-tête `Idempotency-Key`, corps vide | 202 en création, 200 au rejeu | 400, 403, 404, 409 |
+
+## Titres officiels F14
+
+Les templates versionnés se gèrent dans l’administration Django (`CertificateTemplate`). Un agent habilité enregistre la version, sa durée de validité et son approbateur ; un seul template approuvé et actif est autorisé par type de titre. Sans template approuvé, la délivrance renvoie 503. Le PDF utilise les templates HTML versionnés du backend : une version non approuvée ne peut pas être générée. Le mode démo reste marqué « SPÉCIMEN — NON OFFICIEL » et ne produit jamais un titre valide.
+
+La délivrance exige une décision explicite d’un agent municipal et une clé `Idempotency-Key`. Les certificats de capacité reçoivent `CC-AAAA-NNNNNN`, les autorisations d’exploitation `AE-AAAA-NNNNNN`; le compteur est verrouillé par type et année dans PostgreSQL. Le PDF est créé par Celery, écrit dans `PRIVATE_MEDIA_ROOT`, empreinté en SHA-256 et vérifiable par QR signé. Le QR expose uniquement le jeton opaque et le endpoint de vérification.
+
+Le téléchargement est limité au bénéficiaire et aux agents municipaux. La vérification est réservée aux rôles police et municipal. La révocation et le renouvellement sont réservés aux agents municipaux. Un renouvellement atomique révoque l’ancien titre, crée le nouveau, lie les deux en base et rejoue la même réponse pour la même clé d’idempotence. Les événements d’émission et d’échec alimentent les notifications; le rappel quotidien couvre J-30, J-7, J-1 et J.
+
+Migrations ajoutées : `registry.0005_issueddocumentsequence_certificatetemplate` et `registry.0006_issueddocument_renewed_from`. Contrat OpenAPI : `backend/contracts/openapi.yaml`.
 
 Aucune route `DELETE` ou `PUT` n’est exposée : les méthodes sont limitées explicitement et renvoient 405. Les statuts métier sont `PENDING`, `ACTIVE`, `REJECTED`, `SUSPENDED` ; la création produit `PENDING` et seule la validation municipale active ou rejette un dossier.
 
@@ -34,7 +50,7 @@ Aucune route `DELETE` ou `PUT` n’est exposée : les méthodes sont limitées e
 | documents | documents de ses véhicules | ses documents | lecture + validation + dépôt | lecture | refusé | idem agent |
 | assignments | affectations de ses véhicules | ses affectations (clôture) | lecture + écriture | lecture | refusé | idem agent |
 
-Un objet hors périmètre renvoie 404 pour ne pas révéler son existence. La police n’accède pas directement au registre : elle passera par les services publics du module `control`.
+Un objet hors périmètre renvoie 404 pour ne pas révéler son existence. Les titulaires peuvent créer et modifier uniquement leurs propres dossiers; les décisions de validation restent réservées à la municipalité. La police n’accède pas directement au registre : elle passera par les services publics du module `control`.
 
 ## Migration et interfaces Python
 

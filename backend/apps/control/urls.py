@@ -31,6 +31,31 @@ urlpatterns = [
         api.InspectionDetailView.as_view(),
         name="inspection-detail",
     ),
+    path(
+        "authority-reports/",
+        api.AuthorityReportListCreateView.as_view(),
+        name="authority-report-list",
+    ),
+    path(
+        "authority-reports/<uuid:pk>/",
+        api.AuthorityReportDetailView.as_view(),
+        name="authority-report-detail",
+    ),
+    path(
+        "authority-reports/<uuid:pk>/evidence/",
+        api.AuthorityReportEvidenceView.as_view(),
+        name="authority-report-evidence",
+    ),
+    path(
+        "authority-reports/<uuid:pk>/take/",
+        api.AuthorityReportTakeView.as_view(),
+        name="authority-report-take",
+    ),
+    path(
+        "authority-reports/<uuid:pk>/decision/",
+        api.AuthorityReportDecisionView.as_view(),
+        name="authority-report-decision",
+    ),
     path("sync/pull/", api.SyncPullView.as_view(), name="sync-pull"),
     path("sync/push/", api.SyncPushView.as_view(), name="sync-push"),
 ]
