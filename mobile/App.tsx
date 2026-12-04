@@ -1,10 +1,12 @@
 import { StatusBar } from 'expo-status-bar';
+import * as Network from 'expo-network';
 import * as Location from 'expo-location';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import {
   AccessibilityInfo,
+  AppState,
   Animated,
   Alert,
   Image,
@@ -24,18 +26,20 @@ import { AgentLoginScreen } from './src/AgentLoginScreen';
 import { ScanResultScreen } from './src/ScanResultScreen';
 import {
   type AgentAccount,
+  AuthRequestError,
   isApiConfigured,
   loginControlAgent,
   logoutControlAgent,
   restoreControlAgentSession,
 } from './src/authService';
-import { mockDriver, mockVehicle } from './src/mockData';
-import { createQueuedControl, formatControlDate, simulateAcknowledgement } from './src/mockControlService';
+import { createQueuedControl, formatControlDate } from './src/mockControlService';
 import { pushControl } from './src/controlService';
+import { loadQueuedControls, loadSyncSnapshot, saveQueuedControl, saveSyncSnapshot } from './src/offlineStore';
+import { verifyOfflinePair } from './src/offlineVerification';
+import { notifySyncState, requestSyncNotificationPermission } from './src/syncNotifications';
 import { TukTukRide } from './src/TukTukRide';
 import { colors, radius, spacing, typeScale } from './src/theme';
 import {
-  createInspection,
   createTrafficCount,
   getUnreadNotificationCount,
   listInspections,
@@ -91,13 +95,14 @@ function AppContent() {
   const [showTransitionRide, setShowTransitionRide] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const savingRef = useRef(false);
+  const reconnectSyncRef = useRef(false);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [trafficCounts, setTrafficCounts] = useState<TrafficCount[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [inspectionHistory, setInspectionHistory] = useState<Inspection[]>([]);
   const [syncSnapshotAt, setSyncSnapshotAt] = useState<string | null>(null);
+  const [syncSnapshot, setSyncSnapshot] = useState<Awaited<ReturnType<typeof loadSyncSnapshot>>>(null);
   const firstScreenRef = useRef(true);
-  const pendingActionRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const screenProgress = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
@@ -122,9 +127,66 @@ function AppContent() {
     let active = true;
     void Promise.all([
       getUnreadNotificationCount().then((value) => active && setUnreadNotifications(value.count)).catch(() => undefined),
-      pullSyncSnapshot().then((snapshot) => active && setSyncSnapshotAt(snapshot.snapshot_at)).catch(() => undefined),
+      loadSyncSnapshot(agent).then((snapshot) => {
+        if (active && snapshot) {
+          setSyncSnapshot(snapshot);
+          setSyncSnapshotAt(snapshot.snapshot_at);
+        }
+      }).catch(() => undefined),
+      loadQueuedControls(agent).then((controls) => active && setQueue(controls)).catch(() => undefined),
     ]);
-    return () => { active = false; };
+    const refreshSnapshot = async () => {
+      if (reconnectSyncRef.current) return;
+      reconnectSyncRef.current = true;
+      try {
+        const snapshot = await pullSyncSnapshot();
+        await saveSyncSnapshot(agent, snapshot);
+        if (active) {
+          setSyncSnapshot(snapshot);
+          setSyncSnapshotAt(snapshot.snapshot_at);
+        }
+        const controls = await loadQueuedControls(agent);
+        if (active) setQueue(controls);
+        for (const control of controls) {
+          if (control.syncState !== 'pending' || !control.vehicle.qrToken || !control.driver.qrToken || !control.location) continue;
+          try {
+            const result = await pushControl(control);
+            const updated = result.status === 'ACCEPTED' || result.status === 'DUPLICATE'
+              ? { ...control, syncState: 'accepted' as const, syncError: undefined }
+              : { ...control, syncError: result.reason_code ?? 'Le serveur a refusé le contrôle.' };
+            await saveQueuedControl(agent, updated);
+            if (active) setQueue((current) => current.map((item) => item.id === updated.id ? updated : item));
+            if (updated.syncState === 'accepted') {
+              void notifySyncState('Contrôle synchronisé', 'Le serveur a confirmé la réception du contrôle.').catch(() => undefined);
+            } else if (updated.syncError) {
+              void notifySyncState('Contrôle à vérifier', updated.syncError).catch(() => undefined);
+            }
+          } catch (error) {
+            const updated = { ...control, syncError: error instanceof Error ? error.message : 'Échec de la reprise.' };
+            await saveQueuedControl(agent, updated).catch(() => undefined);
+            if (active) setQueue((current) => current.map((item) => item.id === updated.id ? updated : item));
+            void notifySyncState('Synchronisation en attente', updated.syncError ?? 'Le contrôle sera réessayé à la prochaine connexion.').catch(() => undefined);
+            break;
+          }
+        }
+      } catch {
+        // Keep the last verified snapshot available when the device is offline.
+      } finally {
+        reconnectSyncRef.current = false;
+      }
+    };
+    void refreshSnapshot();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refreshSnapshot();
+    });
+    const networkSubscription = Network.addNetworkStateListener((state) => {
+      if (state.isConnected && state.isInternetReachable !== false) void refreshSnapshot();
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+      networkSubscription.remove();
+    };
   }, [agent]);
 
   useEffect(() => {
@@ -155,28 +217,12 @@ function AppContent() {
     }).start();
   }, [reduceMotion, screen, screenProgress]);
 
-  useEffect(() => () => {
-    if (pendingActionRef.current) clearTimeout(pendingActionRef.current);
-  }, []);
-
   const finishTransitionRide = useCallback(() => setShowTransitionRide(false), []);
 
   function navigate(nextScreen: Screen) {
-    if (pendingActionRef.current) clearTimeout(pendingActionRef.current);
-    pendingActionRef.current = null;
     setLoadingLabel(null);
     savingRef.current = false;
     setScreen(nextScreen);
-  }
-
-  function runWithTukTuk(label: string, action: () => void) {
-    if (pendingActionRef.current) clearTimeout(pendingActionRef.current);
-    setLoadingLabel(label);
-    pendingActionRef.current = setTimeout(() => {
-      pendingActionRef.current = null;
-      setLoadingLabel(null);
-      action();
-    }, reduceMotion ? 220 : 720);
   }
 
   async function refreshEndpointData() {
@@ -214,9 +260,22 @@ function AppContent() {
     if (!agent) return;
     Alert.alert(
       'Paramètres',
-      `${agent.email}\nHabilitation : ${agent.role === 'POLICE' ? 'Agent de contrôle' : agent.role}${queue.length ? `\n\nLa déconnexion effacera les ${queue.length} contrôle(s) conservés en mémoire dans cette session.` : ''}`,
+      `${agent.email}\nHabilitation : ${agent.role === 'POLICE' ? 'Agent de contrôle' : agent.role}${queue.length ? `\n\n${queue.length} contrôle(s) sont conservés sur cet appareil, y compris après déconnexion.` : ''}`,
       [
         { text: 'Fermer', style: 'cancel' },
+        {
+          text: 'Activer les alertes de synchro',
+          onPress: () => {
+            void requestSyncNotificationPermission()
+              .then((enabled) => Alert.alert(
+                enabled ? 'Alertes activées' : 'Permission refusée',
+                enabled
+                  ? 'Tu recevras une alerte locale quand un contrôle sera synchronisé ou bloqué.'
+                  : 'Tu peux autoriser les notifications dans les réglages de l’appareil.',
+              ))
+              .catch(() => Alert.alert('Alertes indisponibles', 'Impossible de configurer les notifications sur cet appareil.'));
+          },
+        },
         {
           text: 'Déconnexion',
           style: 'destructive',
@@ -247,20 +306,6 @@ function AppContent() {
     navigate('scanVehicle');
   }
 
-  function scanDemoVehicle() {
-    runWithTukTuk('Lecture du QR véhicule…', () => {
-      setVehicle(mockVehicle);
-      navigate('scanDriver');
-    });
-  }
-
-  function scanDemoDriver() {
-    runWithTukTuk('Lecture de la carte conducteur…', () => {
-      setDriver(mockDriver);
-      navigate('result');
-    });
-  }
-
   async function submitVehicleToken(token: string) {
     if (!token.trim()) return Alert.alert('Jeton requis', 'Collez le QR du véhicule.');
     setVehicleTokenInput(token.trim());
@@ -278,6 +323,47 @@ function AppContent() {
       setVerification({ result: result.result, source: 'server', checkedAt: result.checked_at, reasonCodes: result.reason_codes, assignmentStatus: result.reason_codes.some((code) => code.includes('ASSIGNMENT')) ? 'INVALID' : 'VALID' });
       navigate('result');
     } catch (error) {
+      if (error instanceof AuthRequestError && error.status === null && syncSnapshot && vehicle.qrToken) {
+        try {
+          const local = await verifyOfflinePair(vehicle.qrToken, token.trim(), syncSnapshot);
+          const localVehicle: Vehicle = {
+            id: local.vehicle.id,
+            code: local.vehicle.id.slice(0, 8),
+            type: local.vehicle.type === 'CYCLO' ? 'Cyclo-pousse' : 'Tuk-tuk',
+            color: 'Inconnu',
+            plate: local.vehicle.registration_number,
+            zone: 'Inconnue',
+            status: local.vehicle.status === 'ACTIVE' ? 'ACTIVE' : 'SUSPENDED',
+            isCompliant: local.vehicle.is_compliant,
+            qrToken: vehicle.qrToken,
+          };
+          const localDriver: Driver = {
+            id: local.driver.id,
+            displayName: `Conducteur ${local.driver.id.slice(0, 8)}`,
+            cardNumber: local.driver.id.slice(0, 8),
+            certificate: local.driver.status === 'ACTIVE' ? 'Valide' : 'Suspendu',
+            status: local.driver.status === 'ACTIVE' ? 'ACTIVE' : 'SUSPENDED',
+            qrToken: token.trim(),
+          };
+          setVehicle(localVehicle);
+          setDriver(localDriver);
+          setVerification(local.verification);
+          navigate('result');
+          return;
+        } catch (localError) {
+          const reason = localError instanceof Error ? localError.message : '';
+          const explanation: Record<string, string> = {
+            INVALID_TOKEN: 'Le QR est illisible ou ne respecte pas le format officiel.',
+            INVALID_SIGNATURE: 'La signature du QR ne peut pas être confirmée.',
+            UNKNOWN_KEY: 'La clé publique nécessaire n’est pas dans le cache.',
+            UNKNOWN_QR: 'Ce QR ne correspond pas au registre téléchargé.',
+            REVOKED_QR: 'Ce QR a été révoqué.',
+            WRONG_SUBJECT_TYPE: 'Les QR véhicule et conducteur sont inversés.',
+          };
+          Alert.alert('Vérification hors ligne impossible', explanation[reason] ?? 'Le cache du registre est absent ou inutilisable.');
+          return;
+        }
+      }
       Alert.alert('Vérification impossible', error instanceof Error ? error.message : 'Réessaie.');
     } finally {
       setLoadingLabel(null);
@@ -307,44 +393,28 @@ function AppContent() {
     setLoadingLabel(null);
 
     const draft: ControlDraft = { vehicle, driver, infractions, note: note.trim(), location };
-    const created = createQueuedControl(draft);
-    created.id = createUuid();
-    runWithTukTuk('Enregistrement du contrôle…', () => {
+    const created = {
+      ...createQueuedControl(draft),
+      id: createUuid(),
+      syncError: location ? undefined : 'Position GPS requise pour synchroniser ce contrôle.',
+    };
+    if (!agent) return;
+    setLoadingLabel('Enregistrement du contrôle…');
+    try {
+      await saveQueuedControl(agent, created);
       setQueue((current) => [created, ...current]);
       setSelectedControlId(created.id);
       navigate('controlDetail');
-      if (vehicle.qrToken && driver.qrToken && location) {
-        void createInspection({
-          client_id: created.id,
-          vehicle_token: vehicle.qrToken,
-          driver_token: driver.qrToken,
-          inspected_at: created.createdAt,
-          location: { type: 'Point', coordinates: [location.longitude, location.latitude] },
-        }).then(() => {
-          setQueue((current) => current.map((item) => item.id === created.id ? { ...item, syncState: 'accepted', syncError: undefined } : item));
-        }).catch((error: unknown) => {
-          const message = error instanceof Error ? error.message : 'Échec de l’envoi direct.';
-          setQueue((current) => current.map((item) => item.id === created.id ? { ...item, syncError: message } : item));
-        });
+      if (created.vehicle.qrToken && created.driver.qrToken && created.location) {
+        void syncControl(created.id);
+      } else {
+        void notifySyncState('Contrôle conservé sur l’appareil', 'Une position GPS et deux QR vérifiés sont requis pour l’envoi.').catch(() => undefined);
       }
-    });
-  }
-
-  function acknowledgeDemo(controlId: string) {
-    Alert.alert(
-      'Simulation uniquement',
-      'Aucun serveur n’est appelé. Cette action montre seulement à quoi ressemblera un accusé de réception.',
-      [
-        { text: 'Annuler', style: 'cancel' },
-        {
-          text: 'Afficher l’accusé simulé',
-          onPress: () =>
-            setQueue((current) =>
-              current.map((item) => (item.id === controlId ? simulateAcknowledgement(item) : item)),
-            ),
-        },
-      ],
-    );
+    } catch (error) {
+      Alert.alert('Enregistrement impossible', error instanceof Error ? error.message : 'Le contrôle n’a pas pu être conservé sur cet appareil.');
+    } finally {
+      setLoadingLabel(null);
+    }
   }
 
   async function readNotification(id: string) {
@@ -390,13 +460,22 @@ function AppContent() {
     try {
       const result = await pushControl(control);
       if (result.status === 'ACCEPTED' || result.status === 'DUPLICATE') {
-        setQueue((current) => current.map((item) => item.id === controlId ? { ...item, syncState: 'accepted', syncError: undefined } : item));
+        const updated = { ...control, syncState: 'accepted' as const, syncError: undefined };
+        setQueue((current) => current.map((item) => item.id === controlId ? updated : item));
+        if (agent) await saveQueuedControl(agent, updated);
+        void notifySyncState('Contrôle synchronisé', 'Le serveur a confirmé la réception du contrôle.').catch(() => undefined);
       } else {
-        setQueue((current) => current.map((item) => item.id === controlId ? { ...item, syncError: result.reason_code ?? 'Le serveur a refusé le contrôle.' } : item));
+        const updated = { ...control, syncError: result.reason_code ?? 'Le serveur a refusé le contrôle.' };
+        setQueue((current) => current.map((item) => item.id === controlId ? updated : item));
+        if (agent) await saveQueuedControl(agent, updated);
+        void notifySyncState('Contrôle à vérifier', updated.syncError ?? 'Le serveur a refusé le contrôle.').catch(() => undefined);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Échec de la synchronisation.';
-      setQueue((current) => current.map((item) => item.id === controlId ? { ...item, syncError: message } : item));
+      const updated = { ...control, syncError: message };
+      setQueue((current) => current.map((item) => item.id === controlId ? updated : item));
+      if (agent) await saveQueuedControl(agent, updated).catch(() => undefined);
+      void notifySyncState('Synchronisation en attente', message).catch(() => undefined);
       Alert.alert('Contrôle non envoyé', message);
     } finally {
       setLoadingLabel(null);
@@ -447,6 +526,7 @@ function AppContent() {
               <HomeScreen
                 isControlAgent={agent.role === 'POLICE'}
                 pendingCount={pendingCount}
+                syncSnapshotAt={syncSnapshotAt}
                 onStart={startControl}
                 onOpenQueue={() => navigate('queue')}
               />
@@ -454,12 +534,11 @@ function AppContent() {
             {screen === 'traffic' && <TrafficScreen counts={trafficCounts} onSubmit={submitTrafficCount} onRefresh={refreshEndpointData} onBack={() => navigate('home')} />}
             {screen === 'notifications' && <NotificationsScreen items={notifications} unreadCount={unreadNotifications} onRead={readNotification} onReadAll={readAllNotifications} onRefresh={refreshEndpointData} onBack={() => navigate('home')} />}
             {screen === 'inspectionHistory' && <InspectionHistoryScreen items={inspectionHistory} onRefresh={refreshEndpointData} onBack={() => navigate('home')} />}
-            {screen === 'scanVehicle' && <ScanScreen kind="vehicle" onScan={scanDemoVehicle} onSubmitToken={submitVehicleToken} onBack={() => navigate('home')} />}
+            {screen === 'scanVehicle' && <ScanScreen kind="vehicle" onSubmitToken={submitVehicleToken} onBack={() => navigate('home')} />}
             {screen === 'scanDriver' && (
               <ScanScreen
                 kind="driver"
                 scannedItem={vehicle ? `${vehicle.type} · ${vehicle.code}` : undefined}
-                onScan={scanDemoDriver}
                 onSubmitToken={submitDriverToken}
                 onBack={() => navigate('scanVehicle')}
               />
@@ -487,7 +566,7 @@ function AppContent() {
               <QueueScreen
                 queue={queue}
                 onOpen={openControl}
-                onAcknowledge={syncControl}
+                onSync={syncControl}
                 onStart={startControl}
               />
             )}
@@ -533,7 +612,7 @@ function AppContent() {
   );
 }
 
-function HomeScreen({ isControlAgent, pendingCount, onStart, onOpenQueue }: { isControlAgent: boolean; pendingCount: number; onStart: () => void; onOpenQueue: () => void }) {
+function HomeScreen({ isControlAgent, pendingCount, syncSnapshotAt, onStart, onOpenQueue }: { isControlAgent: boolean; pendingCount: number; syncSnapshotAt: string | null; onStart: () => void; onOpenQueue: () => void }) {
   return (
     <>
       <View style={styles.heroCard}>
@@ -557,7 +636,9 @@ function HomeScreen({ isControlAgent, pendingCount, onStart, onOpenQueue }: { is
         <View style={styles.divider} />
         <StatusRow label="Habilitation" value={isControlAgent ? 'Agent de contrôle' : 'Non reconnue'} />
         <View style={styles.divider} />
-        <StatusRow label="Envoi des contrôles" value="Mode démonstration" valueColor={colors.warningText} />
+        <StatusRow label="Envoi des contrôles" value={pendingCount ? `${pendingCount} en attente` : 'À jour'} valueColor={pendingCount ? colors.warningText : colors.success} />
+        <View style={styles.divider} />
+        <StatusRow label="Registre local" value={syncSnapshotAt ? formatControlDate(syncSnapshotAt) : 'Pas encore synchronisé'} />
       </View>
 
       <Pressable
@@ -622,13 +703,11 @@ function InspectionHistoryScreen({ items, onRefresh, onBack }: { items: Inspecti
 function ScanScreen({
   kind,
   scannedItem,
-  onScan,
   onSubmitToken,
   onBack,
 }: {
   kind: 'vehicle' | 'driver';
   scannedItem?: string;
-  onScan: () => void;
   onSubmitToken: (token: string) => Promise<void>;
   onBack: () => void;
 }) {
@@ -711,10 +790,7 @@ function ScanScreen({
       <Pressable style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]} onPress={() => void onSubmitToken(token)} accessibilityRole="button">
         <Text style={styles.primaryButtonText}>Vérifier ce jeton</Text>
       </Pressable>
-      <Pressable style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]} onPress={onScan} accessibilityRole="button">
-        <Text style={styles.secondaryButtonText}>{isVehicle ? 'Utiliser un véhicule de démonstration' : 'Utiliser un conducteur de démonstration'}</Text>
-      </Pressable>
-      <DemoNotice text="Le QR est lu par la caméra et vérifié par le serveur." />
+      <DemoNotice text="QR vérifié par le serveur ou par le dernier registre synchronisé si le réseau est indisponible." />
     </>
   );
 }
@@ -739,7 +815,7 @@ function NewControlScreen({
       <BackButton label="Résultat précédent" onPress={onBack} />
       <Text style={styles.pageEyebrow}>Nouveau contrôle · hors ligne</Text>
       <Text style={styles.pageTitle}>Saisir le constat</Text>
-      <Text style={styles.pageSubtitle}>Le contrôle restera dans cette session. L’envoi serveur n’est pas encore disponible.</Text>
+      <Text style={styles.pageSubtitle}>Le contrôle est enregistré sur cet appareil et envoyé dès que le réseau est disponible.</Text>
       <Text style={styles.sectionTitle}>Infractions constatées</Text>
       {infractionOptions.map((option) => {
         const active = infractions.includes(option.code);
@@ -769,7 +845,6 @@ function NewControlScreen({
         accessibilityLabel="Note de terrain facultative"
       />
       <Text style={styles.inputCounter}>{note.length}/280</Text>
-      <View style={styles.inlineWarning}><Text style={styles.inlineWarningText}>Aucune donnée GPS ou photo n’est enregistrée dans cette démonstration.</Text></View>
       <Pressable style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]} onPress={onSave} accessibilityRole="button">
         <Text style={styles.primaryButtonText}>Enregistrer hors ligne</Text>
       </Pressable>
@@ -780,12 +855,12 @@ function NewControlScreen({
 function QueueScreen({
   queue,
   onOpen,
-  onAcknowledge,
+  onSync,
   onStart,
 }: {
   queue: QueuedControl[];
   onOpen: (control: QueuedControl) => void;
-  onAcknowledge: (id: string) => void;
+  onSync: (id: string) => void;
   onStart: () => void;
 }) {
   const pending = queue.filter((item) => item.syncState === 'pending').length;
@@ -793,11 +868,11 @@ function QueueScreen({
     <>
       <Text style={styles.pageEyebrow}>File d’envoi</Text>
       <Text style={styles.pageTitle}>Contrôles en attente</Text>
-      <Text style={styles.pageSubtitle}>Les contrôles sont gardés dans cette session en attendant l’intégration de l’envoi serveur.</Text>
+      <Text style={styles.pageSubtitle}>Les contrôles en attente restent sur cet appareil et repartent à la reconnexion.</Text>
       <View style={styles.queueSummary}>
         <View><Text style={styles.summaryNumber}>{pending}</Text><Text style={styles.summaryLabel}>À envoyer</Text></View>
         <View style={styles.summarySeparator} />
-        <View><Text style={styles.summaryNumber}>{queue.length - pending}</Text><Text style={styles.summaryLabel}>Acquittés en démo</Text></View>
+        <View><Text style={styles.summaryNumber}>{queue.filter((item) => item.syncState === 'accepted').length}</Text><Text style={styles.summaryLabel}>Confirmés serveur</Text></View>
       </View>
       {queue.length === 0 ? (
         <View style={styles.emptyCard}>
@@ -817,14 +892,13 @@ function QueueScreen({
               <AppIcon name="chevron-forward" size={18} tone="secondary" />
             </Pressable>
             {control.syncState === 'pending' ? (
-              <Pressable style={({ pressed }) => [styles.simulateLink, pressed && styles.rowPressed]} onPress={() => onAcknowledge(control.id)} accessibilityRole="button">
-                <Text style={styles.simulateLinkText}>Simuler un accusé de réception</Text>
+              <Pressable style={({ pressed }) => [styles.simulateLink, pressed && styles.rowPressed]} onPress={() => onSync(control.id)} accessibilityRole="button">
+                <Text style={styles.simulateLinkText}>Envoyer le contrôle</Text>
               </Pressable>
             ) : null}
           </View>
         ))
       )}
-      <DemoNotice text="Cette file disparaît à la fermeture de la session." />
     </>
   );
 }
@@ -848,9 +922,7 @@ function ControlDetailScreen({ control, onBack, onAcknowledge }: { control: Queu
         <Text style={styles.detailStateNote}>
           {control.syncState === 'accepted'
             ? 'Le serveur a accepté ce contrôle.'
-            : control.syncState === 'demo_accepted'
-              ? 'Cet acquittement est simulé. Le serveur ne l’a pas confirmé.'
-              : control.syncError ?? 'En attente locale. Utilisez Envoyer pour synchroniser ce contrôle.'}
+            : control.syncError ?? 'En attente locale. Utilisez Envoyer pour synchroniser ce contrôle.'}
         </Text>
       </View>
 
@@ -873,7 +945,7 @@ function ControlDetailScreen({ control, onBack, onAcknowledge }: { control: Queu
         <View style={styles.divider} />
         <DetailField label="Certificat déclaré" value={control.driver.certificate} />
       </View>
-      <Text style={styles.detailStateNote}>Dernière synchronisation du registre : indisponible dans cette version.</Text>
+      <Text style={styles.detailStateNote}>La vérification du QR utilise le dernier snapshot du registre disponible sur cet appareil.</Text>
 
       <Text style={[styles.sectionTitle, styles.spacedSection]}>Constat</Text>
       {control.infractions.length ? (
@@ -916,12 +988,12 @@ function StatusRow({ label, value, valueColor = colors.textPrimary, dotColor }: 
 }
 
 function QueueState({ state }: { state: QueuedControl['syncState'] }) {
-  const accepted = state === 'accepted' || state === 'demo_accepted';
+  const accepted = state === 'accepted';
   return (
     <View style={[styles.queueState, accepted ? styles.queueStateAccepted : styles.queueStatePending]}>
       <View style={[styles.stateDot, accepted ? styles.stateDotAccepted : styles.stateDotPending]} />
       <Text style={[styles.queueStateText, accepted ? styles.queueStateTextAccepted : styles.queueStateTextPending]}>
-        {state === 'accepted' ? 'Acquitté par le serveur' : state === 'demo_accepted' ? 'Acquitté en simulation' : 'En attente locale'}
+        {state === 'accepted' ? 'Acquitté par le serveur' : 'En attente locale'}
       </Text>
     </View>
   );

@@ -30,7 +30,9 @@
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
-      ]
+      ],
+      "expo-sqlite",
+      "expo-notifications"
     ]
   }
 }

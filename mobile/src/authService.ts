@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 const sessionKey = 'mobi501.agent.jwt';
+const accountKey = 'mobi501.agent.account';
 const apiBaseUrl = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
 
 async function getStoredSession() {
@@ -25,6 +26,34 @@ async function deleteStoredSession() {
     return;
   }
   await SecureStore.deleteItemAsync(sessionKey);
+}
+
+async function getStoredAccount(): Promise<AgentAccount | null> {
+  const saved = Platform.OS === 'web'
+    ? globalThis.localStorage?.getItem(accountKey) ?? null
+    : await SecureStore.getItemAsync(accountKey);
+  if (!saved) return null;
+  try {
+    return requireControlAgent(JSON.parse(saved) as AgentAccount);
+  } catch {
+    return null;
+  }
+}
+
+async function setStoredAccount(account: AgentAccount) {
+  if (Platform.OS === 'web') {
+    globalThis.localStorage?.setItem(accountKey, JSON.stringify(account));
+    return;
+  }
+  await SecureStore.setItemAsync(accountKey, JSON.stringify(account));
+}
+
+async function deleteStoredAccount() {
+  if (Platform.OS === 'web') {
+    globalThis.localStorage?.removeItem(accountKey);
+    return;
+  }
+  await SecureStore.deleteItemAsync(accountKey);
 }
 
 export type AgentAccount = {
@@ -124,6 +153,7 @@ export async function loginControlAgent(email: string, password: string) {
     });
     const account = requireControlAgent(await fetchAccount(tokens.access));
     await setStoredSession(JSON.stringify(tokens));
+    await setStoredAccount(account);
     return account;
   } catch (error) {
     throw new Error(explainAuthError(error, 'login'));
@@ -151,11 +181,18 @@ export async function restoreControlAgentSession(): Promise<AgentAccount | null>
   }
 
   try {
-    return requireControlAgent(await fetchAccount(tokens.access));
+    const account = requireControlAgent(await fetchAccount(tokens.access));
+    await setStoredAccount(account);
+    return account;
   } catch (error) {
+    if (error instanceof AuthRequestError && error.status === null) {
+      const cachedAccount = await getStoredAccount();
+      if (cachedAccount) return cachedAccount;
+    }
     if (!(error instanceof AuthRequestError) || error.status !== 401) {
       if (error instanceof AuthRequestError && error.status === 403) {
         await deleteStoredSession();
+        await deleteStoredAccount();
       }
       throw new Error(explainAuthError(error, 'restore'));
     }
@@ -165,17 +202,23 @@ export async function restoreControlAgentSession(): Promise<AgentAccount | null>
     const renewedTokens = await refreshTokenPair(tokens.refresh);
     const account = requireControlAgent(await fetchAccount(renewedTokens.access));
     await setStoredSession(JSON.stringify(renewedTokens));
+    await setStoredAccount(account);
     return account;
   } catch (error) {
+    if (error instanceof AuthRequestError && error.status === null) {
+      const cachedAccount = await getStoredAccount();
+      if (cachedAccount) return cachedAccount;
+    }
     if (error instanceof AuthRequestError && (error.status === 400 || error.status === 401 || error.status === 403)) {
       await deleteStoredSession();
+      await deleteStoredAccount();
     }
     throw new Error(explainAuthError(error, 'restore'));
   }
 }
 
 export async function logoutControlAgent() {
-  await deleteStoredSession();
+  await Promise.all([deleteStoredSession(), deleteStoredAccount()]);
 }
 
 export async function requestControlAgentJson<T>(path: string, init: RequestInit = {}): Promise<T> {

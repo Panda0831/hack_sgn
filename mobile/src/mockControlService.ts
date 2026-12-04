@@ -9,11 +9,6 @@ export function createQueuedControl(draft: ControlDraft): QueuedControl {
   };
 }
 
-// This only demonstrates the future acknowledgement state. It never calls an API.
-export function simulateAcknowledgement(control: QueuedControl): QueuedControl {
-  return { ...control, syncState: 'demo_accepted' };
-}
-
 export function formatControlDate(value: string): string {
   return new Date(value).toLocaleString('fr-FR', {
     day: '2-digit',

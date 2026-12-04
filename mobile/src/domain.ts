@@ -47,7 +47,7 @@ export type ControlDraft = {
 export type QueuedControl = ControlDraft & {
   id: string;
   createdAt: string;
-  syncState: 'pending' | 'accepted' | 'demo_accepted';
+  syncState: 'pending' | 'accepted';
   syncError?: string;
 };
 
