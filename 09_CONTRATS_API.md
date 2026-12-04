@@ -46,17 +46,10 @@ Réponse :
 
 ## accounts
 
-### POST `/auth/register/` — 201
-Accès : public.
-Entrée : email,password,role OWNER ou DRIVER.
-Réponse :
-```json
-{
-  "id": "b54818b0-857a-4b48-b22a-d40f45f84219",
-  "email": "demo@example.test",
-  "role": "OWNER"
-}
-```
+### POST `/auth/register/` — 403 (route retirée)
+Accès : public, mais la requête est toujours refusée ; aucun compte n’est créé.
+Les comptes déjà présents restent utilisables via `/auth/login/` et `/auth/refresh/`.
+Les profils sont désormais créés par un agent municipal ou un administrateur.
 
 ### POST `/auth/login/` — 200
 Accès : public.
@@ -1257,6 +1250,80 @@ jeton invalide, 409 conflit d’éligibilité/idempotence/PDF en attente, 429 li
 de vérification, 503 clé de signature, configuration réglementaire ou stockage
 indisponible.
 
+## Enrôlement municipal centralisé — contrat effectif
+
+Cette section remplace les anciennes descriptions de création autonome des
+profils et véhicules ci-dessus. Les listes et lectures restent compatibles ;
+les créations sont réservées à `MUNICIPAL_AGENT` et `ADMIN`.
+
+### POST `/owners/` et `/drivers/` — 201
+`multipart/form-data`: `first_name`, `last_name`, `cin`, `address`, `phone` et
+`photo` sont requis. `user_id` est facultatif et ne peut lier qu’un compte
+existant du rôle correspondant qui ne possède pas déjà un profil. Sans
+`user_id`, le profil est indépendant de tout compte. Le CIN est normalisé pour
+la détection des doublons entre propriétaires et chauffeurs; doublon = 409.
+Les images de profil sont conservées en stockage privé. Les profils démarrent
+`PENDING`. POST par `OWNER`/`DRIVER` = 403.
+
+Exemple de réponse (champs supplémentaires inclus dans GET/PATCH):
+```json
+{
+  "id": "b54818b0-857a-4b48-b22a-d40f45f84219",
+  "user_id": null,
+  "status": "PENDING",
+  "first_name": "Aina",
+  "last_name": "Rabe",
+  "phone": "+261 34 00 000 00",
+  "cin": "12345678901",
+  "address": "Toamasina",
+  "photo_available": true
+}
+```
+
+PATCH profil accepte aussi `cin`, `address` et `photo`. POST
+`/owners/{id}/deactivate/` ou `/drivers/{id}/deactivate/` reçoit
+`{"reason":"Motif administratif"}` et place le profil en `SUSPENDED`; le
+dossier et son audit sont conservés.
+
+### POST `/vehicles/` — 201
+Les rôles municipaux fournissent `owner_id`, `registration_number`, `type`,
+`declared_zone` et éventuellement `photo`; l’owner doit désigner un profil
+existant. Les propriétaires peuvent conserver la création de véhicule pour
+leur propre profil lié à un compte. Le PATCH accepte `owner_id` (municipalité
+seulement), `type` (municipalité seulement), `registration_number`,
+`declared_zone` et `photo`. POST `/vehicles/{id}/deactivate/` utilise le même
+payload `reason` et conserve le véhicule avec le statut `SUSPENDED`.
+
+### Documents et conformité
+`POST /documents/` reçoit exactement un `owner_id`, `driver_id` ou
+`vehicle_id`, ainsi que `type`, `expires_on` et le fichier multipart. Les
+fichiers demeurent privés et leur cible est reflétée dans les champs
+`owner_id`, `driver_id`, `vehicle_id`.
+
+Catégories: `IDENTITY_CARD`, `REGISTRATION_CARD`, `PATENTE`, `PURPLE_CARD`,
+`INSPECTION`, `CONFORMITY`, `INSURANCE`, `PROVISIONAL_LICENSE_1`,
+`PROVISIONAL_LICENSE_2`, `OPERATING_AUTHORIZATION`, `VIGNETTE`,
+`DRIVER_LICENSE`, `CAPACITY_CERTIFICATE`, `OPERATING_PERMIT` (compatibilité),
+`OTHER`. Un document satisfait une exigence seulement s’il est `ACTIVE`
+(approuvé) et non expiré. Le tuk-tuk exige carte grise, patente, carte violette,
+visite technique, conformité, assurance, les deux permis provisoires et
+autorisation d’exploitation; le cyclo-pousse exige la vignette. Un chauffeur
+doit avoir une pièce d’identité valide; une affectation à un tuk-tuk exige aussi
+un certificat de capacité valide. Le résultat est calculé à la lecture et les
+documents téléversés sont conservés: la validation ne génère ni certificat ni
+autorisation.
+
+### Affectations et QR
+POST/PATCH `/assignments/` sont réservés à `MUNICIPAL_AGENT` et `ADMIN`;
+les rôles propriétaires/chauffeurs restent en lecture seulement. La validation
+des profils chauffeur et véhicules par `ADMIN` ou `MUNICIPAL_AGENT` émet un QR
+signé s’il n’en existe pas déjà un actif. L’identifiant sujet du jeton est
+opaque (UUID), sans CIN, nom, adresse ni téléphone. Une nouvelle validation ou
+un renouvellement ne remplace pas un QR actif.
+
 ## Validation contractuelle
-Les routes additionnelles (révocation, détail historique, lectures et PATCH) sont proposées pour rendre le MVP utilisable. Confirmer avant implémentation. Les actions validate renvoient le même objet avec statut ACTIVE ou REJECTED. Pour QR déjà émis, GET récupère le QR actif ; POST peut renvoyer 409. Les réponses de synchronisation et vérification peuvent contenir UNKNOWN et des codes de raison. Les résultats IA varient mais respectent le schéma ; aucun résultat métier ne doit être inventé. Générer le schéma OpenAPI réel et vérifier chaque exemple par tests DRF. Swagger UI `/api/docs/` renvoie HTML 200, non JSON.
-Le cache de 24 h, les champs exacts, les rôles détaillés et les règles de validation sont des propositions à confirmer.
+Les descriptions d’enrôlement municipal ci-dessus prévalent sur les exemples
+historiques des sections accounts/registry. Les réponses de synchronisation et
+vérification peuvent contenir UNKNOWN et des codes de raison. Les résultats IA
+varient mais respectent le schéma ; aucun résultat métier ne doit être inventé.
+Swagger UI `/api/docs/` renvoie HTML 200, non JSON.

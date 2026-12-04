@@ -66,9 +66,9 @@ def vehicles_for(user):
 
 def documents_for(user):
     role = get_user_role(user)
-    queryset = Document.objects.select_related("vehicle", "driver")
+    queryset = Document.objects.select_related("owner", "vehicle", "driver")
     if role == UserRole.OWNER:
-        return queryset.filter(vehicle__owner__user=user)
+        return queryset.filter(Q(vehicle__owner__user=user) | Q(owner__user=user))
     if role == UserRole.DRIVER:
         return queryset.filter(
             Q(driver__user=user) | Q(vehicle__assignments__driver__user=user)
@@ -94,6 +94,8 @@ def writable_owners_for(user):
     role = get_user_role(user)
     if role == UserRole.OWNER:
         return Owner.objects.filter(user=user)
+    if role in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
+        return Owner.objects.all()
     return Owner.objects.none()
 
 
@@ -101,6 +103,8 @@ def writable_drivers_for(user):
     role = get_user_role(user)
     if role == UserRole.DRIVER:
         return Driver.objects.filter(user=user)
+    if role in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
+        return Driver.objects.all()
     return Driver.objects.none()
 
 
@@ -116,9 +120,9 @@ def writable_vehicles_for(user):
 
 def writable_documents_for(user):
     role = get_user_role(user)
-    queryset = Document.objects.select_related("vehicle", "driver")
+    queryset = Document.objects.select_related("owner", "vehicle", "driver")
     if role == UserRole.OWNER:
-        return queryset.filter(vehicle__owner__user=user)
+        return queryset.filter(Q(vehicle__owner__user=user) | Q(owner__user=user))
     if role == UserRole.DRIVER:
         return queryset.filter(driver__user=user)
     if role in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):

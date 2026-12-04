@@ -1,6 +1,9 @@
 export type RegistryStatus = 'PENDING' | 'ACTIVE' | 'REJECTED' | 'SUSPENDED';
 export type DocumentType =
-  'OPERATING_PERMIT' | 'INSURANCE' | 'REGISTRATION_CARD' | 'DRIVER_LICENSE' | 'OTHER';
+  'IDENTITY_CARD' | 'PATENTE' | 'PURPLE_CARD' | 'INSPECTION' | 'CONFORMITY' |
+  'INSURANCE' | 'REGISTRATION_CARD' | 'VIGNETTE' | 'DRIVER_LICENSE' |
+  'PROVISIONAL_LICENSE_1' | 'PROVISIONAL_LICENSE_2' |
+  'CAPACITY_CERTIFICATE' | 'OPERATING_AUTHORIZATION' | 'OPERATING_PERMIT' | 'OTHER';
 
 export interface RegistryPage<T> {
   count: number;
@@ -16,6 +19,9 @@ export interface OwnerProfile {
   first_name: string;
   last_name: string;
   phone: string;
+  cin: string;
+  address: string;
+  photo_available: boolean;
 }
 
 export interface DriverProfile {
@@ -25,6 +31,11 @@ export interface DriverProfile {
   first_name: string;
   last_name: string;
   phone: string;
+  cin: string;
+  address: string;
+  photo_available: boolean;
+  is_compliant: boolean;
+  compliance_reasons: string[];
 }
 
 export interface Vehicle {
@@ -34,13 +45,17 @@ export interface Vehicle {
   owner_id: string;
   status: RegistryStatus;
   is_compliant: boolean | null;
+  declared_zone: string;
+  photo_available: boolean;
+  compliance_reasons: string[];
 }
 
 export interface RegistryDocument {
   id: string;
   vehicle_id: string | null;
   driver_id: string | null;
-  type: 'OPERATING_PERMIT' | 'INSURANCE' | 'REGISTRATION_CARD' | 'DRIVER_LICENSE' | 'OTHER';
+  owner_id: string | null;
+  type: DocumentType;
   expires_on: string;
   status: RegistryStatus;
 }

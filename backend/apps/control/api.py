@@ -39,7 +39,7 @@ class SubjectQRView(APIView):
     permission_classes = (ControlPermission,)
     http_method_names = ["get", "post"]
     read_roles = (UserRole.OWNER, UserRole.DRIVER, *MUNICIPAL_ROLES)
-    write_roles = MUNICIPAL_ROLES
+    write_roles = (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN)
     subject_type = None
 
     @extend_schema(
@@ -77,7 +77,7 @@ class DriverQRView(SubjectQRView):
 class QRRevokeView(APIView):
     permission_classes = (ControlPermission,)
     http_method_names = ["post"]
-    allowed_roles = MUNICIPAL_ROLES
+    allowed_roles = (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN)
 
     @extend_schema(
         tags=["control"],

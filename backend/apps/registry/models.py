@@ -27,10 +27,20 @@ class VehicleType(models.TextChoices):
 
 
 class DocumentType(models.TextChoices):
-    OPERATING_PERMIT = "OPERATING_PERMIT", "Autorisation d’exploitation"
+    IDENTITY_CARD = "IDENTITY_CARD", "Pièce d’identité"
+    PATENTE = "PATENTE", "Patente"
+    PURPLE_CARD = "PURPLE_CARD", "Carte violette"
+    INSPECTION = "INSPECTION", "Visite technique"
+    CONFORMITY = "CONFORMITY", "Certificat de conformité"
     INSURANCE = "INSURANCE", "Assurance"
     REGISTRATION_CARD = "REGISTRATION_CARD", "Carte grise"
+    VIGNETTE = "VIGNETTE", "Vignette"
     DRIVER_LICENSE = "DRIVER_LICENSE", "Permis de conduire"
+    PROVISIONAL_LICENSE_1 = "PROVISIONAL_LICENSE_1", "Permis provisoire 1"
+    PROVISIONAL_LICENSE_2 = "PROVISIONAL_LICENSE_2", "Permis provisoire 2"
+    CAPACITY_CERTIFICATE = "CAPACITY_CERTIFICATE", "Certificat de capacité"
+    OPERATING_AUTHORIZATION = "OPERATING_AUTHORIZATION", "Autorisation d’exploitation"
+    OPERATING_PERMIT = "OPERATING_PERMIT", "Autorisation d’exploitation (legacy)"
     OTHER = "OTHER", "Autre"
 
 
@@ -55,6 +65,7 @@ class IssuedDocumentAction(models.TextChoices):
 class Decision(models.TextChoices):
     APPROVE = "APPROVE", "Approuver"
     REJECT = "REJECT", "Rejeter"
+    DEACTIVATE = "DEACTIVATE", "Désactiver"
 
 
 class TimestampedModel(models.Model):
@@ -71,6 +82,14 @@ class PersonProfile(TimestampedModel):
     first_name = models.CharField(max_length=150, blank=True, default="")
     last_name = models.CharField(max_length=150, blank=True, default="")
     phone = models.CharField(max_length=32, blank=True, default="")
+    cin = models.CharField(max_length=32, blank=True, default="")
+    address = models.CharField(max_length=255, blank=True, default="")
+    photo = models.FileField(
+        upload_to=photo_upload_to,
+        storage=private_storage,
+        blank=True,
+        default="",
+    )
 
     class Meta(TimestampedModel.Meta):
         abstract = True
@@ -81,6 +100,8 @@ class Owner(PersonProfile):
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name="owner_profile",
+        null=True,
+        blank=True,
     )
     status = models.CharField(max_length=16, choices=Status, default=Status.PENDING)
 
@@ -89,6 +110,9 @@ class Owner(PersonProfile):
             models.CheckConstraint(
                 condition=Q(status__in=Status.values),
                 name="registry_owner_status_valid",
+            ),
+            models.UniqueConstraint(
+                Upper("cin"), condition=~Q(cin=""), name="registry_owner_cin_unique"
             ),
         ]
         indexes = [models.Index(fields=["status"], name="registry_owner_status_idx")]
@@ -99,6 +123,8 @@ class Driver(PersonProfile):
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name="driver_profile",
+        null=True,
+        blank=True,
     )
     status = models.CharField(max_length=16, choices=Status, default=Status.PENDING)
 
@@ -107,6 +133,9 @@ class Driver(PersonProfile):
             models.CheckConstraint(
                 condition=Q(status__in=Status.values),
                 name="registry_driver_status_valid",
+            ),
+            models.UniqueConstraint(
+                Upper("cin"), condition=~Q(cin=""), name="registry_driver_cin_unique"
             ),
         ]
         indexes = [models.Index(fields=["status"], name="registry_driver_status_idx")]
@@ -159,6 +188,13 @@ class Vehicle(TimestampedModel):
 
 
 class Document(TimestampedModel):
+    owner = models.ForeignKey(
+        Owner,
+        on_delete=models.PROTECT,
+        related_name="documents",
+        null=True,
+        blank=True,
+    )
     vehicle = models.ForeignKey(
         Vehicle,
         on_delete=models.PROTECT,
@@ -173,7 +209,7 @@ class Document(TimestampedModel):
         null=True,
         blank=True,
     )
-    type = models.CharField(max_length=20, choices=DocumentType)
+    type = models.CharField(max_length=32, choices=DocumentType)
     expires_on = models.DateField()
     file = models.FileField(upload_to=document_upload_to, storage=private_storage)
     status = models.CharField(max_length=16, choices=Status, default=Status.PENDING)
@@ -191,10 +227,16 @@ class Document(TimestampedModel):
             ),
             models.CheckConstraint(
                 condition=(
-                    Q(vehicle__isnull=False, driver__isnull=True)
-                    | Q(vehicle__isnull=True, driver__isnull=False)
+                    Q(vehicle__isnull=False, driver__isnull=True, owner__isnull=True)
+                    | Q(vehicle__isnull=True, driver__isnull=False, owner__isnull=True)
+                    | Q(vehicle__isnull=True, driver__isnull=True, owner__isnull=False)
                 ),
                 name="registry_document_single_target",
+            ),
+            models.UniqueConstraint(
+                fields=["owner", "type", "expires_on"],
+                condition=Q(owner__isnull=False),
+                name="registry_document_owner_unique",
             ),
             models.UniqueConstraint(
                 fields=["vehicle", "type", "expires_on"],
@@ -445,7 +487,7 @@ class ValidationAudit(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     entity_type = models.CharField(max_length=16, choices=EntityType)
     entity_id = models.UUIDField()
-    decision = models.CharField(max_length=8, choices=Decision)
+    decision = models.CharField(max_length=10, choices=Decision)
     reason = models.CharField(max_length=500, blank=True, default="")
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL,

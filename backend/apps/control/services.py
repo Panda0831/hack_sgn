@@ -41,7 +41,7 @@ def _subject(subject_type, subject_id, *, lock=False):
     else:
         raise ValidationError({"subject_type": ["Type de sujet invalide."]})
     if lock:
-        queryset = queryset.select_for_update()
+        queryset = queryset.select_for_update(of=("self",))
     subject = queryset.filter(pk=subject_id).first()
     if subject is None:
         raise NotFound()
@@ -92,7 +92,7 @@ def get_active_qr(*, actor, subject_type, subject_id):
 
 @transaction.atomic
 def issue_qr(*, actor, subject_type, subject_id):
-    _require_role(actor, MUNICIPAL_ROLES)
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
     subject = _subject(subject_type, subject_id, lock=True)
     if subject.status != Status.ACTIVE:
         raise Conflict()
@@ -141,8 +141,19 @@ def issue_qr(*, actor, subject_type, subject_id):
 
 
 @transaction.atomic
+def issue_qr_if_missing(*, actor, subject_type, subject_id):
+    """Create the post-approval QR only when no unrevoked QR already exists."""
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
+    target_filter = {"vehicle_id": subject_id} if subject_type == SubjectType.VEHICLE else {"driver_id": subject_id}
+    existing = QRCode.objects.filter(revoked_at__isnull=True, **target_filter).first()
+    if existing is not None:
+        return existing
+    return issue_qr(actor=actor, subject_type=subject_type, subject_id=subject_id)
+
+
+@transaction.atomic
 def revoke_qr(*, actor, qr_id, reason):
-    _require_role(actor, MUNICIPAL_ROLES)
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
     reason = (reason or "").strip()
     if not reason:
         raise ValidationError({"reason": ["Un motif est obligatoire."]})
