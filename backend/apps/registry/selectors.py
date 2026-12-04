@@ -153,7 +153,7 @@ def issued_documents_for(user):
     )
     if role in (UserRole.OWNER, UserRole.DRIVER):
         return queryset.filter(beneficiary=user)
-    if role == UserRole.MUNICIPAL_AGENT:
+    if role in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
         return queryset
     return queryset.none()
 

@@ -1,12 +1,14 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { defer, EMPTY, expand, Observable, reduce } from 'rxjs';
 import {
   Assignment,
+  AuthorityReport,
   DocumentType,
   DriverProfile,
   Inspection,
   IssuedDocument,
+  OfficialDocumentType,
   OwnerProfile,
   QRCode,
   RegistryDocument,
@@ -76,6 +78,10 @@ export class RegistryApiService {
     return this.http.get<RegistryDocument>(`${API}/documents/${id}/`);
   }
 
+  documentFile(id: string): Observable<Blob> {
+    return this.http.get(`${API}/documents/${id}/file/`, { responseType: 'blob' });
+  }
+
   createOwner(payload: {
     first_name: string;
     last_name: string;
@@ -141,6 +147,55 @@ export class RegistryApiService {
 
   issuedDocuments(): Observable<IssuedDocument[]> {
     return this.all<IssuedDocument>('issued-documents');
+  }
+
+  authorityReports(): Observable<AuthorityReport[]> {
+    return this.all<AuthorityReport>('authority-reports');
+  }
+
+  issueIssuedDocument(
+    documentType: OfficialDocumentType,
+    targetId: string,
+    idempotencyKey: string,
+  ): Observable<IssuedDocument> {
+    const target =
+      documentType === 'CAPACITY_CERTIFICATE' ? { driver_id: targetId } : { vehicle_id: targetId };
+    return this.http.post<IssuedDocument>(
+      `${API}/issued-documents/issue/`,
+      { document_type: documentType, ...target },
+      { headers: new HttpHeaders({ 'Idempotency-Key': idempotencyKey }) },
+    );
+  }
+
+  downloadIssuedDocument(id: string): Observable<Blob> {
+    return this.http.get(`${API}/issued-documents/${id}/download/`, { responseType: 'blob' });
+  }
+
+  revokeIssuedDocument(id: string, reason: string): Observable<IssuedDocument> {
+    return this.http.post<IssuedDocument>(`${API}/issued-documents/${id}/revoke/`, { reason });
+  }
+
+  renewIssuedDocument(id: string, idempotencyKey: string): Observable<IssuedDocument> {
+    return this.http.post<IssuedDocument>(
+      `${API}/issued-documents/${id}/renew/`,
+      {},
+      { headers: new HttpHeaders({ 'Idempotency-Key': idempotencyKey }) },
+    );
+  }
+
+  takeAuthorityReport(id: string): Observable<AuthorityReport> {
+    return this.http.post<AuthorityReport>(`${API}/authority-reports/${id}/take/`, {});
+  }
+
+  decideAuthorityReport(
+    id: string,
+    decision: 'CONFIRM' | 'CLASSIFY',
+    reason: string,
+  ): Observable<AuthorityReport> {
+    return this.http.post<AuthorityReport>(`${API}/authority-reports/${id}/decision/`, {
+      decision,
+      reason,
+    });
   }
 
   validateOwner(id: string, decision: 'APPROVE' | 'REJECT', reason = '') {
@@ -211,7 +266,14 @@ export class RegistryApiService {
   }
 
   private page<T>(
-    resource: 'owners' | 'drivers' | 'vehicles' | 'documents' | 'assignments' | 'issued-documents',
+    resource:
+      | 'owners'
+      | 'drivers'
+      | 'vehicles'
+      | 'documents'
+      | 'assignments'
+      | 'issued-documents'
+      | 'authority-reports',
     page: number,
     pageSize = 20,
   ): Observable<RegistryPage<T>> {
@@ -220,7 +282,14 @@ export class RegistryApiService {
   }
 
   private all<T>(
-    resource: 'owners' | 'drivers' | 'vehicles' | 'documents' | 'assignments' | 'issued-documents',
+    resource:
+      | 'owners'
+      | 'drivers'
+      | 'vehicles'
+      | 'documents'
+      | 'assignments'
+      | 'issued-documents'
+      | 'authority-reports',
   ): Observable<T[]> {
     return defer(() => {
       let pageNumber = 1;

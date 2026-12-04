@@ -41,10 +41,7 @@ describe('adminGuard', () => {
 
   function runGuard() {
     return TestBed.runInInjectionContext(() =>
-      adminGuard(
-        {} as ActivatedRouteSnapshot,
-        {} as RouterStateSnapshot,
-      ),
+      adminGuard({} as ActivatedRouteSnapshot, {} as RouterStateSnapshot),
     );
   }
 
@@ -58,22 +55,22 @@ describe('adminGuard', () => {
     expect(session.account?.role).toBe('ADMIN');
   });
 
-  it('clears and redirects any non-admin account', async () => {
-    session.setTokens({ access: 'non-admin-token', refresh: 'refresh-token' });
-    getCurrentAccount.mockReturnValue(of({
-      ...account,
-      role: 'MUNICIPAL_AGENT',
-    }));
+  it.each(['MUNICIPAL_AGENT', 'DECISION_MAKER', 'OWNER', 'DRIVER', 'POLICE'] as const)(
+    'clears and redirects the %s account',
+    async (role) => {
+      session.setTokens({ access: 'non-admin-token', refresh: 'refresh-token' });
+      getCurrentAccount.mockReturnValue(of({ ...account, role }));
 
-    const result = runGuard();
-    if (!isObservable(result)) throw new Error('Expected an account lookup.');
-    const decision = await firstValueFrom(result);
+      const result = runGuard();
+      if (!isObservable(result)) throw new Error('Expected an account lookup.');
+      const decision = await firstValueFrom(result);
 
-    expect(decision).toBeInstanceOf(UrlTree);
-    if (!(decision instanceof UrlTree)) throw new Error('Expected a login redirect.');
-    expect(router.serializeUrl(decision)).toBe('/connexion');
-    expect(session.accessToken).toBeNull();
-  });
+      expect(decision).toBeInstanceOf(UrlTree);
+      if (!(decision instanceof UrlTree)) throw new Error('Expected a login redirect.');
+      expect(router.serializeUrl(decision)).toBe('/connexion');
+      expect(session.accessToken).toBeNull();
+    },
+  );
 
   it('redirects visitors without a token without requesting the account', () => {
     const result = runGuard();

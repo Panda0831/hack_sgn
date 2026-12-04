@@ -121,8 +121,19 @@
           <option value="fleet">Parc actif déclaré</option>
         </select>
       </label>
-      <button type="submit" [disabled]="overviewLoading() || driversLoading() || trafficLoading() || heatmapLoading()">
+      <button
+        type="submit"
+        [disabled]="overviewLoading() || driversLoading() || trafficLoading() || heatmapLoading()"
+      >
         Actualiser
+      </button>
+      <button
+        type="button"
+        class="export-button"
+        [disabled]="!hasExportData()"
+        (click)="exportCsv()"
+      >
+        Exporter CSV
       </button>
     </form>
 
@@ -303,8 +314,8 @@
       </div>
 
       <p class="decision-card__note">
-        L’anticipation combine les faits observés, le point chaud et les scénarios simulés.
-        Les propositions restent soumises à validation humaine.
+        L’anticipation combine les faits observés, le point chaud et les scénarios simulés. Les
+        propositions restent soumises à validation humaine.
       </p>
 
       <ul class="decision-hints">

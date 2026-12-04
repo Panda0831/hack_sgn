@@ -1,6 +1,5 @@
 import { Routes } from '@angular/router';
 import { adminGuard } from './core/auth/admin.guard';
-import { municipalWorkspaceGuard } from './core/auth/municipal-workspace.guard';
 
 export const routes: Routes = [
   {
@@ -17,7 +16,7 @@ export const routes: Routes = [
   },
   {
     path: '',
-    canActivate: [municipalWorkspaceGuard],
+    canActivate: [adminGuard],
     loadComponent: () =>
       import('./features/users/components/user-shell/user-shell').then(
         (component) => component.UserShell,

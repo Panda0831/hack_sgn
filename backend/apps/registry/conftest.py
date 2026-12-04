@@ -87,6 +87,11 @@ def agent_user():
 
 
 @pytest.fixture
+def admin_user():
+    return make_user("admin@example.test", UserRole.ADMIN)
+
+
+@pytest.fixture
 def police_user():
     return make_user("police@example.test", UserRole.POLICE)
 

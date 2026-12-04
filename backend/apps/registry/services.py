@@ -1070,7 +1070,7 @@ def issue_issued_document(
     vehicle_id=None,
     idempotency_key,
 ):
-    _require_role(actor, (UserRole.MUNICIPAL_AGENT,))
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
     if document_type not in IssuedDocumentType.values:
         raise ValidationError({"document_type": ["Type de document inconnu."]})
     key_hash = _idempotency_key_hash(idempotency_key)
@@ -1189,7 +1189,7 @@ def issue_issued_document(
 
 @transaction.atomic
 def revoke_issued_document(*, actor, document_id, reason):
-    _require_role(actor, (UserRole.MUNICIPAL_AGENT,))
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
     reason = (reason or "").strip()
     if not reason or len(reason) > 500:
         raise ValidationError(
@@ -1233,7 +1233,7 @@ def revoke_issued_document(*, actor, document_id, reason):
 
 @transaction.atomic
 def renew_issued_document(*, actor, document_id, idempotency_key):
-    _require_role(actor, (UserRole.MUNICIPAL_AGENT,))
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
     key_hash = _idempotency_key_hash(idempotency_key)
     document = (
         IssuedDocument.objects.select_for_update()

@@ -43,6 +43,16 @@
     >
       Affectations <span>{{ assignments().length }}</span>
     </button>
+    <button
+      type="button"
+      [class.active]="activeTab() === 'issued-documents'"
+      (click)="setTab('issued-documents')"
+    >
+      Titres officiels <span>{{ issuedDocuments().length }}</span>
+    </button>
+    <button type="button" [class.active]="activeTab() === 'reports'" (click)="setTab('reports')">
+      Signalements <span>{{ reports().length }}</span>
+    </button>
   </nav>
 
   <section class="panel" [attr.aria-busy]="loading()">
@@ -63,6 +73,17 @@
           @if (activeTab() === 'assignments') {
             <option value="ACTIVE">En cours</option>
             <option value="ENDED">Terminée</option>
+          } @else if (activeTab() === 'reports') {
+            <option value="SUBMITTED">À traiter</option>
+            <option value="IN_REVIEW">Pris en charge</option>
+            <option value="CONFIRMED">Confirmé</option>
+            <option value="CLASSIFIED">Classé sans suite</option>
+          } @else if (activeTab() === 'issued-documents') {
+            <option value="PENDING_GENERATION">Génération en cours</option>
+            <option value="ISSUED">Délivré</option>
+            <option value="EXPIRED">Expiré</option>
+            <option value="REVOKED">Révoqué</option>
+            <option value="GENERATION_FAILED">Échec de génération</option>
           } @else {
             <option value="PENDING">En attente</option>
             <option value="ACTIVE">Actif</option>
@@ -94,6 +115,11 @@
       @if (canManage() && activeTab() === 'documents') {
         <button class="primary-button" type="button" (click)="openUploadForm()">
           Ajouter un document
+        </button>
+      }
+      @if (canManage() && activeTab() === 'issued-documents') {
+        <button class="primary-button" type="button" (click)="openIssuedDocumentForm()">
+          Émettre un titre
         </button>
       }
     </div>
@@ -326,6 +352,13 @@
                     <button type="button" (click)="openDetail('document', document.id)">
                       Détails
                     </button>
+                    <button
+                      type="button"
+                      (click)="downloadRegistryDocument(document)"
+                      [disabled]="pendingId() === 'document-file-' + document.id"
+                    >
+                      Télécharger
+                    </button>
                     @if (canValidate() && document.status === 'PENDING') {
                       <button
                         type="button"
@@ -356,7 +389,7 @@
           </tbody>
         </table>
       </div>
-    } @else {
+    } @else if (activeTab() === 'assignments') {
       <div class="table-wrap">
         <table>
           <thead>
@@ -407,6 +440,143 @@
           </tbody>
         </table>
       </div>
+    } @else if (activeTab() === 'issued-documents') {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Titre</th>
+              <th>Bénéficiaire / véhicule</th>
+              <th>Échéance</th>
+              <th>Statut</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (document of visibleIssuedDocuments(); track document.id) {
+              <tr>
+                <td>
+                  <strong>{{ document.reference_number }}</strong>
+                  <small>{{ issuedDocumentLabel(document.document_type) }}</small>
+                </td>
+                <td>
+                  {{ document.driver_id ? 'Chauffeur' : 'Véhicule' }}
+                  <small>{{ document.driver_id ?? document.vehicle_id }}</small>
+                </td>
+                <td>{{ document.expires_at ? date(document.expires_at) : 'Sans échéance' }}</td>
+                <td>
+                  <span class="status" [class.pending]="document.status !== 'ISSUED'">
+                    {{ statusLabel(document.status) }}{{ document.is_demo ? ' · spécimen' : '' }}
+                  </span>
+                </td>
+                <td>
+                  <div class="actions">
+                    @if (document.download_available) {
+                      <button
+                        type="button"
+                        (click)="downloadIssuedDocument(document)"
+                        [disabled]="pendingId() === 'download-' + document.id"
+                      >
+                        Télécharger
+                      </button>
+                    }
+                    @if (document.status === 'ISSUED') {
+                      <button
+                        type="button"
+                        (click)="renewIssuedDocument(document)"
+                        [disabled]="pendingId() === document.id"
+                      >
+                        Renouveler
+                      </button>
+                      <button
+                        class="danger"
+                        type="button"
+                        (click)="revokeIssuedDocument(document)"
+                        [disabled]="pendingId() === document.id"
+                      >
+                        Révoquer
+                      </button>
+                    }
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="5">
+                  <div class="empty">Aucun titre officiel pour ces critères.</div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Signalement</th>
+              <th>Cible</th>
+              <th>Créé le</th>
+              <th>Statut</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (report of visibleReports(); track report.id) {
+              <tr>
+                <td>
+                  <strong
+                    >{{ reportReasonLabel(report.reason_code) }} ·
+                    {{ report.evidence_count }} preuve(s)</strong
+                  >
+                  <small>{{ report.description }}</small>
+                  <small>Policier {{ report.reporter_id }} · {{ report.id }}</small>
+                  <small
+                    >{{ report.location.coordinates[1] }},
+                    {{ report.location.coordinates[0] }}</small
+                  >
+                </td>
+                <td>
+                  {{ reportTargetLabel(report.target_type) }}
+                  <small>{{ report.target_id }}</small>
+                </td>
+                <td>{{ date(report.created_at) }}</td>
+                <td>
+                  <span
+                    class="status"
+                    [class.pending]="report.status === 'SUBMITTED' || report.status === 'IN_REVIEW'"
+                    >{{ reportStatusLabel(report.status) }}</span
+                  >
+                </td>
+                <td>
+                  <div class="actions">
+                    @if (report.status === 'SUBMITTED') {
+                      <button
+                        type="button"
+                        (click)="takeReport(report)"
+                        [disabled]="pendingId() === report.id"
+                      >
+                        Prendre en charge
+                      </button>
+                    } @else if (report.status === 'IN_REVIEW') {
+                      <button type="button" (click)="openReportDecision(report)">Décider</button>
+                    }
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="5"><div class="empty">Aucun signalement pour ces critères.</div></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="registry-note">
+        Toute décision est humaine ; aucun signalement ne suspend ou ne sanctionne automatiquement
+        sa cible.
+      </p>
     }
 
     @if (!loading()) {
@@ -457,6 +627,18 @@
               </div>
             }
           </dl>
+          @if (data.kind === 'document' && canManage()) {
+            @if (registryDocument(data.id); as registryFile) {
+              <button
+                class="primary-button"
+                type="button"
+                (click)="downloadRegistryDocument(registryFile)"
+                [disabled]="pendingId() === 'document-file-' + registryFile.id"
+              >
+                Télécharger le justificatif privé
+              </button>
+            }
+          }
           @if (data.related.length) {
             <section class="related-list">
               <h3>Éléments liés et historique disponible</h3>
@@ -477,7 +659,18 @@
               } @else if (qrError()) {
                 <p class="dialog-error" role="alert">{{ qrError() }}</p>
               } @else if (activeQr(); as qr) {
-                <p>QR actif depuis le {{ date(qr.issued_at) }}. Le jeton reste masqué.</p>
+                <p>
+                  QR actif depuis le {{ date(qr.issued_at) }}. Il contient un jeton signé sans
+                  donnée personnelle.
+                </p>
+                @if (activeQrImage(); as image) {
+                  <img class="qr-image" [src]="image" alt="QR code signé pour le dossier" />
+                  <a class="qr-download" [href]="image" [download]="qrFileName(qr)"
+                    >Télécharger le QR SVG</a
+                  >
+                } @else {
+                  <p class="dialog-message" role="status">Préparation de l’image QR…</p>
+                }
                 <button
                   class="danger-button"
                   type="button"
@@ -505,19 +698,42 @@
     <div class="dialog-backdrop" (click)="closePersonForms()">
       <section class="dialog" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
         <header class="dialog-heading">
-          <div><p>Registre</p><h2>Nouveau propriétaire</h2></div>
+          <div>
+            <p>Registre</p>
+            <h2>Nouveau propriétaire</h2>
+          </div>
           <button class="close-button" type="button" (click)="closePersonForms()">×</button>
         </header>
         <form class="dialog-form" (submit)="$event.preventDefault(); createPerson('owner')">
-          <label>Prénom<input required [value]="personFirstName()" (input)="setPersonFirstName($event)" /></label>
-          <label>Nom<input required [value]="personLastName()" (input)="setPersonLastName($event)" /></label>
+          <label
+            >Prénom<input required [value]="personFirstName()" (input)="setPersonFirstName($event)"
+          /></label>
+          <label
+            >Nom<input required [value]="personLastName()" (input)="setPersonLastName($event)"
+          /></label>
           <label>CIN<input required [value]="personCin()" (input)="setPersonCin($event)" /></label>
-          <label>Adresse<input required [value]="personAddress()" (input)="setPersonAddress($event)" /></label>
-          <label>Téléphone<input required [value]="personPhone()" (input)="setPersonPhone($event)" /></label>
-          <label>Photo d’identification<input type="file" accept="image/*" required (change)="setPersonPhoto($event)" /></label>
+          <label
+            >Adresse<input required [value]="personAddress()" (input)="setPersonAddress($event)"
+          /></label>
+          <label
+            >Téléphone<input required [value]="personPhone()" (input)="setPersonPhone($event)"
+          /></label>
+          <label
+            >Photo d’identification<input
+              type="file"
+              accept="image/*"
+              required
+              (change)="setPersonPhoto($event)"
+          /></label>
           <div class="dialog-actions">
             <button type="button" (click)="closePersonForms()">Annuler</button>
-            <button class="primary-button" type="submit" [disabled]="pendingId() === 'new-owner' || !personPhoto()">Enregistrer</button>
+            <button
+              class="primary-button"
+              type="submit"
+              [disabled]="pendingId() === 'new-owner' || !personPhoto()"
+            >
+              Enregistrer
+            </button>
           </div>
         </form>
       </section>
@@ -528,19 +744,42 @@
     <div class="dialog-backdrop" (click)="closePersonForms()">
       <section class="dialog" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
         <header class="dialog-heading">
-          <div><p>Registre</p><h2>Nouveau chauffeur</h2></div>
+          <div>
+            <p>Registre</p>
+            <h2>Nouveau chauffeur</h2>
+          </div>
           <button class="close-button" type="button" (click)="closePersonForms()">×</button>
         </header>
         <form class="dialog-form" (submit)="$event.preventDefault(); createPerson('driver')">
-          <label>Prénom<input required [value]="personFirstName()" (input)="setPersonFirstName($event)" /></label>
-          <label>Nom<input required [value]="personLastName()" (input)="setPersonLastName($event)" /></label>
+          <label
+            >Prénom<input required [value]="personFirstName()" (input)="setPersonFirstName($event)"
+          /></label>
+          <label
+            >Nom<input required [value]="personLastName()" (input)="setPersonLastName($event)"
+          /></label>
           <label>CIN<input required [value]="personCin()" (input)="setPersonCin($event)" /></label>
-          <label>Adresse<input required [value]="personAddress()" (input)="setPersonAddress($event)" /></label>
-          <label>Téléphone<input required [value]="personPhone()" (input)="setPersonPhone($event)" /></label>
-          <label>Photo d’identification<input type="file" accept="image/*" required (change)="setPersonPhoto($event)" /></label>
+          <label
+            >Adresse<input required [value]="personAddress()" (input)="setPersonAddress($event)"
+          /></label>
+          <label
+            >Téléphone<input required [value]="personPhone()" (input)="setPersonPhone($event)"
+          /></label>
+          <label
+            >Photo d’identification<input
+              type="file"
+              accept="image/*"
+              required
+              (change)="setPersonPhoto($event)"
+          /></label>
           <div class="dialog-actions">
             <button type="button" (click)="closePersonForms()">Annuler</button>
-            <button class="primary-button" type="submit" [disabled]="pendingId() === 'new-driver' || !personPhoto()">Enregistrer</button>
+            <button
+              class="primary-button"
+              type="submit"
+              [disabled]="pendingId() === 'new-driver' || !personPhoto()"
+            >
+              Enregistrer
+            </button>
           </div>
         </form>
       </section>
@@ -551,30 +790,51 @@
     <div class="dialog-backdrop" (click)="closeVehicleForm()">
       <section class="dialog" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
         <header class="dialog-heading">
-          <div><p>Registre</p><h2>Nouveau véhicule</h2></div>
+          <div>
+            <p>Registre</p>
+            <h2>Nouveau véhicule</h2>
+          </div>
           <button class="close-button" type="button" (click)="closeVehicleForm()">×</button>
         </header>
         <form class="dialog-form" (submit)="$event.preventDefault(); createVehicle()">
-          <label>Immatriculation<input required [value]="vehicleRegistration()" (input)="setVehicleRegistration($event)" /></label>
-          <label>Type
+          <label
+            >Immatriculation<input
+              required
+              [value]="vehicleRegistration()"
+              (input)="setVehicleRegistration($event)"
+          /></label>
+          <label
+            >Type
             <select [value]="vehicleType()" (change)="setVehicleType($event)">
               <option value="TUK_TUK">Tuk-tuk</option>
               <option value="CYCLO_POUSSE">Cyclo-pousse</option>
             </select>
           </label>
-          <label>Propriétaire
+          <label
+            >Propriétaire
             <select required [value]="vehicleOwnerId()" (change)="setVehicleOwner($event)">
               <option value="">Sélectionner</option>
               @for (owner of owners(); track owner.id) {
-                <option [value]="owner.id">{{ fullName(owner.first_name, owner.last_name) }}</option>
+                <option [value]="owner.id">
+                  {{ fullName(owner.first_name, owner.last_name) }}
+                </option>
               }
             </select>
           </label>
-          <label>Zone d’exploitation<input [value]="vehicleZone()" (input)="setVehicleZone($event)" /></label>
-          <label>Photo du véhicule<input type="file" accept="image/*" (change)="setVehiclePhoto($event)" /></label>
+          <label
+            >Zone d’exploitation<input [value]="vehicleZone()" (input)="setVehicleZone($event)"
+          /></label>
+          <label
+            >Photo du véhicule<input
+              type="file"
+              accept="image/*"
+              (change)="setVehiclePhoto($event)"
+          /></label>
           <div class="dialog-actions">
             <button type="button" (click)="closeVehicleForm()">Annuler</button>
-            <button class="primary-button" type="submit" [disabled]="pendingId() === 'new-vehicle'">Enregistrer</button>
+            <button class="primary-button" type="submit" [disabled]="pendingId() === 'new-vehicle'">
+              Enregistrer
+            </button>
           </div>
         </form>
       </section>
@@ -743,6 +1003,148 @@
             </button>
           </div>
         </form>
+      </section>
+    </div>
+  }
+
+  @if (issuedDocumentFormOpen()) {
+    <div class="dialog-backdrop" (click)="closeIssuedDocumentForm()">
+      <section
+        class="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="issued-document-title"
+        (click)="$event.stopPropagation()"
+      >
+        <header class="dialog-heading">
+          <div>
+            <p>F14 · Titres officiels</p>
+            <h2 id="issued-document-title">Émettre un titre</h2>
+          </div>
+          <button
+            class="close-button"
+            type="button"
+            aria-label="Fermer"
+            (click)="closeIssuedDocumentForm()"
+          >
+            ×
+          </button>
+        </header>
+        <form class="dialog-form" (submit)="$event.preventDefault(); issueIssuedDocument()">
+          <label
+            >Type de titre
+            <select [value]="issuedDocumentType()" (change)="setIssuedDocumentType($event)">
+              <option value="CAPACITY_CERTIFICATE">Certificat de capacité</option>
+              <option value="OPERATING_AUTHORIZATION">Autorisation d’exploitation</option>
+            </select>
+          </label>
+          <label
+            >{{
+              issuedDocumentType() === 'CAPACITY_CERTIFICATE'
+                ? 'Chauffeur'
+                : 'Tuk-tuk ou cyclo-pousse'
+            }}
+            <select
+              required
+              [value]="issuedDocumentTargetId()"
+              (change)="setIssuedDocumentTarget($event)"
+            >
+              <option value="">Sélectionner un dossier actif</option>
+              @if (issuedDocumentType() === 'CAPACITY_CERTIFICATE') {
+                @for (driver of drivers(); track driver.id) {
+                  @if (driver.status === 'ACTIVE') {
+                    <option [value]="driver.id">
+                      {{ fullName(driver.first_name, driver.last_name) }}
+                    </option>
+                  }
+                }
+              } @else {
+                @for (vehicle of vehicles(); track vehicle.id) {
+                  @if (vehicle.status === 'ACTIVE') {
+                    <option [value]="vehicle.id">
+                      {{ vehicle.registration_number }} ·
+                      {{ vehicle.type === 'TUK_TUK' ? 'Tuk-tuk' : 'Cyclo-pousse' }}
+                    </option>
+                  }
+                }
+              }
+            </select>
+          </label>
+          <p class="registry-note">
+            L’émission nécessite un modèle municipal approuvé. La génération PDF se poursuit en
+            arrière-plan.
+          </p>
+          <div class="dialog-actions">
+            <button type="button" (click)="closeIssuedDocumentForm()">Annuler</button>
+            <button
+              class="primary-button"
+              type="submit"
+              [disabled]="!issuedDocumentTargetId() || pendingId() === 'issue-official-document'"
+            >
+              Transmettre
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  }
+
+  @if (reportDecision(); as report) {
+    <div class="dialog-backdrop" (click)="closeReportDecision()">
+      <section
+        class="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="report-decision-title"
+        (click)="$event.stopPropagation()"
+      >
+        <header class="dialog-heading">
+          <div>
+            <p>F15 · Décision municipale</p>
+            <h2 id="report-decision-title">Traiter le signalement</h2>
+          </div>
+          <button
+            class="close-button"
+            type="button"
+            aria-label="Fermer"
+            (click)="closeReportDecision()"
+          >
+            ×
+          </button>
+        </header>
+        <p>
+          {{ reportTargetLabel(report.target_type) }} ·
+          {{ reportReasonLabel(report.reason_code) }} · {{ report.target_id }}
+        </p>
+        <p>{{ report.description }}</p>
+        <label class="decision-reason"
+          >Motif de la décision
+          <textarea
+            required
+            rows="4"
+            maxlength="1000"
+            [value]="reportDecisionReason()"
+            (input)="setReportDecisionReason($event)"
+          ></textarea>
+        </label>
+        <div class="dialog-actions">
+          <button type="button" (click)="closeReportDecision()">Annuler</button>
+          <button
+            type="button"
+            [disabled]="!reportDecisionReason().trim() || pendingId() === report.id"
+            (click)="decideReport('CLASSIFY')"
+          >
+            Classer sans suite
+          </button>
+          <button
+            class="primary-button"
+            type="button"
+            [disabled]="!reportDecisionReason().trim() || pendingId() === report.id"
+            (click)="decideReport('CONFIRM')"
+          >
+            Confirmer
+          </button>
+        </div>
       </section>
     </div>
   }

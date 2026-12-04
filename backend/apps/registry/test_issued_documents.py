@@ -221,6 +221,39 @@ def test_driver_certificate_issue_pdf_private_verification_and_revocation(
     assert client.get(verify_url).json()["valid"] is False
 
 
+def test_admin_can_issue_list_download_and_revoke_official_document(
+    client, admin_user, driver_user, driver, private_media
+):
+    _supporting_document(target=driver, target_type="driver", actor=driver_user)
+    client.force_authenticate(admin_user)
+    issued = client.post(
+        "/api/v1/issued-documents/issue/",
+        {
+            "document_type": IssuedDocumentType.CAPACITY_CERTIFICATE,
+            "driver_id": str(driver.pk),
+        },
+        format="json",
+        HTTP_IDEMPOTENCY_KEY="admin-driver-certificate-001",
+    )
+    assert issued.status_code == 202
+    document = IssuedDocument.objects.get(pk=issued.json()["id"])
+
+    assert generate_issued_document.apply(args=(str(document.pk),), throw=True).get() == "issued"
+    listing = client.get("/api/v1/issued-documents/")
+    assert listing.status_code == 200
+    assert listing.json()["count"] == 1
+    download = client.get(f"/api/v1/issued-documents/{document.pk}/download/")
+    assert download.status_code == 200
+    assert b"".join(download.streaming_content).startswith(b"%PDF-")
+    revoked = client.post(
+        f"/api/v1/issued-documents/{document.pk}/revoke/",
+        {"reason": "Décision administrative"},
+        format="json",
+    )
+    assert revoked.status_code == 200
+    assert revoked.json()["status"] == IssuedDocumentStatus.REVOKED
+
+
 def test_vehicle_authorization_does_not_require_the_authorization_as_evidence(
     client, owner_user, owner, vehicle, agent_user, private_media
 ):
@@ -615,10 +648,9 @@ def test_official_document_renewal_is_transactional_and_idempotent(
         UserRole.DRIVER,
         UserRole.POLICE,
         UserRole.DECISION_MAKER,
-        UserRole.ADMIN,
     ),
 )
-def test_only_municipal_agents_can_issue(client, role, driver, driver_user):
+def test_non_municipal_roles_cannot_issue(client, role, driver, driver_user):
     _supporting_document(target=driver, target_type="driver", actor=driver_user)
     actor = User.objects.create_user(
         username=f"issued-{role.lower()}",

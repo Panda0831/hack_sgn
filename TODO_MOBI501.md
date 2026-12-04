@@ -113,14 +113,14 @@ Légende :
 ### Dashboard web
 
 - [~] Connexion admin et gestion des comptes administrateurs
-- [ ] Espaces propriétaire et chauffeur
-- [ ] Registre et validation municipale
-- [ ] Gestion des documents et titres officiels
-- [ ] File des signalements et décisions municipales
-- [~] Observatoire : dashboard admin refondu avec proportions du parc, anomalies et trafic ; panneaux Analytics accessibles via `/analyses` (zone, points heatmap et simulation). Export CSV reste à faire.
-- [ ] Centre de notifications
-- [ ] Assistant IA avec sources et limites visibles
-- [x] Vérifier que les comptes `POLICE` restent exclus du dashboard
+- [x] Aucun espace propriétaire/chauffeur web : périmètre Angular limité à `ADMIN`; l’admin consulte et gère leurs dossiers.
+- [~] Registre et validation municipale disponibles dans `/registre`, avec affectations ; l’historique complet d’audit des associations manque encore côté API.
+- [x] Gestion des documents propriétaires/chauffeurs/véhicules et cycle F14 dans `/registre` : émission, PDF privé, révocation, renouvellement et QR de véhicule/chauffeur. Le QR embarque un jeton signé sans donnée personnelle.
+- [~] File F15 dans `/registre` : prise en charge et décision motivée disponibles ; les preuves sont comptées mais leur consultation privée n’est pas exposée à l’admin.
+- [x] Observatoire et `/analyses` : zone, heatmap, simulation et export CSV.
+- [x] Centre de notifications web avec lecture individuelle et globale.
+- [x] Assistant IA avec sources et limites visibles dans la réponse et l’historique.
+- [x] Le shell et ses routes sont réservés à `ADMIN`; garde testé contre `MUNICIPAL_AGENT`, `DECISION_MAKER`, `OWNER`, `DRIVER` et `POLICE`.
 
 ## 3. Recette bout-en-bout
 

@@ -195,12 +195,8 @@ describe('AnalyticsPanels', () => {
   });
 
   it('keeps deterministic analysis usable when AI service returns 503', () => {
-    api.interpretMobility.mockReturnValue(
-      throwError(() => new HttpErrorResponse({ status: 503 })),
-    );
-    api.interpretQuota.mockReturnValue(
-      throwError(() => new HttpErrorResponse({ status: 503 })),
-    );
+    api.interpretMobility.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    api.interpretQuota.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
 
     const aiBtn = fixture.nativeElement.querySelector('.btn-secondary') as HTMLButtonElement;
     aiBtn.click();
@@ -208,5 +204,37 @@ describe('AnalyticsPanels', () => {
 
     expect(fixture.nativeElement.textContent).toContain('Service IA indisponible');
     expect(fixture.nativeElement.textContent).toContain('Concentration élevée à vérifier');
+  });
+
+  it('exports loaded analytics as CSV and neutralizes formula-like zone values', async () => {
+    const zoneInput = fixture.nativeElement.querySelector(
+      'input[formControlName="zone"]',
+    ) as HTMLInputElement;
+    zoneInput.value = '=2+2';
+    zoneInput.dispatchEvent(new Event('input'));
+    (fixture.nativeElement.querySelector('.analytics-filters') as HTMLFormElement).dispatchEvent(
+      new Event('submit'),
+    );
+    fixture.detectChanges();
+
+    const createObjectURL = vi.fn().mockReturnValue('blob:analytics');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    (fixture.nativeElement.querySelector('.export-button') as HTMLButtonElement).click();
+
+    expect(clickSpy).toHaveBeenCalledOnce();
+    expect(createObjectURL).toHaveBeenCalledOnce();
+    const blob = createObjectURL.mock.calls[0][0] as Blob;
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const csv = await blob.text();
+    expect(Array.from(bytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+    expect(csv).toContain('"Indicateur";"Valeur";"Unité"');
+    expect(csv).toContain("'=2+2");
+    expect(csv).toContain('"Point heatmap";130;"observations";-18.15;49.4');
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:analytics');
+    clickSpy.mockRestore();
+    vi.unstubAllGlobals();
   });
 });

@@ -98,8 +98,9 @@ ISSUED_DOCUMENT_READ_ROLES = (
     UserRole.OWNER,
     UserRole.DRIVER,
     UserRole.MUNICIPAL_AGENT,
+    UserRole.ADMIN,
 )
-ISSUED_DOCUMENT_VERIFY_ROLES = (UserRole.POLICE, UserRole.MUNICIPAL_AGENT)
+ISSUED_DOCUMENT_VERIFY_ROLES = (UserRole.POLICE, UserRole.MUNICIPAL_AGENT, UserRole.ADMIN)
 
 
 class ReadOutputMixin:
@@ -756,7 +757,7 @@ class IssuedDocumentListView(generics.ListAPIView):
 
 class IssueIssuedDocumentView(APIView):
     permission_classes = (RegistryPermission,)
-    write_roles = (UserRole.MUNICIPAL_AGENT,)
+    write_roles = MUNICIPAL_WRITE_ROLES
     http_method_names = ["post"]
 
     @extend_schema(
@@ -859,7 +860,7 @@ class IssuedDocumentDownloadView(APIView):
 
 class IssuedDocumentRevokeView(APIView):
     permission_classes = (RegistryPermission,)
-    write_roles = (UserRole.MUNICIPAL_AGENT,)
+    write_roles = MUNICIPAL_WRITE_ROLES
     http_method_names = ["post"]
 
     @extend_schema(
@@ -879,7 +880,7 @@ class IssuedDocumentRevokeView(APIView):
 
 class IssuedDocumentRenewView(APIView):
     permission_classes = (RegistryPermission,)
-    write_roles = (UserRole.MUNICIPAL_AGENT,)
+    write_roles = MUNICIPAL_WRITE_ROLES
     http_method_names = ["post"]
 
     @extend_schema(
