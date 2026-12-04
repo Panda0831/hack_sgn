@@ -3,6 +3,8 @@
 import os
 from pathlib import Path
 
+from celery.schedules import crontab
+
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
@@ -161,6 +163,12 @@ SPECTACULAR_SETTINGS = {
 }
 CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://redis:6379/0")
 CELERY_TIMEZONE = TIME_ZONE
+CELERY_BEAT_SCHEDULE = {
+    "notifications-expiry-reminders-daily": {
+        "task": "apps.notifications.tasks.send_daily_expiry_reminders",
+        "schedule": crontab(hour=7, minute=0),
+    },
+}
 
 CONTROL_QR_KEYS = os.environ.get("CONTROL_QR_KEYS", "")
 CONTROL_QR_ACTIVE_KID = os.environ.get("CONTROL_QR_ACTIVE_KID", "dev")
