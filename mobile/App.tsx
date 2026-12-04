@@ -1,4 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
+import * as Location from 'expo-location';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -32,6 +34,29 @@ import { createQueuedControl, formatControlDate, simulateAcknowledgement } from 
 import { pushControl } from './src/controlService';
 import { TukTukRide } from './src/TukTukRide';
 import { colors, radius, spacing, typeScale } from './src/theme';
+import {
+  createInspection,
+  createTrafficCount,
+  getUnreadNotificationCount,
+  listInspections,
+  listNotifications,
+  listTrafficCounts,
+  markAllNotificationsRead,
+  markNotificationRead,
+  pullSyncSnapshot,
+  verifyQR,
+  type Inspection,
+  type NotificationItem,
+  type TrafficCount,
+} from './src/policeService';
+
+function createUuid() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+    const random = Math.floor(Math.random() * 16);
+    const value = character === 'x' ? random : (random & 3) | 8;
+    return value.toString(16);
+  });
+}
 
 const infractionOptions: { code: InfractionCode; label: string; detail: string }[] = [
   { code: 'sans_autorisation', label: 'Autorisation manquante', detail: 'Le titre ne peut pas être présenté.' },
@@ -56,6 +81,8 @@ function AppContent() {
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [driver, setDriver] = useState<Driver | null>(null);
   const [verification, setVerification] = useState<ScanVerification | undefined>(undefined);
+  const [vehicleTokenInput, setVehicleTokenInput] = useState('');
+  const [driverTokenInput, setDriverTokenInput] = useState('');
   const [infractions, setInfractions] = useState<InfractionCode[]>([]);
   const [note, setNote] = useState('');
   const [queue, setQueue] = useState<QueuedControl[]>([]);
@@ -64,6 +91,11 @@ function AppContent() {
   const [showTransitionRide, setShowTransitionRide] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const savingRef = useRef(false);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [trafficCounts, setTrafficCounts] = useState<TrafficCount[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [inspectionHistory, setInspectionHistory] = useState<Inspection[]>([]);
+  const [syncSnapshotAt, setSyncSnapshotAt] = useState<string | null>(null);
   const firstScreenRef = useRef(true);
   const pendingActionRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const screenProgress = useRef(new Animated.Value(1)).current;
@@ -84,6 +116,16 @@ function AppContent() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!agent) return;
+    let active = true;
+    void Promise.all([
+      getUnreadNotificationCount().then((value) => active && setUnreadNotifications(value.count)).catch(() => undefined),
+      pullSyncSnapshot().then((snapshot) => active && setSyncSnapshotAt(snapshot.snapshot_at)).catch(() => undefined),
+    ]);
+    return () => { active = false; };
+  }, [agent]);
 
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
@@ -137,6 +179,23 @@ function AppContent() {
     }, reduceMotion ? 220 : 720);
   }
 
+  async function refreshEndpointData() {
+    try {
+      const [unread, traffic, notificationsPage, inspectionsPage] = await Promise.all([
+        getUnreadNotificationCount(),
+        listTrafficCounts(1, 20),
+        listNotifications(1, 20),
+        listInspections(1, 20),
+      ]);
+      setUnreadNotifications(unread.count);
+      setTrafficCounts(traffic.results);
+      setNotifications(notificationsPage.results);
+      setInspectionHistory(inspectionsPage.results);
+    } catch (error) {
+      Alert.alert('Données indisponibles', error instanceof Error ? error.message : 'Impossible de charger les données.');
+    }
+  }
+
   async function signIn(email: string, password: string) {
     setAuthError(null);
     setLoadingLabel('Connexion au serveur…');
@@ -181,6 +240,8 @@ function AppContent() {
     setVehicle(null);
     setDriver(null);
     setVerification(undefined);
+    setVehicleTokenInput('');
+    setDriverTokenInput('');
     setInfractions([]);
     setNote('');
     navigate('scanVehicle');
@@ -200,21 +261,72 @@ function AppContent() {
     });
   }
 
+  async function submitVehicleToken(token: string) {
+    if (!token.trim()) return Alert.alert('Jeton requis', 'Collez le QR du véhicule.');
+    setVehicleTokenInput(token.trim());
+    setVehicle({ id: 'pending-vehicle', code: 'QR véhicule', type: 'Tuk-tuk', color: 'Inconnu', plate: 'À vérifier', zone: 'Inconnue', qrToken: token.trim() });
+    navigate('scanDriver');
+  }
+
+  async function submitDriverToken(token: string) {
+    if (!token.trim()) return Alert.alert('Jeton requis', 'Collez le QR du conducteur.');
+    if (!vehicle) return;
+    setLoadingLabel('Vérification des QR…');
+    try {
+      const result = await verifyQR(vehicle.qrToken ?? '', token.trim());
+      setDriver({ id: result.driver_id ?? 'unknown-driver', displayName: 'Conducteur vérifié', cardNumber: result.driver_id ? result.driver_id.slice(0, 8) : 'QR inconnu', certificate: result.result === 'COMPLIANT' ? 'Valide' : 'À renouveler', qrToken: token.trim() });
+      setVerification({ result: result.result, source: 'server', checkedAt: result.checked_at, reasonCodes: result.reason_codes, assignmentStatus: result.reason_codes.some((code) => code.includes('ASSIGNMENT')) ? 'INVALID' : 'VALID' });
+      navigate('result');
+    } catch (error) {
+      Alert.alert('Vérification impossible', error instanceof Error ? error.message : 'Réessaie.');
+    } finally {
+      setLoadingLabel(null);
+    }
+  }
+
   function toggleInfraction(code: InfractionCode) {
     setInfractions((current) =>
       current.includes(code) ? current.filter((item) => item !== code) : [...current, code],
     );
   }
 
-  function saveControl() {
+  async function saveControl() {
     if (!vehicle || !driver || savingRef.current) return;
     savingRef.current = true;
-    const draft: ControlDraft = { vehicle, driver, infractions, note: note.trim() };
+    setLoadingLabel('Obtention de la position…');
+    let location: { longitude: number; latitude: number } | undefined;
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.granted) {
+        const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        location = { longitude: position.coords.longitude, latitude: position.coords.latitude };
+      }
+    } catch {
+      location = undefined;
+    }
+    setLoadingLabel(null);
+
+    const draft: ControlDraft = { vehicle, driver, infractions, note: note.trim(), location };
     const created = createQueuedControl(draft);
+    created.id = createUuid();
     runWithTukTuk('Enregistrement du contrôle…', () => {
       setQueue((current) => [created, ...current]);
       setSelectedControlId(created.id);
       navigate('controlDetail');
+      if (vehicle.qrToken && driver.qrToken && location) {
+        void createInspection({
+          client_id: created.id,
+          vehicle_token: vehicle.qrToken,
+          driver_token: driver.qrToken,
+          inspected_at: created.createdAt,
+          location: { type: 'Point', coordinates: [location.longitude, location.latitude] },
+        }).then(() => {
+          setQueue((current) => current.map((item) => item.id === created.id ? { ...item, syncState: 'accepted', syncError: undefined } : item));
+        }).catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : 'Échec de l’envoi direct.';
+          setQueue((current) => current.map((item) => item.id === created.id ? { ...item, syncError: message } : item));
+        });
+      }
     });
   }
 
@@ -233,6 +345,42 @@ function AppContent() {
         },
       ],
     );
+  }
+
+  async function readNotification(id: string) {
+    await markNotificationRead(id);
+    setNotifications((current) => current.map((item) => item.id === id ? { ...item, read_at: new Date().toISOString() } : item));
+    setUnreadNotifications((count) => Math.max(0, count - 1));
+  }
+
+  async function readAllNotifications() {
+    const result = await markAllNotificationsRead();
+    setUnreadNotifications(0);
+    setNotifications((current) => current.map((item) => ({ ...item, read_at: item.read_at ?? new Date().toISOString() })));
+    if (!result.updated_count) await refreshEndpointData();
+  }
+
+  async function submitTrafficCount(duration: 5 | 10 | 15, tukCount: number, cycloCount: number, zone: string) {
+    setLoadingLabel('Enregistrement du comptage…');
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!permission.granted) throw new Error('Autorisez la position pour enregistrer un comptage.');
+      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      await createTrafficCount({
+        started_at: new Date().toISOString(),
+        duration_minutes: duration,
+        tuk_count: tukCount,
+        cyclo_count: cycloCount,
+        zone,
+        location: { type: 'Point', coordinates: [position.coords.longitude, position.coords.latitude] },
+      });
+      await refreshEndpointData();
+      Alert.alert('Comptage enregistré', 'Le relevé a été envoyé au serveur.');
+    } catch (error) {
+      Alert.alert('Comptage non enregistré', error instanceof Error ? error.message : 'Échec de l’envoi.');
+    } finally {
+      setLoadingLabel(null);
+    }
   }
 
   async function syncControl(controlId: string) {
@@ -303,12 +451,16 @@ function AppContent() {
                 onOpenQueue={() => navigate('queue')}
               />
             )}
-            {screen === 'scanVehicle' && <ScanScreen kind="vehicle" onScan={scanDemoVehicle} onBack={() => navigate('home')} />}
+            {screen === 'traffic' && <TrafficScreen counts={trafficCounts} onSubmit={submitTrafficCount} onRefresh={refreshEndpointData} onBack={() => navigate('home')} />}
+            {screen === 'notifications' && <NotificationsScreen items={notifications} unreadCount={unreadNotifications} onRead={readNotification} onReadAll={readAllNotifications} onRefresh={refreshEndpointData} onBack={() => navigate('home')} />}
+            {screen === 'inspectionHistory' && <InspectionHistoryScreen items={inspectionHistory} onRefresh={refreshEndpointData} onBack={() => navigate('home')} />}
+            {screen === 'scanVehicle' && <ScanScreen kind="vehicle" onScan={scanDemoVehicle} onSubmitToken={submitVehicleToken} onBack={() => navigate('home')} />}
             {screen === 'scanDriver' && (
               <ScanScreen
                 kind="driver"
                 scannedItem={vehicle ? `${vehicle.type} · ${vehicle.code}` : undefined}
                 onScan={scanDemoDriver}
+                onSubmitToken={submitDriverToken}
                 onBack={() => navigate('scanVehicle')}
               />
             )}
@@ -351,17 +503,12 @@ function AppContent() {
           <AgentLoginScreen configured={isApiConfigured()} error={authError} bottomInset={insets.bottom} onSubmit={signIn} />
         )}
 
-        {agent && (screen === 'home' || screen === 'queue') && (
+        {agent && (screen === 'home' || screen === 'queue' || screen === 'traffic' || screen === 'notifications' || screen === 'inspectionHistory') && (
           <View style={[styles.bottomNav, { paddingBottom: Math.max(insets.bottom, spacing.xs) }]}>
             <NavButton icon="scan-outline" activeIcon="scan" label="Contrôle" active={screen === 'home'} onPress={() => navigate('home')} />
-            <NavButton
-              icon="cloud-upload-outline"
-              activeIcon="cloud-upload"
-              label="File d’envoi"
-              badge={pendingCount || undefined}
-              active={screen === 'queue'}
-              onPress={() => navigate('queue')}
-            />
+            <NavButton icon="speedometer-outline" activeIcon="speedometer" label="Trafic" active={screen === 'traffic'} onPress={() => { void refreshEndpointData(); navigate('traffic'); }} />
+            <NavButton icon="document-text-outline" activeIcon="document-text" label="Historique" active={screen === 'inspectionHistory'} onPress={() => { void refreshEndpointData(); navigate('inspectionHistory'); }} />
+            <NavButton icon="notifications-outline" activeIcon="notifications" label="Alertes" badge={unreadNotifications || undefined} active={screen === 'notifications'} onPress={() => { void refreshEndpointData(); navigate('notifications'); }} />
           </View>
         )}
         {(loadingLabel || showTransitionRide) && (
@@ -431,18 +578,81 @@ function HomeScreen({ isControlAgent, pendingCount, onStart, onOpenQueue }: { is
   );
 }
 
+function TrafficScreen({ counts, onSubmit, onRefresh, onBack }: { counts: TrafficCount[]; onSubmit: (duration: 5 | 10 | 15, tuk: number, cyclo: number, zone: string) => Promise<void>; onRefresh: () => Promise<void>; onBack: () => void }) {
+  const [duration, setDuration] = useState<5 | 10 | 15>(5);
+  const [tuk, setTuk] = useState('0');
+  const [cyclo, setCyclo] = useState('0');
+  const [zone, setZone] = useState('');
+  return <>
+    <BackButton label="Retour" onPress={onBack} />
+    <Text style={styles.pageEyebrow}>Mobilité</Text><Text style={styles.pageTitle}>Comptage de trafic</Text>
+    <Text style={styles.sectionTitle}>Durée</Text>
+    <View style={{ flexDirection: 'row', gap: spacing.sm }}>{([5, 10, 15] as const).map((value) => <Pressable key={value} style={[styles.secondaryButton, { flex: 1 }, duration === value && styles.optionRowActive]} onPress={() => setDuration(value)}><Text style={styles.secondaryButtonText}>{value} min</Text></Pressable>)}</View>
+    <Text style={[styles.sectionTitle, styles.spacedSection]}>Véhicules observés</Text>
+    <TextInput style={styles.noteInput} value={tuk} onChangeText={setTuk} keyboardType="number-pad" placeholder="Nombre de tuk-tuks" />
+    <TextInput style={[styles.noteInput, { marginTop: spacing.sm }]} value={cyclo} onChangeText={setCyclo} keyboardType="number-pad" placeholder="Nombre de cyclo-pousses" />
+    <TextInput style={[styles.noteInput, { marginTop: spacing.sm }]} value={zone} onChangeText={setZone} placeholder="Zone (facultatif)" />
+    <Pressable style={[styles.primaryButton, { marginTop: spacing.md }]} onPress={() => void onSubmit(duration, Number(tuk) || 0, Number(cyclo) || 0, zone.trim())}><Text style={styles.primaryButtonText}>Envoyer le comptage</Text></Pressable>
+    <Pressable style={[styles.secondaryButton, { marginTop: spacing.sm }]} onPress={() => void onRefresh()}><Text style={styles.secondaryButtonText}>Actualiser les derniers relevés</Text></Pressable>
+    <Text style={[styles.sectionTitle, styles.spacedSection]}>Derniers relevés</Text>
+    {counts.map((count) => <View key={count.id} style={styles.queueItem}><Text style={styles.queueItemTitle}>{count.tuk_count} tuk-tuk · {count.cyclo_count} cyclo</Text><Text style={styles.queueItemMeta}>{count.duration_minutes} min · {count.zone || 'Sans zone'}</Text></View>)}
+  </>;
+}
+
+function NotificationsScreen({ items, unreadCount, onRead, onReadAll, onRefresh, onBack }: { items: NotificationItem[]; unreadCount: number; onRead: (id: string) => Promise<void>; onReadAll: () => Promise<void>; onRefresh: () => Promise<void>; onBack: () => void }) {
+  return <>
+    <BackButton label="Retour" onPress={onBack} />
+    <Text style={styles.pageEyebrow}>Notifications</Text><Text style={styles.pageTitle}>Alertes</Text>
+    <Text style={styles.pageSubtitle}>{unreadCount} notification{unreadCount > 1 ? 's' : ''} non lue{unreadCount > 1 ? 's' : ''}</Text>
+    <View style={{ flexDirection: 'row', gap: spacing.sm }}><Pressable style={[styles.secondaryButton, { flex: 1 }]} onPress={() => void onReadAll()}><Text style={styles.secondaryButtonText}>Tout lire</Text></Pressable><Pressable style={[styles.secondaryButton, { flex: 1 }]} onPress={() => void onRefresh()}><Text style={styles.secondaryButtonText}>Actualiser</Text></Pressable></View>
+    {items.map((item) => <Pressable key={item.id} style={[styles.queueItem, item.read_at ? undefined : styles.optionRowActive]} onPress={() => item.read_at ? undefined : void onRead(item.id)}><Text style={styles.queueItemTitle}>{item.message}</Text><Text style={styles.queueItemMeta}>{item.type} · {item.read_at ? 'Lue' : 'Non lue'}</Text></Pressable>)}
+  </>;
+}
+
+function InspectionHistoryScreen({ items, onRefresh, onBack }: { items: Inspection[]; onRefresh: () => Promise<void>; onBack: () => void }) {
+  return <>
+    <BackButton label="Retour" onPress={onBack} />
+    <Text style={styles.pageEyebrow}>Contrôles</Text><Text style={styles.pageTitle}>Historique serveur</Text>
+    <Pressable style={styles.secondaryButton} onPress={() => void onRefresh()}><Text style={styles.secondaryButtonText}>Actualiser</Text></Pressable>
+    {items.map((item) => <View key={item.id} style={styles.queueItem}><Text style={styles.queueItemTitle}>{item.result}</Text><Text style={styles.queueItemMeta}>{formatControlDate(item.inspected_at)} · {item.reason_codes.join(', ') || 'Aucune anomalie'}</Text></View>)}
+    {items.length === 0 ? <View style={styles.emptyCard}><Text style={styles.emptyTitle}>Aucun contrôle</Text><Text style={styles.emptyCopy}>Les contrôles du serveur apparaîtront ici.</Text></View> : null}
+  </>;
+}
+
 function ScanScreen({
   kind,
   scannedItem,
   onScan,
+  onSubmitToken,
   onBack,
 }: {
   kind: 'vehicle' | 'driver';
   scannedItem?: string;
   onScan: () => void;
+  onSubmitToken: (token: string) => Promise<void>;
   onBack: () => void;
 }) {
   const isVehicle = kind === 'vehicle';
+  const [permission, requestPermission] = useCameraPermissions();
+  const [scanLocked, setScanLocked] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [token, setToken] = useState('');
+  const scanLockedRef = useRef(false);
+
+  async function handleBarcode(data: string) {
+    if (scanLockedRef.current) return;
+    scanLockedRef.current = true;
+    setScanLocked(true);
+    setCameraError(null);
+    setToken(data);
+    try {
+      await onSubmitToken(data);
+    } finally {
+      scanLockedRef.current = false;
+      setScanLocked(false);
+    }
+  }
+
   return (
     <>
       <BackButton label="Retour" onPress={onBack} />
@@ -452,14 +662,59 @@ function ScanScreen({
         {isVehicle ? 'Scannez le QR du titre du véhicule.' : 'Scannez maintenant la carte du conducteur.'}
       </Text>
       {scannedItem ? <View style={styles.scannedStrip}><Text style={styles.scannedCheck}>✓</Text><Text style={styles.scannedText}>{scannedItem}</Text></View> : null}
-      <View style={styles.scanUnavailable}>
-        <Text style={styles.scanUnavailableTitle}>Lecteur caméra indisponible</Text>
-        <Text style={styles.scanUnavailableCopy}>En attendant son intégration, vous pouvez continuer avec les données de démonstration.</Text>
+      <View style={[styles.scanUnavailable, { padding: 0, overflow: 'hidden' }]}>
+        {permission?.granted ? (
+          <CameraView
+            style={{ width: '100%', height: 300 }}
+            facing="back"
+            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            onBarcodeScanned={scanLocked ? undefined : ({ data }) => void handleBarcode(data)}
+            onMountError={(event) => setCameraError(event.message)}
+          />
+        ) : (
+          <View style={{ minHeight: 180, justifyContent: 'center', alignItems: 'center', padding: spacing.lg }}>
+            <Text style={styles.scanUnavailableTitle}>Caméra requise</Text>
+            <Text style={styles.scanUnavailableCopy}>
+              {permission?.canAskAgain === false
+                ? 'Autorisez l’accès à la caméra dans les réglages de votre appareil.'
+                : 'Autorisez la caméra pour scanner le QR officiel.'}
+            </Text>
+            {permission?.canAskAgain !== false ? (
+              <Pressable
+                style={[styles.primaryButton, { marginTop: spacing.md }]}
+                onPress={() => void requestPermission()}
+                accessibilityRole="button"
+              >
+                <Text style={styles.primaryButtonText}>Autoriser la caméra</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        )}
       </View>
-      <Pressable style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]} onPress={onScan} accessibilityRole="button">
-        <Text style={styles.primaryButtonText}>{isVehicle ? 'Utiliser un véhicule de démonstration' : 'Utiliser un conducteur de démonstration'}</Text>
+      {cameraError ? <Text style={styles.inlineWarningText}>{`Caméra indisponible : ${cameraError}`}</Text> : null}
+      {scanLocked ? <Text style={styles.pageSubtitle}>QR détecté, vérification en cours…</Text> : null}
+      <View style={styles.scanUnavailable}>
+        <Text style={styles.scanUnavailableTitle}>Saisie manuelle</Text>
+        <Text style={styles.scanUnavailableCopy}>Si la caméra ne fonctionne pas, collez le token signé.</Text>
+        <TextInput
+          style={[styles.noteInput, { minHeight: 72, marginTop: spacing.sm }]}
+          value={token}
+          onChangeText={setToken}
+          placeholder="QR token"
+          placeholderTextColor="#89948E"
+          autoCapitalize="none"
+          autoCorrect={false}
+          multiline
+          accessibilityLabel="Jeton QR"
+        />
+      </View>
+      <Pressable style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]} onPress={() => void onSubmitToken(token)} accessibilityRole="button">
+        <Text style={styles.primaryButtonText}>Vérifier ce jeton</Text>
       </Pressable>
-      <DemoNotice text="Aucune caméra n’est utilisée dans cette démonstration." />
+      <Pressable style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]} onPress={onScan} accessibilityRole="button">
+        <Text style={styles.secondaryButtonText}>{isVehicle ? 'Utiliser un véhicule de démonstration' : 'Utiliser un conducteur de démonstration'}</Text>
+      </Pressable>
+      <DemoNotice text="Le QR est lu par la caméra et vérifié par le serveur." />
     </>
   );
 }

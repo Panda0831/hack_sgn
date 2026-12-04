@@ -32,17 +32,18 @@ npm start
 ## Parcours disponible
 
 1. Se connecter avec un compte agent de contrôle (`POLICE`).
-2. Simuler le scan d’un QR véhicule et d’une carte conducteur.
+2. Autoriser la caméra puis scanner le QR du véhicule et celui du conducteur.
 3. Consulter le résultat et l’avertissement de fraîcheur du registre.
 4. Ajouter des infractions ou une note de terrain.
 5. Enregistrer le contrôle et le consulter dans la file d’envoi.
 6. Simuler, avec confirmation explicite, un accusé de réception.
 
 Les données de démonstration vivent en mémoire pendant la session. Le lecteur
-caméra, le stockage chiffré du registre et la signature appareil ne sont pas
-encore branchés. L’authentification appelle l’API Django et conserve les jetons
-dans SecureStore. Un contrôle issu de vrais QR signés peut être envoyé au
-backend; les contrôles de démonstration restent locaux.
+QR utilise la caméra avec l’autorisation explicite de l’appareil; la saisie
+manuelle du token reste disponible en secours. L’authentification appelle l’API
+Django et conserve les jetons dans SecureStore sur mobile, ou dans le stockage
+du navigateur pour la version web. Un contrôle issu de vrais QR signés peut
+être envoyé au backend; les contrôles de démonstration restent locaux.
 
 Le backend ne fournit pas de compte agent de démonstration. Un administrateur
 doit créer un compte et lui attribuer le rôle `POLICE` dans Django Admin. Les
@@ -58,10 +59,16 @@ Expo SecureStore. Le serveur ne proposant pas encore de route de déconnexion,
 « Déconnexion » supprime les jetons de l’appareil.
 
 Le parcours de contrôle utilise les types dans `src/domain.ts`. `src/controlService.ts`
-envoie les contrôles issus de vrais QR signés vers `POST /api/v1/sync/push/` et
-renouvelle automatiquement le JWT après expiration. Les données de démo dans
-`src/mockData.ts` n’ont ni tokens QR ni position GPS et sont donc refusées par
-l’envoi serveur.
+envoie les contrôles hors ligne vers `POST /api/v1/sync/push/` et renouvelle
+automatiquement le JWT après expiration. `src/policeService.ts` couvre aussi la
+vérification QR, les inspections, le snapshot de synchronisation, les comptages
+Mobility Pulse et les notifications du policier.
+
+Les écrans mobiles scannent les QR officiels ou permettent de coller leur token,
+d’enregistrer
+la position GPS du contrôle ou du comptage, de consulter l’historique serveur
+et de marquer les notifications comme lues. Les données de démonstration restent
+disponibles comme solution de secours et ne sont pas envoyées au serveur.
 
 La démo traite les instantanés de plus de 24 heures comme « à vérifier » et
 ne les présente jamais comme une validation actuelle.
