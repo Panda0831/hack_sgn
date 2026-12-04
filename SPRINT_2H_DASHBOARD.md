@@ -57,22 +57,22 @@ Ne pas modifier pendant le sprint :
 
 - [ ] Vérifier que les deux branches partent du même commit.
 - [ ] Lancer `git status` et confirmer qu'il n'y a pas de changements non commités.
-- [ ] Confirmer les endpoints utilisés :
+- [x] Confirmer les endpoints utilisés :
   - `GET /api/v1/analytics/overview/`
   - `GET /api/v1/analytics/anomalies/`
   - `GET /api/v1/analytics/traffic/`
-- [ ] Choisir une période de démonstration commune.
+- [x] Choisir une période de démonstration commune (`2026-12-01` à `2026-12-04`).
 
 ### 10–70 min — Travail en parallèle
 
 #### Toi / Personne A — Validation backend
 
-- [ ] Vérifier les permissions `MUNICIPAL_AGENT`, `DECISION_MAKER`, `ADMIN`.
-- [ ] Vérifier les réponses Analytics et leurs types dans les serializers.
-- [ ] Ajouter ou corriger uniquement les tests nécessaires au dashboard.
-- [ ] Vérifier les cas d'erreur : période invalide, rôle `POLICE`, données vides.
-- [ ] Documenter un exemple de réponse utilisable par Angular.
-- [ ] Commit conseillé : `test: validate analytics dashboard contract`
+- [x] Vérifier les permissions `MUNICIPAL_AGENT`, `DECISION_MAKER`, `ADMIN`.
+- [x] Vérifier les réponses Analytics et leurs types dans les serializers.
+- [x] Ajouter ou corriger uniquement les tests nécessaires au dashboard.
+- [x] Vérifier les cas d'erreur : période invalide, rôle `POLICE`, données vides.
+- [x] Documenter un exemple de réponse utilisable par Angular.
+- [x] Commit conseillé : `test: validate analytics dashboard contract`
 
 #### Ton coéquipier / Personne B — Première interface dashboard
 

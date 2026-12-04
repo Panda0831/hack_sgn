@@ -442,3 +442,123 @@ def test_analytics_permissions_are_municipal_only(
 
     client.force_authenticate(municipal_user)
     assert client.get("/api/v1/analytics/overview/").status_code == 400
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/api/v1/analytics/overview/",
+        "/api/v1/analytics/anomalies/",
+        "/api/v1/analytics/traffic/",
+    ],
+)
+def test_dashboard_endpoints_permissions_by_role(
+    client,
+    endpoint,
+    municipal_user,
+    decision_user,
+    admin_user,
+    police_user,
+    driver_user,
+):
+    query = _period()
+
+    unauthenticated = client.get(endpoint, query)
+    assert unauthenticated.status_code == 401
+    assert unauthenticated.json()["code"] == "AUTHENTICATION_ERROR"
+
+    for denied_user in (police_user, driver_user):
+        client.force_authenticate(denied_user)
+        denied = client.get(endpoint, query)
+        assert denied.status_code == 403
+        assert denied.json()["code"] == "PERMISSION_DENIED"
+
+    for allowed_user in (municipal_user, decision_user, admin_user):
+        client.force_authenticate(allowed_user)
+        allowed = client.get(endpoint, query)
+        assert allowed.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/api/v1/analytics/overview/",
+        "/api/v1/analytics/anomalies/",
+        "/api/v1/analytics/traffic/",
+    ],
+)
+def test_dashboard_endpoints_reject_invalid_period(client, admin_user, endpoint):
+    client.force_authenticate(admin_user)
+    today = timezone.localdate()
+
+    inverted = client.get(endpoint, _period(from_date=today, to_date=today - timedelta(days=1)))
+    assert inverted.status_code == 400
+    assert inverted.json()["code"] == "VALIDATION_ERROR"
+    assert "to" in inverted.json()["details"]
+
+    missing = client.get(endpoint)
+    assert missing.status_code == 400
+    assert missing.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_dashboard_endpoints_query_param_constraints(client, admin_user):
+    client.force_authenticate(admin_user)
+
+    for endpoint in ("/api/v1/analytics/overview/", "/api/v1/analytics/traffic/"):
+        blank_zone = client.get(endpoint, _period(zone=""))
+        assert blank_zone.status_code == 200
+
+    anomalies_with_zone = client.get("/api/v1/analytics/anomalies/", _period(zone="centre"))
+    assert anomalies_with_zone.status_code == 400
+    assert anomalies_with_zone.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_dashboard_endpoints_empty_data_contract_and_types(client, decision_user):
+    client.force_authenticate(decision_user)
+    query = _period()
+
+    overview = client.get("/api/v1/analytics/overview/", query)
+    assert overview.status_code == 200
+    overview_data = overview.json()
+    assert set(overview_data) == {
+        "period",
+        "limitations",
+        "active_vehicles",
+        "compliant",
+        "non_compliant",
+        "unknown",
+    }
+    assert overview_data["period"] == query
+    assert isinstance(overview_data["limitations"], list)
+    assert all(isinstance(item, str) for item in overview_data["limitations"])
+    assert all(
+        isinstance(overview_data[key], int) and overview_data[key] == 0
+        for key in ("active_vehicles", "compliant", "non_compliant", "unknown")
+    )
+
+    anomalies = client.get("/api/v1/analytics/anomalies/", query)
+    assert anomalies.status_code == 200
+    assert anomalies.json() == {
+        "count": 0,
+        "next": None,
+        "previous": None,
+        "results": [],
+    }
+
+    traffic = client.get("/api/v1/analytics/traffic/", query)
+    assert traffic.status_code == 200
+    traffic_data = traffic.json()
+    assert set(traffic_data) == {
+        "period",
+        "limitations",
+        "observations",
+        "tuk_count",
+        "cyclo_count",
+        "observed_minutes",
+    }
+    assert traffic_data["period"] == query
+    assert isinstance(traffic_data["limitations"], list)
+    assert all(
+        isinstance(traffic_data[key], int) and traffic_data[key] == 0
+        for key in ("observations", "tuk_count", "cyclo_count", "observed_minutes")
+    )

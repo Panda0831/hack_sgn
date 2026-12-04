@@ -56,6 +56,108 @@ Content-Type: application/json
 {"proposed_quota":15}
 ```
 
+### Contrat dashboard Angular (sprint 2 h)
+
+Période de démonstration recommandée : `from=2026-12-01&to=2026-12-04`.
+
+Règles d'appel pour `AnalyticsApiService` :
+
+- Rôles autorisés (`200`) : `MUNICIPAL_AGENT`, `DECISION_MAKER`, `ADMIN`.
+- Rôles refusés (`403`) : `POLICE`, `OWNER`, `DRIVER` ; requête sans JWT : `401`.
+- `from` et `to` sont obligatoires au format `YYYY-MM-DD` (`to >= from`).
+- `zone` est facultatif sur `/analytics/overview/` et `/analytics/traffic/` uniquement
+  (`zone=` vide est ignoré par DRF et équivaut à aucun filtre ; préférer toutefois
+  omettre `zone` lorsqu'aucune zone n'est saisie).
+- `/analytics/anomalies/` accepte `from`, `to` et `page` (`>= 1`) ; tout autre
+  paramètre comme `zone` renvoie `400`.
+- Sur `/analytics/overview/`, `active_vehicles` représente déjà les véhicules actifs
+  créés sur la période ; les quatre compteurs retournés sont `active_vehicles`,
+  `compliant`, `non_compliant` et `unknown`.
+
+Réponse `GET /api/v1/analytics/overview/?from=2026-12-01&to=2026-12-04` (`200`) :
+
+```json
+{
+  "period": {"from": "2026-12-01", "to": "2026-12-04"},
+  "limitations": [
+    "Statuts calculés à la date de la requête.",
+    "La période filtre la date de création des véhicules, pas un état historique.",
+    "La conformité inconnue n'est pas assimilée à conforme.",
+    "La zone des véhicules provient du libellé déclaré au registre."
+  ],
+  "active_vehicles": 12,
+  "compliant": 8,
+  "non_compliant": 2,
+  "unknown": 2
+}
+```
+
+Réponse `GET /api/v1/analytics/anomalies/?from=2026-12-01&to=2026-12-04&page=1` (`200`) :
+
+```json
+{
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "id": "b54818b0-857a-4b48-b22a-d40f45f84219",
+      "type": "DUPLICATE_REGISTRATION",
+      "reference_id": "c7808e54-1925-423f-8a39-efb2e08e0351",
+      "status": "SUSPECTED"
+    }
+  ]
+}
+```
+
+État vide `GET /api/v1/analytics/anomalies/` (`200`) :
+
+```json
+{
+  "count": 0,
+  "next": null,
+  "previous": null,
+  "results": []
+}
+```
+
+Réponse `GET /api/v1/analytics/traffic/?from=2026-12-01&to=2026-12-04` (`200`) :
+
+```json
+{
+  "period": {"from": "2026-12-01", "to": "2026-12-04"},
+  "limitations": [
+    "Observations partielles.",
+    "Totaux limités aux minutes observées ; aucune extrapolation n'est calculée.",
+    "La zone est l'identifiant déclaré lors du comptage, sans découpage par polygone."
+  ],
+  "observations": 2,
+  "tuk_count": 5,
+  "cyclo_count": 4,
+  "observed_minutes": 15
+}
+```
+
+Erreurs attendues (`400`, `401`, `403`) :
+
+```json
+{
+  "code": "VALIDATION_ERROR",
+  "message": "Données invalides",
+  "details": {
+    "to": ["La date de fin doit être postérieure ou égale à la date de début."]
+  }
+}
+```
+
+```json
+{
+  "code": "PERMISSION_DENIED",
+  "message": "Accès refusé",
+  "details": {}
+}
+```
+
 ## Interfaces et fichiers
 
 Les points d'entrée métier sont `get_overview`, `get_heatmap`,
