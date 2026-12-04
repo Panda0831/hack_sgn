@@ -1,4 +1,5 @@
 @import './app/features/auth/auth-forms.css';
+@import './app/features/dashboard/dashboard-page/dashboard-page.css';
 
 :root {
   color-scheme: light;

@@ -1,0 +1,110 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { of, throwError } from 'rxjs';
+import { vi } from 'vitest';
+import { AnalyticsApiService } from '../../../core/analytics/analytics-api.service';
+import { DashboardPage } from './dashboard-page';
+
+describe('DashboardPage', () => {
+  const period = { from: '2026-12-01', to: '2026-12-04' };
+  const overview = {
+    period,
+    limitations: ['Statuts calculés à la date de la requête.'],
+    active_vehicles: 12,
+    compliant: 8,
+    non_compliant: 2,
+    unknown: 2,
+  };
+  let api: {
+    getOverview: ReturnType<typeof vi.fn>;
+    getAnomalies: ReturnType<typeof vi.fn>;
+    getTraffic: ReturnType<typeof vi.fn>;
+  };
+  let fixture: ComponentFixture<DashboardPage>;
+
+  beforeEach(async () => {
+    api = {
+      getOverview: vi.fn().mockReturnValue(of(overview)),
+      getAnomalies: vi.fn().mockReturnValue(of({
+        count: 0,
+        next: null,
+        previous: null,
+        results: [],
+      })),
+      getTraffic: vi.fn().mockReturnValue(of({
+        period,
+        limitations: ['Aucune extrapolation n’est calculée.'],
+        observations: 2,
+        tuk_count: 5,
+        cyclo_count: 4,
+        observed_minutes: 15,
+      })),
+    };
+
+    await TestBed.configureTestingModule({
+      imports: [DashboardPage],
+      providers: [
+        provideRouter([]),
+        { provide: AnalyticsApiService, useValue: api },
+      ],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(DashboardPage);
+    fixture.detectChanges();
+  });
+
+  it('loads the three endpoints for the selected period and renders the analytics', () => {
+    expect(api.getOverview).toHaveBeenCalledWith(period);
+    expect(api.getAnomalies).toHaveBeenCalledWith(period);
+    expect(api.getTraffic).toHaveBeenCalledWith(period);
+
+    const content = fixture.nativeElement.textContent as string;
+    expect(content).toContain('Véhicules actifs');
+    expect(content).toContain('Véhicules créés');
+    expect(content).toContain('Conformes');
+    expect(content).toContain('Conformité inconnue');
+    expect(fixture.nativeElement.querySelector('.dashboard-intro-card')).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('.dashboard-intro-illustration svg')
+        ?.getAttribute('aria-hidden'),
+    ).toBe('true');
+    expect(content).toContain('Aucun signalement détecté');
+    expect(content).toContain('Tuk-tuk');
+    expect(content).toContain('Cyclo-pousse');
+    expect(content).toContain('15 min observées');
+  });
+
+  it('keeps other sections visible when the anomalies endpoint fails', () => {
+    fixture.destroy();
+    api.getAnomalies.mockReturnValue(
+      throwError(() => new Error('anomalies unavailable')),
+    );
+    fixture = TestBed.createComponent(DashboardPage);
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.textContent as string;
+    expect(content).toContain('Impossible de charger les anomalies.');
+    expect(content).toContain('Véhicules actifs');
+    expect(content).toContain('Tuk-tuk');
+  });
+
+  it('rejects a reversed date range without reloading the endpoints', () => {
+    const fromInput = fixture.nativeElement.querySelector(
+      'input[formControlName="from"]',
+    ) as HTMLInputElement;
+    fromInput.value = '2026-12-05';
+    fromInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    form.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain(
+      'La date de fin doit être postérieure ou égale à la date de début.',
+    );
+    expect(api.getOverview).toHaveBeenCalledTimes(1);
+    expect(api.getAnomalies).toHaveBeenCalledTimes(1);
+    expect(api.getTraffic).toHaveBeenCalledTimes(1);
+  });
+});

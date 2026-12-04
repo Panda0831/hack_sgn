@@ -19,7 +19,7 @@ export const routes: Routes = [
       ),
   },
   {
-    path: 'utilisateurs',
+    path: '',
     canActivate: [adminGuard],
     loadComponent: () =>
       import('./features/users/components/user-shell/user-shell').then(
@@ -27,21 +27,36 @@ export const routes: Routes = [
       ),
     children: [
       {
-        path: '',
+        path: 'dashboard',
         pathMatch: 'full',
-        title: 'Utilisateurs | Mobi’501',
+        title: 'Tableau de bord | Mobi’501',
         loadComponent: () =>
-          import('./features/users/users-page/users-page').then(
-            (component) => component.UsersPage,
+          import('./features/dashboard/dashboard-page/dashboard-page').then(
+            (component) => component.DashboardPage,
           ),
       },
       {
-        path: ':id',
-        title: 'Détail utilisateur | Mobi’501',
-        loadComponent: () =>
-          import('./features/users/user-detail-page/user-detail-page').then(
-            (component) => component.UserDetailPage,
-          ),
+        path: 'utilisateurs',
+        canActivate: [adminGuard],
+        children: [
+          {
+            path: '',
+            pathMatch: 'full',
+            title: 'Utilisateurs | Mobi’501',
+            loadComponent: () =>
+              import('./features/users/users-page/users-page').then(
+                (component) => component.UsersPage,
+              ),
+          },
+          {
+            path: ':id',
+            title: 'Détail utilisateur | Mobi’501',
+            loadComponent: () =>
+              import('./features/users/user-detail-page/user-detail-page').then(
+                (component) => component.UserDetailPage,
+              ),
+          },
+        ],
       },
     ],
   },

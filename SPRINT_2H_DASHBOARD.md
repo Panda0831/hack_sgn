@@ -76,16 +76,35 @@ Ne pas modifier pendant le sprint :
 
 #### Ton coéquipier / Personne B — Première interface dashboard
 
-- [ ] Créer une route protégée `/dashboard`.
-- [ ] Créer `AnalyticsApiService` avec les trois appels Analytics.
-- [ ] Ajouter un filtre `from` / `to`.
-- [ ] Afficher quatre KPI minimum : véhicules actifs, véhicules créés,
+> Avancement (04/12/2026) : toutes les tâches fonctionnelles d’interface ci-dessous sont
+> réalisées. Build Angular et 14 tests frontend réussis. Aucun autre lot commencé.
+
+- [x] Créer une route protégée `/dashboard`.
+- [x] Créer `AnalyticsApiService` avec les trois appels Analytics.
+- [x] Ajouter un filtre `from` / `to`.
+- [x] Afficher quatre KPI minimum : véhicules actifs, véhicules créés,
       conformes, conformité inconnue.
-- [ ] Afficher une section anomalies avec état vide et état erreur.
-- [ ] Afficher une section trafic avec les données de comptage disponibles.
-- [ ] Ajouter chargement, erreur et état vide lisibles.
-- [ ] Respecter le responsive et l'accessibilité de base.
+- [x] Afficher une section anomalies avec état vide et état erreur.
+- [x] Afficher une section trafic avec les données de comptage disponibles.
+- [x] Ajouter chargement, erreur et état vide lisibles.
+- [x] Respecter le responsive et l'accessibilité de base.
 - [ ] Commit conseillé : `feat: add initial analytics dashboard`
+
+Le contrat actuel fournit un seul compteur `active_vehicles`, défini comme les
+véhicules actifs créés pendant la période. Les KPI « actifs » et « créés » reprennent
+donc ce total et l’interface le précise ; aucune seconde métrique n’est inventée.
+Le commit reste conseillé et n’a pas été créé.
+
+Le site web est réservé au rôle `ADMIN` : la garde `adminGuard` protège le shell
+commun (dashboard et gestion des utilisateurs). Les rôles municipaux/décideurs
+autorisés par l’API Analytics ne reçoivent pas l’accès à l’application web.
+
+Correction runtime (04/12/2026) : les appels anomalies et trafic renvoyaient
+`Erreur interne` car les migrations Mobility n’étaient pas appliquées sur la base
+locale (`mobility_shift` et `mobility_trafficcount` absentes). Les migrations
+`mobility.0001_initial` et `mobility.0002_trafficcount_zone_and_more` ont été
+appliquées. Les deux endpoints répondent désormais `200` avec le compte admin
+et la période de démonstration ; les 19 tests Analytics backend passent.
 
 ### 70–95 min — Intégration contrôlée
 

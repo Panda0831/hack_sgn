@@ -13,6 +13,7 @@
 .nav-item svg,.nav-group svg { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
 .nav-item span,.nav-group span { min-width:0; flex:1; overflow:hidden; font-size:12px; white-space:nowrap; text-overflow:ellipsis; }
 .nav-item--disabled { color:#8d7f72; cursor:default; }
+.nav-item:hover,.nav-item.active { color:var(--color-ink); background:rgba(214,95,11,.09); }
 .nav-item__arrow { width:14px!important; height:14px!important; margin-left:auto; }
 .nav-group { color:#4f4033; background:var(--color-teal-light); cursor:pointer; }
 .nav-group:hover { color:var(--color-teal-dark); background:#ffe2c8; }

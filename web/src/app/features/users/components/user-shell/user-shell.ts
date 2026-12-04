@@ -33,7 +33,9 @@ export class UserShell {
       startWith(null),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe(() => {
-      this.selectedUserId.set(this.route.firstChild?.snapshot.paramMap.get('id') ?? null);
+      const usersRoute = this.route.firstChild;
+      const selectedRoute = usersRoute?.firstChild ?? usersRoute;
+      this.selectedUserId.set(selectedRoute?.snapshot?.paramMap.get('id') ?? null);
     });
     this.destroyRef.onDestroy(() => {
       if (this.searchTimer) clearTimeout(this.searchTimer);

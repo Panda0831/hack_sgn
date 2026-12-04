@@ -1,0 +1,213 @@
+<main class="dashboard" aria-labelledby="dashboard-title">
+  <header class="dashboard-intro-card">
+    <div class="dashboard-intro-card__copy">
+      <div class="dashboard-intro-card__meta">
+        <p>Administration</p>
+        <nav aria-label="Fil d’Ariane">
+          <a routerLink="/dashboard">Administration</a>
+          <span aria-hidden="true">/</span>
+          <strong>Vue générale</strong>
+        </nav>
+      </div>
+      <h1 id="dashboard-title">Tableau de bord</h1>
+      <p class="dashboard-intro-card__description">
+        Le parc, les anomalies et les comptages de mobilité urbaine.
+      </p>
+    </div>
+    <div class="dashboard-intro-illustration">
+      <svg viewBox="0 0 260 160" aria-hidden="true" focusable="false">
+        <circle class="dashboard-intro-illustration__halo" cx="157" cy="76" r="52" />
+        <circle class="dashboard-intro-illustration__sun" cx="195" cy="35" r="13" />
+        <path class="dashboard-intro-illustration__city" d="M22 111V76h25v35M47 111V58h31v53M78 111V82h25v29M181 111V70h26v41M207 111V49h31v62" />
+        <path class="dashboard-intro-illustration__windows" d="M56 69h6m9 0h6M56 82h6m9 0h6M56 95h6m9 0h6M216 62h6m9 0h6M216 76h6m9 0h6" />
+        <path class="dashboard-intro-illustration__road" d="M18 119c44-12 70-12 105-4s70 12 119-2" />
+        <path class="dashboard-intro-illustration__route" pathLength="100" d="M18 119c44-12 70-12 105-4s70 12 119-2" />
+        <g class="dashboard-intro-illustration__vehicle">
+          <path class="dashboard-intro-illustration__tuktuk" d="M87 102h69l-5-23c-1-5-5-8-10-8h-8l-8-13h-25l-8 13h-4c-6 0-10 4-11 10l-2 21c0 0 4 0 12 0Z" />
+          <path class="dashboard-intro-illustration__window" d="m105 70 6-9h12v17h-22l4-8Zm24-9h3l7 9 2 8h-12V61Z" />
+          <path class="dashboard-intro-illustration__detail" d="M96 84h8m38 0h7M91 96h62" />
+          <circle class="dashboard-intro-illustration__wheel" cx="103" cy="102" r="8" />
+          <circle class="dashboard-intro-illustration__wheel" cx="143" cy="102" r="8" />
+          <circle class="dashboard-intro-illustration__wheel-center" cx="103" cy="102" r="2" />
+          <circle class="dashboard-intro-illustration__wheel-center" cx="143" cy="102" r="2" />
+          <circle class="dashboard-intro-illustration__lamp" cx="153" cy="86" r="2.5" />
+        </g>
+        <circle class="dashboard-intro-illustration__point" cx="26" cy="93" r="3" />
+        <circle class="dashboard-intro-illustration__point dashboard-intro-illustration__point--second" cx="224" cy="127" r="3" />
+      </svg>
+    </div>
+  </header>
+
+  <form class="period-filter" [formGroup]="periodForm" (ngSubmit)="loadPeriod()" novalidate>
+      <label>
+        <span>Du</span>
+        <input type="date" formControlName="from" [max]="periodForm.controls.to.value" />
+      </label>
+      <span class="period-filter__dash" aria-hidden="true">–</span>
+      <label>
+        <span>Au</span>
+        <input type="date" formControlName="to" [min]="periodForm.controls.from.value" />
+      </label>
+      <button type="submit">Actualiser</button>
+  </form>
+
+  @if (periodError()) {
+    <p class="dashboard-form-error" role="alert">{{ periodError() }}</p>
+  }
+
+  <section class="fleet-section" aria-labelledby="fleet-title" [attr.aria-busy]="overviewLoading()">
+    <div class="section-heading">
+      <div>
+        <h2 id="fleet-title">Parc enregistré</h2>
+        <p>Véhicules actifs créés pendant la période sélectionnée</p>
+      </div>
+      <span class="section-heading__period">{{ activePeriod()?.from }} — {{ activePeriod()?.to }}</span>
+    </div>
+
+    @if (overviewLoading()) {
+      <div class="message-state" role="status"><span class="loading-mark" aria-hidden="true"></span>Chargement des indicateurs…</div>
+    } @else if (overviewError()) {
+      <div class="message-state message-state--error" role="alert">
+        <span>{{ overviewError() }}</span>
+        <button type="button" (click)="retryPeriod()">Réessayer</button>
+      </div>
+    } @else if (overview(); as data) {
+      <div class="kpi-grid">
+        <article class="kpi kpi--lead">
+          <div class="kpi__top"><span>Véhicules actifs</span><span class="kpi__mark" aria-hidden="true">↗</span></div>
+          <strong>{{ formatNumber(data.active_vehicles) }}</strong>
+          <p>Actifs, créés sur la période</p>
+        </article>
+        <article class="kpi kpi--created">
+          <span>Véhicules créés</span>
+          <strong>{{ formatNumber(data.active_vehicles) }}</strong>
+          <p>Ce total désigne les actifs créés sur la période</p>
+        </article>
+        <article class="kpi">
+          <span>Conformes</span>
+          <strong>{{ formatNumber(data.compliant) }}</strong>
+          <p>Statut connu et conforme</p>
+        </article>
+        <article class="kpi kpi--non-compliant">
+          <span>Non conformes</span>
+          <strong>{{ formatNumber(data.non_compliant) }}</strong>
+          <p>Statut connu et non conforme</p>
+        </article>
+        <article class="kpi kpi--unknown">
+          <span>Conformité inconnue</span>
+          <strong>{{ formatNumber(data.unknown) }}</strong>
+          <p>À vérifier, non assimilée aux conformes</p>
+        </article>
+      </div>
+      <details class="data-limits">
+        <summary>À propos de ces chiffres</summary>
+        <ul>
+          @for (limitation of data.limitations; track limitation) {
+            <li>{{ limitation }}</li>
+          }
+        </ul>
+      </details>
+    } @else {
+      <div class="message-state">Aucun indicateur à afficher pour cette période.</div>
+    }
+  </section>
+
+  <div class="insights-grid">
+    <section class="insight-panel anomalies" aria-labelledby="anomalies-title" [attr.aria-busy]="anomaliesLoading()">
+      <div class="panel-heading">
+        <div>
+          <h2 id="anomalies-title">Anomalies à vérifier</h2>
+          <p>Signaux détectés dans les données</p>
+        </div>
+        @if (!anomaliesLoading() && !anomaliesError() && anomalies(); as data) {
+          <span class="count-badge">{{ formatNumber(data.count) }}</span>
+        }
+      </div>
+      @if (anomaliesLoading()) {
+        <div class="message-state" role="status"><span class="loading-mark" aria-hidden="true"></span>Recherche des anomalies…</div>
+      } @else if (anomaliesError()) {
+        <div class="message-state message-state--error" role="alert">
+          <span>{{ anomaliesError() }}</span>
+          <button type="button" (click)="retryPeriod()">Réessayer</button>
+        </div>
+      } @else if (anomalies(); as data) {
+        @if (data.count === 0) {
+          <div class="empty-state">
+            <span class="empty-state__symbol" aria-hidden="true">✓</span>
+            <strong>Aucun signalement détecté</strong>
+            <p>Aucune anomalie suspectée sur la période.</p>
+          </div>
+        } @else {
+          <ul class="anomaly-list">
+            @for (anomaly of data.results; track anomaly.id) {
+              <li>
+                <span class="anomaly-list__marker" aria-hidden="true"></span>
+                <div>
+                  <strong>{{ anomalyLabel(anomaly) }}</strong>
+                  <span>{{ anomaly.status === 'SUSPECTED' ? 'À vérifier' : anomaly.status }}</span>
+                </div>
+              </li>
+            }
+          </ul>
+          <p class="panel-note">
+            Ces signaux sont des suspicions, pas des fraudes établies.
+            @if (data.count > data.results.length) {
+              <span> Première page affichée : {{ formatNumber(data.results.length) }} sur {{ formatNumber(data.count) }} signaux.</span>
+            }
+          </p>
+        }
+      } @else {
+        <div class="message-state">Aucune donnée d’anomalie disponible.</div>
+      }
+    </section>
+
+    <section class="insight-panel traffic" aria-labelledby="traffic-title" [attr.aria-busy]="trafficLoading()">
+      <div class="panel-heading">
+        <div>
+          <h2 id="traffic-title">Comptages de trafic</h2>
+          <p>Totaux observés, sans extrapolation</p>
+        </div>
+        <span class="traffic__glyph" aria-hidden="true"><span></span><span></span><span></span></span>
+      </div>
+      @if (trafficLoading()) {
+        <div class="message-state" role="status"><span class="loading-mark" aria-hidden="true"></span>Chargement des comptages…</div>
+      } @else if (trafficError()) {
+        <div class="message-state message-state--error" role="alert">
+          <span>{{ trafficError() }}</span>
+          <button type="button" (click)="retryPeriod()">Réessayer</button>
+        </div>
+      } @else if (traffic(); as data) {
+        @if (data.observations === 0) {
+          <div class="empty-state">
+            <strong>Aucun comptage sur cette période</strong>
+            <p>Les données apparaîtront dès qu’un comptage aura été enregistré.</p>
+          </div>
+        } @else {
+          <div class="traffic__summary">
+            <strong>{{ formatNumber(data.observations) }}</strong>
+            <span>observations<br />{{ formatNumber(data.observed_minutes) }} min observées</span>
+          </div>
+          <div class="traffic__counts">
+            <div><span class="traffic__dot traffic__dot--tuk" aria-hidden="true"></span><span>Tuk-tuk</span><strong>{{ formatNumber(data.tuk_count) }}</strong></div>
+            <div><span class="traffic__dot traffic__dot--cyclo" aria-hidden="true"></span><span>Cyclo-pousse</span><strong>{{ formatNumber(data.cyclo_count) }}</strong></div>
+          </div>
+          <details class="data-limits">
+            <summary>Limites des comptages</summary>
+            <ul>
+              @for (limitation of data.limitations; track limitation) {
+                <li>{{ limitation }}</li>
+              }
+            </ul>
+          </details>
+        }
+      } @else {
+        <div class="message-state">Aucune donnée de trafic disponible.</div>
+      }
+    </section>
+  </div>
+
+  <footer class="dashboard__footer">
+    <span>Les indicateurs reflètent les données enregistrées dans la période choisie.</span>
+    <span>Conformité calculée à la date de consultation.</span>
+  </footer>
+</main>
