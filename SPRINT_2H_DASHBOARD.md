@@ -21,7 +21,7 @@ CSV complet, pas d'assistant IA intégré et pas de refonte générale du dashbo
 
 ## Répartition des fichiers
 
-### Personne A — Backend, données et contrat API
+### Toi / Personne A — Backend, données et contrat API
 
 Zone principale :
 
@@ -35,7 +35,7 @@ Ne pas modifier pendant le sprint :
 - `mobile/`
 - `docker-compose.yml`
 
-### Personne B — Dashboard Angular
+### Ton coéquipier / Personne B — Dashboard Angular
 
 Zone principale :
 
@@ -65,7 +65,7 @@ Ne pas modifier pendant le sprint :
 
 ### 10–70 min — Travail en parallèle
 
-#### Personne A — Validation backend
+#### Toi / Personne A — Validation backend
 
 - [ ] Vérifier les permissions `MUNICIPAL_AGENT`, `DECISION_MAKER`, `ADMIN`.
 - [ ] Vérifier les réponses Analytics et leurs types dans les serializers.
@@ -74,7 +74,7 @@ Ne pas modifier pendant le sprint :
 - [ ] Documenter un exemple de réponse utilisable par Angular.
 - [ ] Commit conseillé : `test: validate analytics dashboard contract`
 
-#### Personne B — Première interface dashboard
+#### Ton coéquipier / Personne B — Première interface dashboard
 
 - [ ] Créer une route protégée `/dashboard`.
 - [ ] Créer `AnalyticsApiService` avec les trois appels Analytics.
