@@ -40,8 +40,8 @@
 .search input { width:100%; min-width:0; border:0; outline:0; color:var(--color-ink); background:transparent; }
 .search input::placeholder { color:#a19488; }
 .topbar__actions { margin-left:auto; display:flex; align-items:center; gap:8px; }
-.topbar__actions button { position:relative; width:40px; height:40px; display:grid; place-items:center; border:0; border-radius:10px; color:#766858; background:#fff; }
-.topbar__actions button span { position:absolute; top:8px; right:8px; width:6px; height:6px; border:1px solid #fff; border-radius:50%; background:#e55252; }
+.topbar__actions :is(button,a) { position:relative; width:40px; height:40px; display:grid; place-items:center; border:0; border-radius:10px; color:#766858; background:#fff; text-decoration:none; }
+.topbar__actions :is(button,a) span { position:absolute; top:8px; right:8px; width:6px; height:6px; border:1px solid #fff; border-radius:50%; background:#e55252; }
 .topbar__actions svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
 .avatar { width:40px; height:40px; display:grid; place-items:center; border-radius:50%; text-transform:uppercase; color:#fff; background:#2d6c67; font-weight:700; }
 .mobile-backdrop { display:none; }

@@ -54,3 +54,19 @@ def emit_assignment_created(assignment):
         "assignment_id": str(assignment.pk), "vehicle_id": str(assignment.vehicle_id),
         "driver_id": str(assignment.driver_id),
     })
+
+
+def emit_issued_document_event(event_type, *, document, recipient_id):
+    if event_type not in {
+        "issued_document.ready",
+        "issued_document.revoked",
+        "issued_document.generation_failed",
+    }:
+        raise ValueError("Unsupported issued-document event.")
+    publish_event(
+        event_type,
+        payload={
+            "issued_document_id": str(document.pk),
+            "recipient_id": str(recipient_id),
+        },
+    )

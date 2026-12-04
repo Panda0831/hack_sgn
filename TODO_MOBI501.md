@@ -98,16 +98,16 @@ Légende :
 
 ### Mobile policier
 
-- [~] Expo Camera et double scan réel : caméra QR et vérification serveur disponibles ; parcours de démonstration encore présent
-- [ ] Vérifier localement signature, révocation, statut et échéances
-- [~] Expo Location et point GPS du contrôle : capture GPS disponible lors de l'enregistrement ; le contrôle est encore envoyé directement en ligne
-- [ ] Installer SQLite pour le cache minimal et la file hors ligne
-- [~] Consommer `sync/pull/` avant les contrôles : le snapshot est récupéré au démarrage, mais n'est pas encore utilisé pour une vérification locale
-- [~] Synchroniser `sync/push/` à la reconnexion avec reprise contrôlée : envoi individuel disponible, reprise automatique à la reconnexion à faire
-- [~] Remplacer les contrôles fictifs par un parcours réel QR + GPS : parcours réel disponible, options de démonstration encore visibles
+- [x] Expo Camera et double scan réel avec vérification QR en ligne/hors ligne
+- [~] Vérifier localement signature, révocation et statut ; le snapshot ne contient pas les dates détaillées des pièces
+- [~] Capturer le point GPS réel du contrôle ; la capture est demandée à l'enregistrement et reste facultative pour la file locale
+- [x] Persister la file hors ligne et le snapshot minimal du registre dans SQLite
+- [x] Consommer `sync/pull/` et mettre en cache les clés publiques, révocations et associations
+- [x] Synchroniser `sync/push/` au retour réseau avec reprise idempotente
+- [~] Contrôle réel QR + GPS livré ; l'observation reste locale car absente du contrat `sync/push/`
 - [ ] Ajouter le formulaire et la file hors ligne des signalements
 - [~] Ajouter comptage 5/10/15 minutes, GPS, correction et synchronisation : saisie durée/GPS et envoi serveur disponibles ; correction et hors-ligne à faire
-- [~] Ajouter notifications internes et alertes locales de synchronisation : notifications serveur consultables ; alertes locales de synchronisation à faire
+- [~] Notifications serveur consultables et alertes locales de synchronisation opt-in ; push serveur à faire
 
 ### Dashboard web
 

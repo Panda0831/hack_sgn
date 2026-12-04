@@ -1,0 +1,749 @@
+<main class="registry-page">
+  <header class="registry-header">
+    <div>
+      <p>Administration</p>
+      <nav aria-label="Fil d’Ariane">
+        <a routerLink="/dashboard">Administration</a><span>/</span><strong>Registre</strong>
+      </nav>
+      <h1>Registre municipal</h1>
+      <p>Consultez les dossiers, les documents et les affectations du registre.</p>
+    </div>
+  </header>
+
+  @if (error()) {
+    <div class="error-banner" role="alert">
+      <span>{{ error() }}</span><button type="button" (click)="load()">Réessayer</button>
+    </div>
+  }
+  @if (notice()) {
+    <p class="notice-banner" role="status">{{ notice() }}</p>
+  }
+
+  <nav class="tabs" aria-label="Sections du registre">
+    <button type="button" [class.active]="activeTab() === 'owners'" (click)="setTab('owners')">
+      Propriétaires <span>{{ owners().length }}</span>
+    </button>
+    <button type="button" [class.active]="activeTab() === 'drivers'" (click)="setTab('drivers')">
+      Chauffeurs <span>{{ drivers().length }}</span>
+    </button>
+    <button type="button" [class.active]="activeTab() === 'vehicles'" (click)="setTab('vehicles')">
+      Véhicules <span>{{ vehicles().length }}</span>
+    </button>
+    <button
+      type="button"
+      [class.active]="activeTab() === 'documents'"
+      (click)="setTab('documents')"
+    >
+      Documents <span>{{ documents().length }}</span>
+    </button>
+    <button
+      type="button"
+      [class.active]="activeTab() === 'assignments'"
+      (click)="setTab('assignments')"
+    >
+      Affectations <span>{{ assignments().length }}</span>
+    </button>
+  </nav>
+
+  <section class="panel" [attr.aria-busy]="loading()">
+    <div class="list-tools">
+      <label class="search-field">
+        <span class="visually-hidden">Rechercher dans le registre</span>
+        <input
+          type="search"
+          placeholder="Rechercher dans cette liste…"
+          [value]="searchTerm()"
+          (input)="setSearch($event)"
+        />
+      </label>
+      <label class="status-filter">
+        <span class="visually-hidden">Filtrer par statut</span>
+        <select [value]="statusFilter()" (change)="setStatusFilter($event)">
+          <option value="">Tous les statuts</option>
+          @if (activeTab() === 'assignments') {
+            <option value="ACTIVE">En cours</option>
+            <option value="ENDED">Terminée</option>
+          } @else {
+            <option value="PENDING">En attente</option>
+            <option value="ACTIVE">Actif</option>
+            <option value="REJECTED">Refusé</option>
+            <option value="SUSPENDED">Suspendu</option>
+          }
+        </select>
+      </label>
+      @if (canManage() && activeTab() === 'owners') {
+        <button class="primary-button" type="button" (click)="openOwnerForm()">
+          Nouveau propriétaire
+        </button>
+      }
+      @if (canManage() && activeTab() === 'drivers') {
+        <button class="primary-button" type="button" (click)="openDriverForm()">
+          Nouveau chauffeur
+        </button>
+      }
+      @if (canManage() && activeTab() === 'vehicles') {
+        <button class="primary-button" type="button" (click)="openVehicleForm()">
+          Nouveau véhicule
+        </button>
+      }
+      @if (canManage() && activeTab() === 'assignments') {
+        <button class="primary-button" type="button" (click)="openAssignmentForm()">
+          Nouvelle affectation
+        </button>
+      }
+      @if (canManage() && activeTab() === 'documents') {
+        <button class="primary-button" type="button" (click)="openUploadForm()">
+          Ajouter un document
+        </button>
+      }
+    </div>
+
+    @if (loading()) {
+      <div class="loading" role="status">Chargement du registre…</div>
+    } @else if (activeTab() === 'owners') {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Propriétaire</th>
+              <th>Statut</th>
+              <th>Téléphone</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (owner of visibleOwners(); track owner.id) {
+              <tr>
+                <td>
+                  <strong>{{ fullName(owner.first_name, owner.last_name) }}</strong><small>{{
+                    owner.id
+                  }}</small>
+                </td>
+                <td>
+                  <span class="status" [class.pending]="owner.status === 'PENDING'">{{
+                    statusLabel(owner.status)
+                  }}</span>
+                </td>
+                <td>{{ owner.phone || '—' }}</td>
+                <td>
+                  <div class="actions">
+                    <button type="button" (click)="openDetail('owner', owner.id)">Détails</button>
+                    @if (canValidate() && owner.status === 'PENDING') {
+                      <button
+                        type="button"
+                        (click)="validateOwner(owner, 'APPROVE')"
+                        [disabled]="pendingId() === owner.id"
+                      >
+                        Approuver
+                      </button>
+                      <button
+                        class="danger"
+                        type="button"
+                        (click)="validateOwner(owner, 'REJECT')"
+                        [disabled]="pendingId() === owner.id"
+                      >
+                        Refuser
+                      </button>
+                    }
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="4">
+                  <div class="empty">Aucun propriétaire ne correspond à ces critères.</div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else if (activeTab() === 'drivers') {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Chauffeur</th>
+              <th>Statut</th>
+              <th>Téléphone</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (driver of visibleDrivers(); track driver.id) {
+              <tr>
+                <td>
+                  <strong>{{ fullName(driver.first_name, driver.last_name) }}</strong><small>{{
+                    driver.id
+                  }}</small>
+                </td>
+                <td>
+                  <span class="status" [class.pending]="driver.status === 'PENDING'">{{
+                    statusLabel(driver.status)
+                  }}</span>
+                </td>
+                <td>{{ driver.phone || '—' }}</td>
+                <td>
+                  <div class="actions">
+                    <button type="button" (click)="openDetail('driver', driver.id)">Détails</button>
+                    @if (canValidate() && driver.status === 'PENDING') {
+                      <button
+                        type="button"
+                        (click)="validateDriver(driver, 'APPROVE')"
+                        [disabled]="pendingId() === driver.id"
+                      >
+                        Approuver
+                      </button>
+                      <button
+                        class="danger"
+                        type="button"
+                        (click)="validateDriver(driver, 'REJECT')"
+                        [disabled]="pendingId() === driver.id"
+                      >
+                        Refuser
+                      </button>
+                    } @else if (canIssueQr() && driver.status === 'ACTIVE') {
+                      <button type="button" (click)="openDetail('driver', driver.id)">
+                        Gérer le QR
+                      </button>
+                    }
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="4">
+                  <div class="empty">Aucun chauffeur ne correspond à ces critères.</div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else if (activeTab() === 'vehicles') {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Véhicule</th>
+              <th>Type</th>
+              <th>Statut</th>
+              <th>Conformité</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (vehicle of visibleVehicles(); track vehicle.id) {
+              <tr>
+                <td>
+                  <strong>{{ vehicle.registration_number }}</strong><small>{{ vehicle.id }}</small>
+                </td>
+                <td>{{ vehicle.type === 'TUK_TUK' ? 'Tuk-tuk' : 'Cyclo-pousse' }}</td>
+                <td>
+                  <span class="status" [class.pending]="vehicle.status === 'PENDING'">{{
+                    statusLabel(vehicle.status)
+                  }}</span>
+                </td>
+                <td>
+                  {{
+                    vehicle.is_compliant === null
+                      ? 'À vérifier'
+                      : vehicle.is_compliant
+                        ? 'Conforme'
+                        : 'Non conforme'
+                  }}
+                </td>
+                <td>
+                  <div class="actions">
+                    <button type="button" (click)="openDetail('vehicle', vehicle.id)">
+                      Détails
+                    </button>
+                    @if (canValidate() && vehicle.status === 'PENDING') {
+                      <button
+                        type="button"
+                        (click)="validateVehicle(vehicle, 'APPROVE')"
+                        [disabled]="pendingId() === vehicle.id"
+                      >
+                        Approuver
+                      </button>
+                      <button
+                        class="danger"
+                        type="button"
+                        (click)="validateVehicle(vehicle, 'REJECT')"
+                        [disabled]="pendingId() === vehicle.id"
+                      >
+                        Refuser
+                      </button>
+                    } @else if (canIssueQr() && vehicle.status === 'ACTIVE') {
+                      <button type="button" (click)="openDetail('vehicle', vehicle.id)">
+                        Gérer le QR
+                      </button>
+                    }
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="5">
+                  <div class="empty">Aucun véhicule ne correspond à ces critères.</div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else if (activeTab() === 'documents') {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Document</th>
+              <th>Cible</th>
+              <th>Échéance</th>
+              <th>Statut</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (document of visibleDocuments(); track document.id) {
+              <tr>
+                <td>
+                  <strong>{{ documentLabel(document.type) }}</strong><small>{{
+                    document.id
+                  }}</small>
+                </td>
+                <td>
+                  {{ targetTypeLabel(document) }}<small>{{ targetId(document) }}</small>
+                </td>
+                <td>{{ date(document.expires_on) }}</td>
+                <td>
+                  <span class="status" [class.pending]="document.status === 'PENDING'">{{
+                    statusLabel(document.status)
+                  }}</span>
+                </td>
+                <td>
+                  <div class="actions">
+                    <button type="button" (click)="openDetail('document', document.id)">
+                      Détails
+                    </button>
+                    @if (canValidate() && document.status === 'PENDING') {
+                      <button
+                        type="button"
+                        (click)="validateDocument(document, 'APPROVE')"
+                        [disabled]="pendingId() === document.id"
+                      >
+                        Approuver
+                      </button>
+                      <button
+                        class="danger"
+                        type="button"
+                        (click)="validateDocument(document, 'REJECT')"
+                        [disabled]="pendingId() === document.id"
+                      >
+                        Refuser
+                      </button>
+                    }
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="5">
+                  <div class="empty">Aucun document ne correspond à ces critères.</div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Affectation</th>
+              <th>Véhicule</th>
+              <th>Chauffeur</th>
+              <th>Début</th>
+              <th>Fin</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (assignment of visibleAssignments(); track assignment.id) {
+              <tr>
+                <td>
+                  <strong>{{ assignment.id }}</strong>
+                </td>
+                <td>{{ assignment.vehicle_id }}</td>
+                <td>{{ assignment.driver_id }}</td>
+                <td>{{ date(assignment.starts_at) }}</td>
+                <td>{{ assignment.ends_at ? date(assignment.ends_at) : 'En cours' }}</td>
+                <td>
+                  <div class="actions">
+                    <button type="button" (click)="openDetail('assignment', assignment.id)">
+                      Détails
+                    </button>
+                    @if (canManage() && !assignment.ends_at) {
+                      <button
+                        class="danger"
+                        type="button"
+                        (click)="endAssignment(assignment)"
+                        [disabled]="pendingId() === assignment.id"
+                      >
+                        Terminer
+                      </button>
+                    }
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="6">
+                  <div class="empty">Aucune affectation ne correspond à ces critères.</div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+
+    @if (!loading()) {
+      <footer class="pagination">
+        <span>Page {{ currentPage() }} sur {{ pageCount() }}</span>
+        <div>
+          <button type="button" (click)="previousPage()" [disabled]="currentPage() <= 1">
+            Précédente
+          </button>
+          <button type="button" (click)="nextPage()" [disabled]="currentPage() >= pageCount()">
+            Suivante
+          </button>
+        </div>
+      </footer>
+    }
+  </section>
+
+  @if (detail() || detailLoading() || detailError()) {
+    <div class="dialog-backdrop" (click)="closeDetail()">
+      <section
+        class="dialog"
+        role="dialog"
+        aria-modal="true"
+        [attr.aria-label]="detail() ? detailLabel(detail()!.kind) : 'Détail du registre'"
+        (click)="$event.stopPropagation()"
+      >
+        <header class="dialog-heading">
+          <div>
+            <p>{{ detail() ? detailLabel(detail()!.kind) : 'Registre' }}</p>
+            <h2>{{ detail()?.title ?? 'Chargement…' }}</h2>
+          </div>
+          <button class="close-button" type="button" aria-label="Fermer" (click)="closeDetail()">
+            ×
+          </button>
+        </header>
+        @if (detailLoading()) {
+          <p class="dialog-message" role="status">Chargement de la fiche…</p>
+        }
+        @if (detailError()) {
+          <p class="dialog-error" role="alert">{{ detailError() }}</p>
+        }
+        @if (detail(); as data) {
+          <dl class="detail-fields">
+            @for (field of data.fields; track field.label) {
+              <div>
+                <dt>{{ field.label }}</dt>
+                <dd>{{ field.value }}</dd>
+              </div>
+            }
+          </dl>
+          @if (data.related.length) {
+            <section class="related-list">
+              <h3>Éléments liés et historique disponible</h3>
+              @for (item of data.related; track $index) {
+                <article>
+                  <strong>{{ item.title }}</strong><span>{{ item.description }}</span>
+                </article>
+              }
+            </section>
+          } @else {
+            <p class="dialog-message">Aucun élément lié retourné par les API disponibles.</p>
+          }
+          @if ((data.kind === 'vehicle' || data.kind === 'driver') && canIssueQr()) {
+            <section class="qr-panel" aria-label="Gestion du QR">
+              <h3>QR Code</h3>
+              @if (qrLoading()) {
+                <p class="dialog-message" role="status">Vérification du QR actif…</p>
+              } @else if (qrError()) {
+                <p class="dialog-error" role="alert">{{ qrError() }}</p>
+              } @else if (activeQr(); as qr) {
+                <p>QR actif depuis le {{ date(qr.issued_at) }}. Le jeton reste masqué.</p>
+                <button
+                  class="danger-button"
+                  type="button"
+                  (click)="revokeActiveQr()"
+                  [disabled]="pendingId() === qr.id"
+                >
+                  Révoquer le QR
+                </button>
+              } @else {
+                <p>Aucun QR actif pour ce dossier.</p>
+                @if (canIssueDetailQr()) {
+                  <button class="primary-button" type="button" (click)="issueDetailQr()">
+                    Émettre le QR
+                  </button>
+                }
+              }
+            </section>
+          }
+        }
+      </section>
+    </div>
+  }
+
+  @if (ownerFormOpen()) {
+    <div class="dialog-backdrop" (click)="closePersonForms()">
+      <section class="dialog" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+        <header class="dialog-heading">
+          <div><p>Registre</p><h2>Nouveau propriétaire</h2></div>
+          <button class="close-button" type="button" (click)="closePersonForms()">×</button>
+        </header>
+        <form class="dialog-form" (submit)="$event.preventDefault(); createPerson('owner')">
+          <label>Prénom<input required [value]="personFirstName()" (input)="setPersonFirstName($event)" /></label>
+          <label>Nom<input required [value]="personLastName()" (input)="setPersonLastName($event)" /></label>
+          <label>CIN<input required [value]="personCin()" (input)="setPersonCin($event)" /></label>
+          <label>Adresse<input required [value]="personAddress()" (input)="setPersonAddress($event)" /></label>
+          <label>Téléphone<input required [value]="personPhone()" (input)="setPersonPhone($event)" /></label>
+          <label>Photo d’identification<input type="file" accept="image/*" required (change)="setPersonPhoto($event)" /></label>
+          <div class="dialog-actions">
+            <button type="button" (click)="closePersonForms()">Annuler</button>
+            <button class="primary-button" type="submit" [disabled]="pendingId() === 'new-owner' || !personPhoto()">Enregistrer</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  }
+
+  @if (driverFormOpen()) {
+    <div class="dialog-backdrop" (click)="closePersonForms()">
+      <section class="dialog" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+        <header class="dialog-heading">
+          <div><p>Registre</p><h2>Nouveau chauffeur</h2></div>
+          <button class="close-button" type="button" (click)="closePersonForms()">×</button>
+        </header>
+        <form class="dialog-form" (submit)="$event.preventDefault(); createPerson('driver')">
+          <label>Prénom<input required [value]="personFirstName()" (input)="setPersonFirstName($event)" /></label>
+          <label>Nom<input required [value]="personLastName()" (input)="setPersonLastName($event)" /></label>
+          <label>CIN<input required [value]="personCin()" (input)="setPersonCin($event)" /></label>
+          <label>Adresse<input required [value]="personAddress()" (input)="setPersonAddress($event)" /></label>
+          <label>Téléphone<input required [value]="personPhone()" (input)="setPersonPhone($event)" /></label>
+          <label>Photo d’identification<input type="file" accept="image/*" required (change)="setPersonPhoto($event)" /></label>
+          <div class="dialog-actions">
+            <button type="button" (click)="closePersonForms()">Annuler</button>
+            <button class="primary-button" type="submit" [disabled]="pendingId() === 'new-driver' || !personPhoto()">Enregistrer</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  }
+
+  @if (vehicleFormOpen()) {
+    <div class="dialog-backdrop" (click)="closeVehicleForm()">
+      <section class="dialog" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+        <header class="dialog-heading">
+          <div><p>Registre</p><h2>Nouveau véhicule</h2></div>
+          <button class="close-button" type="button" (click)="closeVehicleForm()">×</button>
+        </header>
+        <form class="dialog-form" (submit)="$event.preventDefault(); createVehicle()">
+          <label>Immatriculation<input required [value]="vehicleRegistration()" (input)="setVehicleRegistration($event)" /></label>
+          <label>Type
+            <select [value]="vehicleType()" (change)="setVehicleType($event)">
+              <option value="TUK_TUK">Tuk-tuk</option>
+              <option value="CYCLO_POUSSE">Cyclo-pousse</option>
+            </select>
+          </label>
+          <label>Propriétaire
+            <select required [value]="vehicleOwnerId()" (change)="setVehicleOwner($event)">
+              <option value="">Sélectionner</option>
+              @for (owner of owners(); track owner.id) {
+                <option [value]="owner.id">{{ fullName(owner.first_name, owner.last_name) }}</option>
+              }
+            </select>
+          </label>
+          <label>Zone d’exploitation<input [value]="vehicleZone()" (input)="setVehicleZone($event)" /></label>
+          <label>Photo du véhicule<input type="file" accept="image/*" (change)="setVehiclePhoto($event)" /></label>
+          <div class="dialog-actions">
+            <button type="button" (click)="closeVehicleForm()">Annuler</button>
+            <button class="primary-button" type="submit" [disabled]="pendingId() === 'new-vehicle'">Enregistrer</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  }
+
+  @if (assignmentFormOpen()) {
+    <div class="dialog-backdrop" (click)="closeAssignmentForm()">
+      <section
+        class="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="assignment-dialog-title"
+        (click)="$event.stopPropagation()"
+      >
+        <header class="dialog-heading">
+          <div>
+            <p>Registre</p>
+            <h2 id="assignment-dialog-title">Nouvelle affectation</h2>
+          </div>
+          <button
+            class="close-button"
+            type="button"
+            aria-label="Fermer"
+            (click)="closeAssignmentForm()"
+          >
+            ×
+          </button>
+        </header>
+        <form class="dialog-form" (submit)="$event.preventDefault(); createAssignment()">
+          <label
+            >Véhicule
+            <select
+              required
+              [value]="assignmentVehicleId()"
+              (change)="setAssignmentVehicle($event)"
+            >
+              <option value="">Sélectionner un véhicule</option>
+              @for (vehicle of vehicles(); track vehicle.id) {
+                @if (vehicle.status === 'ACTIVE') {
+                  <option [value]="vehicle.id">
+                    {{ vehicle.registration_number }} —
+                    {{ vehicle.type === 'TUK_TUK' ? 'Tuk-tuk' : 'Cyclo-pousse' }}
+                  </option>
+                }
+              }
+            </select>
+          </label>
+          <label
+            >Chauffeur
+            <select required [value]="assignmentDriverId()" (change)="setAssignmentDriver($event)">
+              <option value="">Sélectionner un chauffeur</option>
+              @for (driver of drivers(); track driver.id) {
+                @if (driver.status === 'ACTIVE') {
+                  <option [value]="driver.id">
+                    {{ fullName(driver.first_name, driver.last_name) }}
+                  </option>
+                }
+              }
+            </select>
+          </label>
+          <label
+            >Date et heure de début<input
+              type="datetime-local"
+              required
+              [value]="assignmentStartsAt()"
+              (input)="setAssignmentStart($event)"
+          /></label>
+          <div class="dialog-actions">
+            <button type="button" (click)="closeAssignmentForm()">Annuler</button
+            ><button
+              class="primary-button"
+              type="submit"
+              [disabled]="pendingId() === 'new-assignment'"
+            >
+              Créer l’affectation
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  }
+
+  @if (uploadFormOpen()) {
+    <div class="dialog-backdrop" (click)="closeUploadForm()">
+      <section
+        class="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="document-dialog-title"
+        (click)="$event.stopPropagation()"
+      >
+        <header class="dialog-heading">
+          <div>
+            <p>Registre</p>
+            <h2 id="document-dialog-title">Ajouter un document</h2>
+          </div>
+          <button
+            class="close-button"
+            type="button"
+            aria-label="Fermer"
+            (click)="closeUploadForm()"
+          >
+            ×
+          </button>
+        </header>
+        <form class="dialog-form" (submit)="$event.preventDefault(); submitDocument()">
+          <label
+            >Type de cible<select
+              [value]="uploadTargetType()"
+              (change)="setUploadTargetType($event)"
+            >
+              <option value="vehicle">Véhicule</option>
+              <option value="driver">Chauffeur</option>
+              <option value="owner">Propriétaire</option>
+            </select></label
+          >
+          <label
+            >Cible
+            <select required [value]="uploadTargetId()" (change)="setUploadTargetId($event)">
+              <option value="">Sélectionner</option>
+              @if (uploadTargetType() === 'vehicle') {
+                @for (vehicle of vehicles(); track vehicle.id) {
+                  <option [value]="vehicle.id">{{ vehicle.registration_number }}</option>
+                }
+              } @else {
+                @if (uploadTargetType() === 'driver') {
+                  @for (driver of drivers(); track driver.id) {
+                    <option [value]="driver.id">
+                      {{ fullName(driver.first_name, driver.last_name) }}
+                    </option>
+                  }
+                } @else {
+                  @for (owner of owners(); track owner.id) {
+                    <option [value]="owner.id">
+                      {{ fullName(owner.first_name, owner.last_name) }}
+                    </option>
+                  }
+                }
+              }
+            </select>
+          </label>
+          <label
+            >Type de document<select [value]="uploadType()" (change)="setUploadType($event)">
+              @for (type of documentTypes; track type.value) {
+                <option [value]="type.value">{{ type.label }}</option>
+              }
+            </select></label
+          >
+          <label
+            >Date d’expiration<input
+              type="date"
+              required
+              [value]="uploadExpiry()"
+              (input)="setUploadExpiry($event)"
+          /></label>
+          <label>Fichier<input type="file" required (change)="setSelectedFile($event)" /></label>
+          <div class="dialog-actions">
+            <button type="button" (click)="closeUploadForm()">Annuler</button
+            ><button
+              class="primary-button"
+              type="submit"
+              [disabled]="pendingId() === 'new-document' || !selectedFile()"
+            >
+              Ajouter au registre
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  }
+</main>

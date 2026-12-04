@@ -2,7 +2,10 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { finalize } from 'rxjs';
+import { finalize, forkJoin, of } from 'rxjs';
+import { RegistryApiService } from '../../../core/admin/registry-api.service';
+import { IssuedDocument } from '../../../core/admin/registry-api.models';
+import { AuthSessionService } from '../../../core/auth/auth-session.service';
 import { AnalyticsApiService } from '../../../core/analytics/analytics-api.service';
 import {
   AnalyticsAnomaly,
@@ -13,6 +16,24 @@ import {
   PaginatedAnalyticsAnomalies,
 } from '../../../core/analytics/analytics.models';
 
+const DEFAULT_TO = new Date();
+const DEFAULT_FROM = new Date(DEFAULT_TO);
+DEFAULT_FROM.setDate(DEFAULT_FROM.getDate() - 30);
+const toDateInput = (date: Date): string => date.toISOString().slice(0, 10);
+
+interface RegistrySummary {
+  owners: number;
+  drivers: number;
+  vehicles: number;
+  tukTuks: number;
+  cycloPousses: number;
+  pending: number;
+  validDocuments: number;
+  expiredDocuments: number;
+  inspections: number;
+  issuedDocuments: number | null;
+}
+
 @Component({
   selector: 'app-dashboard-page',
   imports: [ReactiveFormsModule, RouterLink],
@@ -20,20 +41,23 @@ import {
 })
 export class DashboardPage {
   private readonly api = inject(AnalyticsApiService);
+  private readonly registryApi = inject(RegistryApiService);
+  private readonly session = inject(AuthSessionService);
   private overviewRequestId = 0;
   private driversRequestId = 0;
   private anomaliesRequestId = 0;
   private trafficRequestId = 0;
 
   protected readonly periodForm = new FormGroup({
-    from: new FormControl('2026-12-01', {
+    from: new FormControl(toDateInput(DEFAULT_FROM), {
       nonNullable: true,
       validators: [Validators.required],
     }),
-    to: new FormControl('2026-12-04', {
+    to: new FormControl(toDateInput(DEFAULT_TO), {
       nonNullable: true,
       validators: [Validators.required],
     }),
+    zone: new FormControl('', { nonNullable: true }),
   });
   protected readonly periodError = signal<string | null>(null);
   protected readonly activePeriod = signal<AnalyticsPeriod | null>(null);
@@ -41,22 +65,27 @@ export class DashboardPage {
   protected readonly drivers = signal<AnalyticsDrivers | null>(null);
   protected readonly anomalies = signal<PaginatedAnalyticsAnomalies | null>(null);
   protected readonly traffic = signal<AnalyticsTraffic | null>(null);
+  protected readonly registrySummary = signal<RegistrySummary | null>(null);
   protected readonly overviewLoading = signal(false);
   protected readonly driversLoading = signal(false);
   protected readonly anomaliesLoading = signal(false);
   protected readonly trafficLoading = signal(false);
+  protected readonly registryLoading = signal(false);
   protected readonly overviewError = signal<string | null>(null);
   protected readonly driversError = signal<string | null>(null);
   protected readonly anomaliesError = signal<string | null>(null);
   protected readonly trafficError = signal<string | null>(null);
+  protected readonly registryError = signal<string | null>(null);
+  protected readonly activeZone = signal('');
 
   constructor() {
     this.loadPeriod();
+    this.loadRegistrySummary();
   }
 
   protected loadPeriod(): void {
     this.periodForm.markAllAsTouched();
-    const { from, to } = this.periodForm.getRawValue();
+    const { from, to, zone } = this.periodForm.getRawValue();
 
     if (this.periodForm.invalid || from > to) {
       this.periodError.set(
@@ -70,6 +99,7 @@ export class DashboardPage {
     this.periodError.set(null);
     const period = { from, to };
     this.activePeriod.set(period);
+    this.activeZone.set(zone.trim());
     this.loadOverview(period);
     this.loadDrivers(period);
     this.loadAnomalies(period);
@@ -108,7 +138,7 @@ export class DashboardPage {
     this.overviewLoading.set(true);
     this.overviewError.set(null);
     this.api
-      .getOverview(period)
+      .getOverview(period, this.activeZone())
       .pipe(
         finalize(() => {
           if (requestId === this.overviewRequestId) this.overviewLoading.set(false);
@@ -181,7 +211,7 @@ export class DashboardPage {
     this.trafficLoading.set(true);
     this.trafficError.set(null);
     this.api
-      .getTraffic(period)
+      .getTraffic(period, this.activeZone())
       .pipe(
         finalize(() => {
           if (requestId === this.trafficRequestId) this.trafficLoading.set(false);
@@ -198,6 +228,50 @@ export class DashboardPage {
             );
           }
         },
+      });
+  }
+
+  protected loadRegistrySummary(): void {
+    const canReadIssuedDocuments = this.session.account?.role === 'MUNICIPAL_AGENT';
+    this.registryLoading.set(true);
+    this.registryError.set(null);
+    forkJoin({
+      owners: this.registryApi.owners(),
+      drivers: this.registryApi.drivers(),
+      vehicles: this.registryApi.vehicles(),
+      documents: this.registryApi.documents(),
+      inspections: this.registryApi.inspections(1),
+      issuedDocuments: canReadIssuedDocuments ? this.registryApi.issuedDocuments() : of(null),
+    })
+      .pipe(finalize(() => this.registryLoading.set(false)))
+      .subscribe({
+        next: (data) => {
+          const today = toDateInput(new Date());
+          this.registrySummary.set({
+            owners: data.owners.length,
+            drivers: data.drivers.length,
+            vehicles: data.vehicles.length,
+            tukTuks: data.vehicles.filter((vehicle) => vehicle.type === 'TUK_TUK').length,
+            cycloPousses: data.vehicles.filter((vehicle) => vehicle.type === 'CYCLO_POUSSE').length,
+            pending: [...data.owners, ...data.drivers, ...data.vehicles, ...data.documents].filter(
+              (item) => item.status === 'PENDING',
+            ).length,
+            validDocuments: data.documents.filter(
+              (document) => document.status === 'ACTIVE' && document.expires_on >= today,
+            ).length,
+            expiredDocuments: data.documents.filter(
+              (document) => document.status === 'ACTIVE' && document.expires_on < today,
+            ).length,
+            inspections: data.inspections.count,
+            issuedDocuments:
+              data.issuedDocuments?.filter((document) => document.status === 'ISSUED').length ??
+              null,
+          });
+        },
+        error: (error: unknown) =>
+          this.registryError.set(
+            this.errorMessage(error, 'Impossible de charger les totaux du registre.'),
+          ),
       });
   }
 

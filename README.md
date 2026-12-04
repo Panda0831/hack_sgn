@@ -1,186 +1,175 @@
 # Mobi’501
 
-Le socle Django REST Framework utilise PostGIS pour les données géographiques. Docker Compose lance Django, Angular, PostgreSQL/PostGIS, Redis, un worker Celery et Celery Beat.
+Mobi’501 est un prototype d’aide à la décision pour le recensement, la
+validation et le contrôle des tuk-tuk et cyclo-pousse de Toamasina. Le dépôt
+réunit une API Django REST, PostgreSQL/PostGIS, une application web Angular,
+un prototype mobile Expo et cinq agents Gemini côté serveur.
+
+## Architecture
+
+| Composant | Rôle |
+|---|---|
+| `backend/apps/core` | Santé, schéma OpenAPI, erreurs, pagination et événements |
+| `backend/apps/accounts` | Comptes UUID, rôles, JWT et administration |
+| `backend/apps/registry` | Propriétaires, chauffeurs, véhicules, documents et affectations |
+| `backend/apps/control` | QR Ed25519, inspections et synchronisation |
+| `backend/apps/mobility` | Relèves et comptages PostGIS |
+| `backend/apps/analytics` | Indicateurs, cartes, anomalies et simulations |
+| `backend/apps/notifications` | Notifications internes et rappels Celery |
+| `backend/apps/ai_agents` | Orchestration Gemini, outils autorisés et rapports asynchrones |
+| `web/` | Application Angular et proxy API |
+| `mobile/` | Prototype Expo du parcours d’agent de contrôle |
+
+Le backend est un monolithe Django modulaire. Les modules partagent leurs
+interfaces métier et leurs événements ; PostgreSQL/PostGIS reste la source de
+vérité. Les services Compose sont `backend`, `frontend`, `db`, `redis`, `worker`
+et `beat`.
 
 ## Démarrage local
 
-Depuis la racine du dépôt, copier `.env.example` dans `.env`. Renseigner `DJANGO_SECRET_KEY` et `POSTGRES_PASSWORD` avec deux valeurs distinctes générées par `openssl rand -hex 32`.
+Prérequis : Docker Compose v2 et Git. Depuis la racine du dépôt :
+
+```bash
+cp .env.example .env
+```
+
+Générer une clé Django et un mot de passe PostgreSQL distincts, puis les
+renseigner dans `.env` :
+
+```bash
+openssl rand -hex 32
+```
+
+`GEMINI_KEY` est facultative au démarrage ; sans clé, les routes IA répondent
+par une erreur de dépendance explicite plutôt que par une réponse simulée.
+Pour activer Gemini, configurer `GEMINI_KEY` et `GEMINI_MODEL` dans `.env`.
+Compose transmet ces deux variables à Django et au worker, sans les exposer
+dans le dépôt.
 
 ```bash
 docker compose up -d --build --wait
-docker compose exec backend python manage.py migrate
+docker compose exec backend python manage.py migrate --noinput
+```
+
+Adresses par défaut :
+
+- Web Angular : <http://localhost:4200/>
+- API Django : <http://localhost:8000/api/v1/>
+- Santé du backend : <http://localhost:8000/api/v1/health/>
+- Swagger UI : <http://localhost:8000/api/docs/>
+- Administration Django : <http://localhost:8000/admin/>
+
+`BACKEND_PORT`, `BACKEND_BIND_ADDRESS` et `FRONTEND_PORT` sont configurables.
+Pour un appareil mobile sur le réseau local, définir `BACKEND_BIND_ADDRESS=0.0.0.0`,
+ajouter l’hôte à `DJANGO_ALLOWED_HOSTS`, puis indiquer l’adresse LAN dans
+`mobile/.env`.
+
+Les volumes Compose conservent PostgreSQL, Redis, les fichiers privés et
+l’état de Celery Beat. Pour arrêter les services sans supprimer les données :
+
+```bash
+docker compose down
+```
+
+N’utiliser `docker compose down -v` que si la suppression des volumes et des
+données locales est voulue.
+
+## Comptes et données de démonstration
+
+Créer un compte d’administration avec :
+
+```bash
+docker compose exec backend python manage.py createsuperuser
+```
+
+Attribuer les rôles métier aux comptes depuis Django Admin. Les rôles
+privilégiés ne sont pas ouverts à l’inscription publique. Il n’existe pas de
+mot de passe partagé ou de compte agent préconfiguré.
+
+Les fixtures reproductibles sont chargées explicitement après migration :
+
+```bash
 docker compose exec backend python manage.py loaddata core_demo
+docker compose exec backend python manage.py loaddata accounts_demo registry_demo
 ```
 
-Angular affiche l’état du service sur <http://localhost:4200/>. La sonde publique est disponible sur <http://localhost:8000/api/v1/health/>. La démo de Swagger, les droits d’accès et les résultats des tests figurent dans le [rapport Core](docs/validation/core.md).
+Elles contiennent des identités fictives avec des mots de passe inutilisables.
+Créer des identifiants locaux de démonstration séparément ; ne pas réutiliser
+de secret réel.
 
-Le site Django d’origine reste accessible sur <http://localhost:8000/>. La commande facultative `seed` charge ses projets fictifs. À la création des comptes de démonstration, elle accepte `DEMO_PASSWORD` et `DEMO_ADMIN_PASSWORD` dans son environnement. Sans valeur, le compte correspondant reçoit un mot de passe inutilisable.
+La génération de clé QR de développement est disponible avec
+`python manage.py generate_control_qr_key --kid dev`. Conserver les clés
+anciennes dans `CONTROL_QR_KEYS` lors d’une rotation et choisir la nouvelle
+avec `CONTROL_QR_ACTIVE_KID`. Les clés privées restent côté serveur.
 
-## Ce qui est déjà câblé
+## API
 
-| Brique | Où regarder |
-| --- | --- |
-| Landing page (hero, marquee, stats, services, œuvres, méthode, contact) | `templates/core/landing.html` |
-| UI kit (boutons, champs, alertes, cartes, tags, toolbar, nav, footer) | `static/css/components.css` |
-| Design tokens (couleurs, rayons, typographies, espacements) | `static/css/tokens.css` |
-| Motion design (révélations, stagger, magnetic, tilt, halo curseur) | `static/js/motion.js`, `static/css/motion.css` |
-| Auth + sessions (inscription, login, logout, profil, mot de passe) | `apps/accounts/` |
-| CRUD de démo (`Project`) avec recherche, filtre et permissions | `apps/projects/` |
-| Données de démo (idempotentes) | `apps/core/management/commands/seed.py` |
-| Réglages locaux (PostGIS, langue FR, timezone, redirects) | `config/settings.py` |
+Toutes les routes métier sont sous `/api/v1/`. L’authentification utilise JWT
+Bearer ; les réponses sont JSON, les listes sont paginées et les erreurs suivent
+l’enveloppe Core `code`, `message`, `details`.
 
-Routes utiles :
+| Domaine | Principales routes |
+|---|---|
+| Comptes | `/auth/register/`, `/auth/login/`, `/auth/refresh/`, `/auth/me/` |
+| Registry | `/owners/`, `/drivers/`, `/vehicles/`, `/documents/`, `/assignments/` |
+| Control | `/qr/verify/`, `/inspections/`, `/sync/pull/`, `/sync/push/`, routes QR |
+| Mobility | `/shifts/`, `/traffic-counts/` |
+| Analytics | `/analytics/overview/`, `/heatmap/`, `/anomalies/`, `/traffic/`, `/simulation/` |
+| Notifications | `/notifications/`, `/unread-count/`, `/read/`, `/read-all/` |
+| AI Agents | `/ai/chat/`, `/verify/`, `/fraud/`, `/mobility/`, `/advice/`, `/report/`, `/history/` |
 
-- `/` — landing page
-- `/projets/` — liste, recherche et filtre
-- `/projets/nouveau/` — création (connexion requise)
-- `/compte/connexion/` , `/compte/inscription/` , `/compte/profil/`
-- `/admin/` — administration Django
-
----
-
-## Mission pour la personne qui reprend le code : créer une API REST
-
-Le projet a déjà un backend Django utilisé par ses propres templates : comptes,
-sessions et CRUD de projets. **La mission est d’ajouter une API REST pour qu’un
-frontend séparé puisse utiliser ces fonctionnalités**, sans remplacer ni casser
-les pages Django existantes.
-
-### Ce que j’attends
-
-- Utiliser Django REST Framework et organiser l’API sous `/api/v1/`.
-- Exposer les fonctions principales des comptes :
-  - inscription ;
-  - connexion et déconnexion avec une authentification adaptée à un frontend
-    séparé (proposer une solution par jeton, idéalement JWT, et confirmer le
-    choix avant de la mettre en place) ;
-  - récupération du compte actuellement connecté.
-- Exposer les projets :
-  - liste et détail ;
-  - création, modification et suppression ;
-  - recherche, filtre par statut et pagination.
-- Conserver les règles de permissions existantes : un utilisateur ne peut
-  modifier ou supprimer que ses propres projets ; le staff garde les droits
-  prévus par l’application.
-- Renvoyer des réponses JSON cohérentes, valider les entrées et fournir des
-  erreurs explicites.
-- Configurer CORS de façon restrictive pour autoriser le frontend prévu, sans
-  ouvrir l’API à toutes les origines par défaut.
-- Ajouter des tests pour les endpoints, l’authentification, les permissions et
-  les erreurs courantes.
-- Documenter comment lancer l’API, s’authentifier et appeler les endpoints.
-
-### Critères pour considérer la mission terminée
-
-1. Les routes API sont séparées des routes HTML existantes.
-2. Les endpoints peuvent être essayés indépendamment du frontend.
-3. Les tests passent avec `python manage.py test`.
-4. Les migrations et dépendances nécessaires sont incluses et documentées.
-5. Les secrets, identifiants de démonstration et origines CORS de production ne
-   sont pas codés en dur.
-6. Le README indique les URLs, méthodes HTTP, données attendues et exemples de
-   réponses.
-
-Avant de modifier le modèle `Project` ou le fonctionnement des comptes, vérifier
-avec moi que le changement est nécessaire. Le frontend séparé sera branché sur
-cette API ; il n’est pas demandé de refaire l’interface Django.
-
----
-
-## Ajouter du motion design
-
-Le moteur lit des attributs dans le HTML — pas besoin d'écrire de JavaScript :
-
-```html
-<h2 data-motion="fade-up">Titre révélé au scroll</h2>
-
-<div data-motion-stagger="100">
-  <div data-motion="fade-up">Carte 1</div>
-  <div data-motion="fade-up">Carte 2</div>
-</div>
-
-<button data-magnetic>Survole-moi</button>
-<article data-tilt>Carte qui suit le curseur</article>
-<section data-cursor-glow>Halo qui suit la souris</section>
-```
-
-Presets disponibles : `fade-up` (défaut), `fade-in`, `slide-left`, `scale-in`.
-Options : `data-motion-delay="120"` et `data-motion-duration="900"` (millisecondes).
-
-Pour une animation ponctuelle depuis ton propre JS :
-
-```js
-HackMotion.animate(document.querySelector(".toast"), "scale-in", { delay: 200 });
-```
-
-`prefers-reduced-motion: reduce` est respecté automatiquement : tout devient
-visible sans animation.
-
----
-
-## Personnaliser rapidement
-
-1. **Marque** : modifications `NOVEM`, `hello@novem.studio` dans
-   `templates/components/nav.html` et `templates/components/footer.html`.
-2. **Couleurs** : change `--accent`, `--violet`, `--bg` dans `static/css/tokens.css`.
-3. **Contenu de la landing** : `templates/core/landing.html`.
-4. **Modèle métier** : remplace `apps/projects/models.py` par tes champs, puis :
-
-   ```bash
-   python manage.py makemigrations
-   python manage.py migrate
-   ```
-
-5. **Formulaire de contact** : il journalise uniquement la réception
-   et affiche un message Django. Pour envoyer de vrais e-mails, édite
-   `LandingView.form_valid` dans `apps/core/views.py` et configure `EMAIL_*`
-   dans `config/settings.py`.
-
-### Le UI kit en un coup d'œil
-
-```html
-<a class="btn btn--primary btn--large">Action ↗</a>
-<span class="badge">Nouveau</span>
-<div class="card">…</div>
-<input class="input" placeholder="…" />
-<div class="alert alert--success">…</div>
-<div class="empty-state">…</div>
-```
-
-Les champs de formulaire n'ont pas besoin de classe : le composant
-`templates/components/field.html` et `components.css` s'en occupent.
-
----
+Le schéma est servi à `/api/v1/schema/` et documenté dans
+[`backend/contracts/openapi.yaml`](backend/contracts/openapi.yaml). Les
+permissions par rôle et par objet, les statuts et les exemples sont décrits
+dans [`09_CONTRATS_API.md`](09_CONTRATS_API.md). La santé publique répond avec
+`{"status":"ok","database":"ok"}` lorsque la base PostGIS est disponible.
 
 ## Vérifications
 
+Les commandes principales s’exécutent dans l’image backend :
+
 ```bash
 docker compose exec backend python manage.py check
+docker compose exec backend python manage.py makemigrations --check --dry-run
+docker compose exec backend python manage.py migrate --noinput
 docker compose exec backend pytest
+docker compose exec backend ruff check .
+docker compose exec backend python manage.py spectacular \
+  --file /tmp/schema.yaml --validate --fail-on-warn
 ```
 
----
+Tests web Angular :
 
-## Passer en production (plus tard)
-
-Le template est volontairement *local first*. Pour déployer :
-
-- définir `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0` et `DJANGO_ALLOWED_HOSTS` ;
-- `DEBUG=False` impose `python manage.py collectstatic` ;
-- supprimer ou protéger les comptes de démo créés par `seed`.
-
----
-
-## Arborescence
-
-```
-config/          réglages, URLs, WSGI/ASGI
-apps/core/       landing, formulaire de contact, commande seed
-apps/accounts/   inscription, login, logout, profil, mot de passe
-apps/projects/   modèle Project + CRUD complet
-templates/       base, composants, pages
-static/css/      tokens, base, composants, motion, landing
-static/js/       moteur motion + interactions
+```bash
+cd web
+npm ci
+npm test -- --watch=false
+npm run build
 ```
 
-Bon hackathon. ⚡
+Les résultats de validation par domaine et les limites observées sont consignés
+dans [`docs/validation/`](docs/validation/). La configuration CI est dans
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+## État et limites connues
+
+- Les tests backend mockent Gemini ; aucun appel externe ni coût fournisseur
+  n’est nécessaire pour la CI. Le test d’un vrai modèle requiert une clé et doit
+  être lancé explicitement.
+- Les événements métier passent par `transaction.on_commit`, sans outbox
+  durable : une indisponibilité du broker au moment de publier peut perdre un
+  événement.
+- Le prototype mobile conserve ses contrôles de démonstration en mémoire. La
+  caméra, le cache hors ligne durable/chiffré et la signature appareil ne sont
+  pas encore intégrés ; un contrôle réel doté de QR signés peut être poussé au
+  backend.
+- Les zones de comptage sont des libellés déclarés, pas des polygones de
+  quartier. Les agrégats décrivent les observations disponibles et ne prouvent
+  ni densité totale du trafic, ni saturation, ni fraude.
+- Les notifications SMS/Push ne sont pas activées. Les décisions de conformité
+  et de quota restent humaines.
+
+Le contexte fonctionnel complet se trouve dans
+[`Mobi501_Cahier_des_charges_v1.1_Gemini.md`](Mobi501_Cahier_des_charges_v1.1_Gemini.md)
+et le plan d’architecture dans
+[`BACKEND_DEVELOPMENT_PLAN.md`](BACKEND_DEVELOPMENT_PLAN.md).

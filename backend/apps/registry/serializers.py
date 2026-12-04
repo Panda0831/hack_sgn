@@ -6,6 +6,8 @@ from apps.registry.models import (
     Document,
     DocumentType,
     Driver,
+    IssuedDocument,
+    IssuedDocumentType,
     Owner,
     Vehicle,
     VehicleType,
@@ -14,10 +16,15 @@ from apps.registry.services import (
     UNSET,
     create_assignment,
     create_document,
+    create_municipal_profile,
     create_vehicle,
     get_compliance_status,
+    get_vehicle_compliance_reasons,
+    get_driver_compliance_reasons,
+    issue_issued_document,
     register_driver,
     register_owner,
+    revoke_issued_document,
     update_assignment,
     update_document,
     update_profile,
@@ -39,26 +46,50 @@ class StrictInputMixin:
 
 
 class OwnerSerializer(serializers.ModelSerializer):
-    user_id = serializers.UUIDField(read_only=True)
+    user_id = serializers.UUIDField(read_only=True, allow_null=True)
+    photo_available = serializers.SerializerMethodField()
 
     class Meta:
         model = Owner
-        fields = ("id", "user_id", "status", "first_name", "last_name", "phone")
+        fields = (
+            "id", "user_id", "status", "first_name", "last_name", "phone",
+            "cin", "address", "photo_available",
+        )
         read_only_fields = fields
+
+    def get_photo_available(self, obj):
+        return bool(obj.photo.name)
 
 
 class DriverSerializer(serializers.ModelSerializer):
-    user_id = serializers.UUIDField(read_only=True)
+    user_id = serializers.UUIDField(read_only=True, allow_null=True)
+    photo_available = serializers.SerializerMethodField()
+    is_compliant = serializers.SerializerMethodField()
+    compliance_reasons = serializers.SerializerMethodField()
 
     class Meta:
         model = Driver
-        fields = ("id", "user_id", "status", "first_name", "last_name", "phone")
+        fields = (
+            "id", "user_id", "status", "first_name", "last_name", "phone",
+            "cin", "address", "photo_available", "is_compliant", "compliance_reasons",
+        )
         read_only_fields = fields
+
+    def get_photo_available(self, obj):
+        return bool(obj.photo.name)
+
+    def get_is_compliant(self, obj) -> bool:
+        return not get_driver_compliance_reasons(obj)
+
+    def get_compliance_reasons(self, obj):
+        return get_driver_compliance_reasons(obj)
 
 
 class VehicleSerializer(serializers.ModelSerializer):
     owner_id = serializers.UUIDField(read_only=True)
     is_compliant = serializers.SerializerMethodField()
+    compliance_reasons = serializers.SerializerMethodField()
+    photo_available = serializers.SerializerMethodField()
 
     class Meta:
         model = Vehicle
@@ -67,22 +98,32 @@ class VehicleSerializer(serializers.ModelSerializer):
             "registration_number",
             "type",
             "owner_id",
+            "declared_zone",
             "status",
             "is_compliant",
+            "compliance_reasons",
+            "photo_available",
         )
         read_only_fields = fields
 
     def get_is_compliant(self, obj) -> bool | None:
         return get_compliance_status(obj)
 
+    def get_photo_available(self, obj):
+        return bool(obj.photo.name)
+
+    def get_compliance_reasons(self, obj):
+        return get_vehicle_compliance_reasons(obj)
+
 
 class DocumentSerializer(serializers.ModelSerializer):
+    owner_id = serializers.UUIDField(read_only=True, allow_null=True)
     vehicle_id = serializers.UUIDField(read_only=True, allow_null=True)
     driver_id = serializers.UUIDField(read_only=True, allow_null=True)
 
     class Meta:
         model = Document
-        fields = ("id", "vehicle_id", "driver_id", "type", "expires_on", "status")
+        fields = ("id", "owner_id", "vehicle_id", "driver_id", "type", "expires_on", "status")
         read_only_fields = fields
 
 
@@ -97,13 +138,33 @@ class AssignmentSerializer(serializers.ModelSerializer):
 
 
 class OwnerCreateSerializer(StrictInputMixin, serializers.Serializer):
+    first_name = serializers.CharField(max_length=150)
+    last_name = serializers.CharField(max_length=150)
+    cin = serializers.CharField(max_length=32)
+    address = serializers.CharField(max_length=255)
+    phone = serializers.RegexField(r"^\+?[0-9 ()-]{3,32}$", max_length=32)
+    photo = serializers.FileField()
+    user_id = serializers.UUIDField(required=False)
+
     def create(self, validated_data):
-        return register_owner(user=self.context["request"].user)
+        return create_municipal_profile(
+            actor=self.context["request"].user, profile_type="OWNER", **validated_data
+        )
 
 
 class DriverCreateSerializer(StrictInputMixin, serializers.Serializer):
+    first_name = serializers.CharField(max_length=150)
+    last_name = serializers.CharField(max_length=150)
+    cin = serializers.CharField(max_length=32)
+    address = serializers.CharField(max_length=255)
+    phone = serializers.RegexField(r"^\+?[0-9 ()-]{3,32}$", max_length=32)
+    photo = serializers.FileField()
+    user_id = serializers.UUIDField(required=False)
+
     def create(self, validated_data):
-        return register_driver(user=self.context["request"].user)
+        return create_municipal_profile(
+            actor=self.context["request"].user, profile_type="DRIVER", **validated_data
+        )
 
 
 class ProfileUpdateSerializer(StrictInputMixin, serializers.Serializer):
@@ -112,6 +173,9 @@ class ProfileUpdateSerializer(StrictInputMixin, serializers.Serializer):
     phone = serializers.RegexField(
         r"^\+?[0-9 ()-]{3,32}$", max_length=32, required=False, allow_blank=True
     )
+    cin = serializers.CharField(max_length=32, required=False)
+    address = serializers.CharField(max_length=255, required=False)
+    photo = serializers.FileField(required=False)
 
     def update(self, instance, validated_data):
         return update_profile(actor=self.context["request"].user, profile=instance, **validated_data)
@@ -120,6 +184,8 @@ class ProfileUpdateSerializer(StrictInputMixin, serializers.Serializer):
 class VehicleCreateSerializer(StrictInputMixin, serializers.Serializer):
     registration_number = serializers.CharField(max_length=32, trim_whitespace=True)
     type = serializers.ChoiceField(choices=VehicleType)
+    owner_id = serializers.UUIDField(required=True)
+    photo = serializers.FileField(required=False)
     declared_zone = serializers.CharField(
         max_length=120,
         required=False,
@@ -139,6 +205,9 @@ class VehicleUpdateSerializer(StrictInputMixin, serializers.Serializer):
     declared_zone = serializers.CharField(
         max_length=120, required=False, allow_blank=True, write_only=True
     )
+    owner_id = serializers.UUIDField(required=False)
+    type = serializers.ChoiceField(choices=VehicleType, required=False)
+    photo = serializers.FileField(required=False)
 
     def update(self, instance, validated_data):
         return update_vehicle(
@@ -149,16 +218,16 @@ class VehicleUpdateSerializer(StrictInputMixin, serializers.Serializer):
 class DocumentCreateSerializer(StrictInputMixin, serializers.Serializer):
     vehicle_id = serializers.UUIDField(required=False, allow_null=True)
     driver_id = serializers.UUIDField(required=False, allow_null=True)
+    owner_id = serializers.UUIDField(required=False, allow_null=True)
     type = serializers.ChoiceField(choices=DocumentType)
     expires_on = serializers.DateField()
     file = serializers.FileField()
 
     def validate(self, attrs):
-        vehicle_id = attrs.get("vehicle_id")
-        driver_id = attrs.get("driver_id")
-        if (vehicle_id is None) == (driver_id is None):
+        targets = [attrs.get(field) for field in ("owner_id", "vehicle_id", "driver_id")]
+        if sum(value is not None for value in targets) != 1:
             raise serializers.ValidationError(
-                {"target": ["Indiquer un véhicule ou un chauffeur, pas les deux."]}
+                {"target": ["Indiquer exactement un propriétaire, véhicule ou chauffeur."]}
             )
         return attrs
 
@@ -231,3 +300,83 @@ class ValidationSerializer(StrictInputMixin, serializers.Serializer):
                 {"reason": ["Un motif est obligatoire en cas de refus."]}
             )
         return attrs
+
+
+class DeactivationSerializer(StrictInputMixin, serializers.Serializer):
+    reason = serializers.CharField(min_length=1, max_length=500, trim_whitespace=True)
+
+
+class IssuedDocumentSerializer(serializers.ModelSerializer):
+    driver_id = serializers.UUIDField(read_only=True, allow_null=True)
+    vehicle_id = serializers.UUIDField(read_only=True, allow_null=True)
+    status = serializers.CharField(source="effective_status", read_only=True)
+    is_valid = serializers.BooleanField(read_only=True)
+    download_available = serializers.SerializerMethodField()
+
+    class Meta:
+        model = IssuedDocument
+        fields = (
+            "id",
+            "reference_number",
+            "document_type",
+            "driver_id",
+            "vehicle_id",
+            "status",
+            "approved_at",
+            "issued_at",
+            "expires_at",
+            "template_version",
+            "is_demo",
+            "is_valid",
+            "download_available",
+        )
+        read_only_fields = fields
+
+    def get_download_available(self, obj) -> bool:
+        return bool(obj.pdf_file.name)
+
+
+class IssueIssuedDocumentSerializer(StrictInputMixin, serializers.Serializer):
+    document_type = serializers.ChoiceField(choices=IssuedDocumentType)
+    driver_id = serializers.UUIDField(required=False)
+    vehicle_id = serializers.UUIDField(required=False)
+
+    def validate(self, attrs):
+        document_type = attrs["document_type"]
+        if document_type == IssuedDocumentType.CAPACITY_CERTIFICATE:
+            if "driver_id" not in attrs or "vehicle_id" in attrs:
+                raise serializers.ValidationError(
+                    {"target": ["Indiquer uniquement driver_id pour ce document."]}
+                )
+        elif "vehicle_id" not in attrs or "driver_id" in attrs:
+            raise serializers.ValidationError(
+                {"target": ["Indiquer uniquement vehicle_id pour ce document."]}
+            )
+        return attrs
+
+    def create(self, validated_data):
+        return issue_issued_document(
+            actor=self.context["request"].user,
+            idempotency_key=self.context["idempotency_key"],
+            **validated_data,
+        )
+
+
+class RevokeIssuedDocumentSerializer(StrictInputMixin, serializers.Serializer):
+    reason = serializers.CharField(min_length=1, max_length=500, trim_whitespace=True)
+
+    def create(self, validated_data):
+        return revoke_issued_document(
+            actor=self.context["request"].user,
+            document_id=self.context["document_id"],
+            **validated_data,
+        )
+
+
+class VerifyIssuedDocumentSerializer(serializers.Serializer):
+    reference_number = serializers.CharField()
+    document_type = serializers.ChoiceField(choices=IssuedDocumentType)
+    valid = serializers.BooleanField()
+    status = serializers.CharField()
+    expires_at = serializers.DateTimeField(allow_null=True)
+    is_demo = serializers.BooleanField()

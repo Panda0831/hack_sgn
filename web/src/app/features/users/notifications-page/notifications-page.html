@@ -1,0 +1,21 @@
+<main class="notifications-page">
+  <header class="page-header">
+    <div><p>Administration</p><nav aria-label="Fil d’Ariane"><a routerLink="/dashboard">Administration</a><span>/</span><strong>Notifications</strong></nav><h1>Notifications</h1></div>
+    <button type="button" [disabled]="pendingId() === 'all'" (click)="readAll()">Tout marquer comme lu</button>
+  </header>
+  @if (error()) { <div class="error-banner" role="alert">{{ error() }}</div> }
+  <nav class="filters" aria-label="Filtrer les notifications">
+    <button type="button" [class.active]="!unreadOnly()" (click)="setUnread(false)">Toutes</button>
+    <button type="button" [class.active]="unreadOnly()" (click)="setUnread(true)">Non lues</button>
+  </nav>
+  <section class="panel" [attr.aria-busy]="loading()">
+    @if (loading()) { <div class="loading">Chargement…</div> }
+    @for (item of notifications(); track item.id) {
+      <article [class.unread]="!item.read_at">
+        <span class="dot"></span>
+        <div><strong>{{ item.message }}</strong><p>{{ item.type.replaceAll('_', ' ') }} · {{ date(item.created_at) }}</p></div>
+        @if (!item.read_at) { <button type="button" [disabled]="pendingId() === item.id" (click)="read(item)">Marquer comme lu</button> } @else { <span class="read-state">Lue</span> }
+      </article>
+    } @empty { @if (!loading()) { <div class="empty">Aucune notification.</div> } }
+  </section>
+</main>

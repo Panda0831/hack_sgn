@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { adminGuard } from './core/auth/admin.guard';
+import { municipalWorkspaceGuard } from './core/auth/municipal-workspace.guard';
 
 export const routes: Routes = [
   {
@@ -16,7 +17,7 @@ export const routes: Routes = [
   },
   {
     path: '',
-    canActivate: [adminGuard],
+    canActivate: [municipalWorkspaceGuard],
     loadComponent: () =>
       import('./features/users/components/user-shell/user-shell').then(
         (component) => component.UserShell,
@@ -38,6 +39,33 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/dashboard/analytics-panels/analytics-panels').then(
             (component) => component.AnalyticsPanels,
+          ),
+      },
+      {
+        path: 'registre',
+        pathMatch: 'full',
+        title: 'Registre | Mobi’501',
+        loadComponent: () =>
+          import('./features/users/registry-page/registry-page').then(
+            (component) => component.RegistryPage,
+          ),
+      },
+      {
+        path: 'notifications',
+        pathMatch: 'full',
+        title: 'Notifications | Mobi’501',
+        loadComponent: () =>
+          import('./features/users/notifications-page/notifications-page').then(
+            (component) => component.NotificationsPage,
+          ),
+      },
+      {
+        path: 'assistance',
+        pathMatch: 'full',
+        title: 'Assistance IA | Mobi’501',
+        loadComponent: () =>
+          import('./features/users/assistance-page/assistance-page').then(
+            (component) => component.AssistancePage,
           ),
       },
       {
