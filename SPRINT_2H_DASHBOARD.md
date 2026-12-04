@@ -108,23 +108,23 @@ et la période de démonstration ; les 19 tests Analytics backend passent.
 
 ### 70–95 min — Intégration contrôlée
 
-- [ ] Personne A relit le contrat consommé par Personne B.
-- [ ] Personne B vérifie les noms de champs sans modifier le backend.
-- [ ] Fusionner les deux commits dans la branche sprint.
-- [ ] Résoudre uniquement les conflits de route ou de documentation.
-- [ ] Ne pas mélanger de refactor hors périmètre.
+- [x] Personne A relit le contrat consommé par Personne B.
+- [x] Personne B vérifie les noms de champs sans modifier le backend.
+- [x] Fusionner les deux commits dans la branche sprint.
+- [x] Résoudre uniquement les conflits de route ou de documentation.
+- [x] Ne pas mélanger de refactor hors périmètre.
 
 ### 95–120 min — Vérification et démonstration
 
-- [ ] `docker compose config -q`
-- [ ] `docker compose exec backend pytest apps/analytics/test_api.py -q`
-- [ ] `cd web && npm test -- --watch=false`
-- [ ] `cd web && npm run build`
-- [ ] Vérifier qu'un compte `POLICE` reçoit bien `403` sur Analytics.
-- [ ] Vérifier qu'un compte `ADMIN` ou `DECISION_MAKER` voit le dashboard.
+- [x] `docker compose config -q`
+- [x] `docker compose exec backend pytest apps/analytics/test_api.py -q`
+- [x] `cd web && npm test -- --watch=false`
+- [x] `cd web && npm run build`
+- [x] Vérifier qu'un compte `POLICE` reçoit bien `403` sur Analytics.
+- [x] Vérifier qu'un compte `ADMIN` ou `DECISION_MAKER` voit le dashboard.
 - [ ] Vérifier la période, l'état vide et l'erreur API dans l'interface.
 - [ ] Faire une capture ou une courte démonstration.
-- [ ] Mettre à jour `TODO_MOBI501.md` avec les éléments terminés.
+- [x] Mettre à jour `TODO_MOBI501.md` avec les éléments terminés.
 
 ## Définition de fini du sprint
 

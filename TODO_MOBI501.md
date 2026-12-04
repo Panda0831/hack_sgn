@@ -116,10 +116,10 @@ Légende :
 - [ ] Registre et validation municipale
 - [ ] Gestion des documents et titres officiels
 - [ ] File des signalements et décisions municipales
-- [ ] Observatoire : indicateurs, cartes, anomalies et export CSV
+- [~] Observatoire : indicateurs, cartes, anomalies et export CSV
 - [ ] Centre de notifications
 - [ ] Assistant IA avec sources et limites visibles
-- [ ] Vérifier que les comptes `POLICE` restent exclus du dashboard
+- [x] Vérifier que les comptes `POLICE` restent exclus du dashboard
 
 ## 3. Recette bout-en-bout
 
