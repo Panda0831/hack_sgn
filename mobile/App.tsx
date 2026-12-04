@@ -17,8 +17,9 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ControlDraft, Driver, InfractionCode, QueuedControl, Screen, Vehicle } from './src/domain';
+import { ControlDraft, Driver, InfractionCode, QueuedControl, ScanVerification, Screen, Vehicle } from './src/domain';
 import { AgentLoginScreen } from './src/AgentLoginScreen';
+import { ScanResultScreen } from './src/ScanResultScreen';
 import {
   type AgentAccount,
   isApiConfigured,
@@ -54,6 +55,7 @@ function AppContent() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [driver, setDriver] = useState<Driver | null>(null);
+  const [verification, setVerification] = useState<ScanVerification | undefined>(undefined);
   const [infractions, setInfractions] = useState<InfractionCode[]>([]);
   const [note, setNote] = useState('');
   const [queue, setQueue] = useState<QueuedControl[]>([]);
@@ -178,6 +180,7 @@ function AppContent() {
     savingRef.current = false;
     setVehicle(null);
     setDriver(null);
+    setVerification(undefined);
     setInfractions([]);
     setNote('');
     navigate('scanVehicle');
@@ -310,7 +313,13 @@ function AppContent() {
               />
             )}
             {screen === 'result' && vehicle && driver && (
-              <ResultScreen vehicle={vehicle} driver={driver} onContinue={() => navigate('newControl')} />
+              <ScanResultScreen
+                vehicle={vehicle}
+                driver={driver}
+                verification={verification}
+                onRescan={() => navigate('scanVehicle')}
+                onContinue={() => navigate('newControl')}
+              />
             )}
             {screen === 'newControl' && (
               <NewControlScreen
@@ -451,42 +460,6 @@ function ScanScreen({
         <Text style={styles.primaryButtonText}>{isVehicle ? 'Utiliser un véhicule de démonstration' : 'Utiliser un conducteur de démonstration'}</Text>
       </Pressable>
       <DemoNotice text="Aucune caméra n’est utilisée dans cette démonstration." />
-    </>
-  );
-}
-
-function ResultScreen({ vehicle, driver, onContinue }: { vehicle: Vehicle; driver: Driver; onContinue: () => void }) {
-  return (
-    <>
-      <Text style={styles.pageEyebrow}>Contrôle</Text>
-      <Text style={styles.pageTitle}>Vérifiez les informations</Text>
-      <Text style={styles.pageSubtitle}>Vérifiez les informations avant de poursuivre.</Text>
-      <View style={styles.cautionCard}>
-        <View style={styles.cautionCopy}>
-          <Text style={styles.cautionTitle}>Registre non consulté</Text>
-          <Text style={styles.cautionBody}>Les informations affichées sont des exemples locaux. Leur validité n’a pas été vérifiée auprès du serveur.</Text>
-        </View>
-      </View>
-      <Text style={styles.sectionTitle}>Véhicule</Text>
-      <View style={styles.entityCard}>
-        <View style={styles.entityCopy}>
-          <Text style={styles.entityName}>{vehicle.type} · {vehicle.color}</Text>
-          <Text style={styles.entityMeta}>{vehicle.code} · {vehicle.plate}</Text>
-          <Text style={styles.entityMeta}>Zone déclarée · {vehicle.zone}</Text>
-        </View>
-      </View>
-      <Text style={[styles.sectionTitle, styles.spacedSection]}>Conducteur</Text>
-      <View style={styles.entityCard}>
-        <View style={styles.entityCopy}>
-          <Text style={styles.entityName}>{driver.displayName}</Text>
-          <Text style={styles.entityMeta}>Carte · {driver.cardNumber}</Text>
-          <Text style={styles.entityMeta}>Certificat déclaré · {driver.certificate}</Text>
-        </View>
-      </View>
-      <View style={styles.inlineWarning}><Text style={styles.inlineWarningText}>Le certificat et l’autorisation sont des données de démonstration, pas une validation officielle.</Text></View>
-      <Pressable style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]} onPress={onContinue} accessibilityRole="button">
-        <Text style={styles.primaryButtonText}>Saisir le contrôle</Text>
-      </Pressable>
     </>
   );
 }
@@ -821,14 +794,6 @@ const styles = StyleSheet.create({
   scannedStrip: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.control, backgroundColor: colors.successLight },
   scannedCheck: { color: colors.success, fontSize: 16, fontWeight: '700' },
   scannedText: { flex: 1, color: colors.success, fontSize: typeScale.footnote, fontWeight: '600' },
-  cautionCard: { borderRadius: radius.card, padding: spacing.md, backgroundColor: colors.warningLight },
-  cautionCopy: { flex: 1 },
-  cautionTitle: { color: colors.warningText, fontSize: typeScale.body, fontWeight: '600' },
-  cautionBody: { color: colors.textPrimary, fontSize: typeScale.footnote, lineHeight: 20, marginTop: spacing.xs },
-  entityCard: { padding: spacing.lg, backgroundColor: colors.surface, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  entityCopy: { flex: 1, gap: spacing.xs },
-  entityName: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '600' },
-  entityMeta: { color: colors.textSecondary, fontSize: typeScale.footnote },
   spacedSection: { marginTop: spacing.sm },
   inlineWarning: { backgroundColor: colors.warningLight, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.control },
   inlineWarningText: { color: colors.textPrimary, fontSize: typeScale.footnote, lineHeight: 19 },

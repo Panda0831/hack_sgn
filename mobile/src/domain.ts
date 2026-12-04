@@ -1,5 +1,19 @@
 export type InfractionCode = 'sans_autorisation' | 'surcharge' | 'document_absent';
 
+export type VerificationVerdict = 'COMPLIANT' | 'NON_COMPLIANT' | 'UNKNOWN';
+
+export type VerificationSource = 'server' | 'offline_cache' | 'demo';
+
+export type ScanVerification = {
+  result: VerificationVerdict;
+  source: VerificationSource;
+  checkedAt: string;
+  lastSyncAt?: string;
+  cacheStale?: boolean;
+  reasonCodes: string[];
+  assignmentStatus?: 'VALID' | 'INVALID' | 'UNKNOWN';
+};
+
 export type Vehicle = {
   id: string;
   code: string;
@@ -7,6 +21,8 @@ export type Vehicle = {
   color: string;
   plate: string;
   zone: string;
+  status?: 'ACTIVE' | 'SUSPENDED';
+  isCompliant?: boolean | null;
   qrToken?: string;
 };
 
@@ -14,7 +30,9 @@ export type Driver = {
   id: string;
   displayName: string;
   cardNumber: string;
-  certificate: 'Valide' | 'À renouveler';
+  certificate: 'Valide' | 'À renouveler' | 'Suspendu';
+  status?: 'ACTIVE' | 'SUSPENDED';
+  photoUrl?: string;
   qrToken?: string;
 };
 
