@@ -855,6 +855,122 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: ''
+  /api/v1/drivers/{id}/qr/:
+    get:
+      operationId: v1_drivers_qr_retrieve
+      description: Renvoie le QR actif du sujet. 404 si aucun QR actif.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - control
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QRCode'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+    post:
+      operationId: v1_drivers_qr_create
+      description: Émet un QR signé après validation du sujet. 409 si non validé ou
+        déjà émis.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - control
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QRCode'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
   /api/v1/drivers/{id}/validate/:
     post:
       operationId: v1_drivers_validate_create
@@ -933,6 +1049,189 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Health'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/inspections/:
+    get:
+      operationId: v1_inspections_list
+      description: Liste les inspections du policier courant ou toutes pour la mairie.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Un numéro de page de l'ensemble des résultats.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Nombre de résultats à retourner par page.
+        schema:
+          type: integer
+      tags:
+      - control
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedInspectionList'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+    post:
+      operationId: v1_inspections_create
+      description: Enregistre une inspection et calcule le résultat côté serveur.
+      tags:
+      - control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InspectionCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/InspectionCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/InspectionCreate'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inspection'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/inspections/{id}/:
+    get:
+      operationId: v1_inspections_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - control
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inspection'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
           description: ''
         '503':
           content:
@@ -1218,6 +1517,139 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: ''
+  /api/v1/qr/{id}/revoke/:
+    post:
+      operationId: v1_qr_revoke_create
+      description: Révoque un QR. Une révocation déjà effectuée reste idempotente.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QRRevoke'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/QRRevoke'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/QRRevoke'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QRRevokeResponse'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/qr/verify/:
+    post:
+      operationId: v1_qr_verify_create
+      description: Vérifie les deux QR, les statuts, la conformité et l’affectation.
+      tags:
+      - control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QRVerify'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/QRVerify'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/QRVerify'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyResult'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
   /api/v1/schema/:
     get:
       operationId: v1_schema_retrieve
@@ -1253,6 +1685,120 @@ paths:
             application/vnd.oai.openapi+json:
               schema:
                 $ref: '#/components/schemas/Error'
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/sync/pull/:
+    get:
+      operationId: v1_sync_pull_retrieve
+      description: Snapshot minimal autorisé pour le cache mobile de contrôle.
+      tags:
+      - control
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncPull'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/sync/push/:
+    post:
+      operationId: v1_sync_push_create
+      description: Pousse des inspections hors ligne avec idempotence par client_id.
+      tags:
+      - control
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SyncPush'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SyncPush'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SyncPush'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncPushResponse'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '503':
+          content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
@@ -1477,6 +2023,122 @@ paths:
                 $ref: '#/components/schemas/Error'
           description: ''
         '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/vehicles/{id}/qr/:
+    get:
+      operationId: v1_vehicles_qr_retrieve
+      description: Renvoie le QR actif du sujet. 404 si aucun QR actif.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - control
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QRCode'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+    post:
+      operationId: v1_vehicles_qr_create
+      description: Émet un QR signé après validation du sujet. 409 si non validé ou
+        déjà émis.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - control
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QRCode'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '503':
           content:
             application/json:
               schema:
@@ -1790,6 +2452,114 @@ components:
       - ok
       type: string
       description: '* `ok` - ok'
+    Inspection:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        client_id:
+          type: string
+          format: uuid
+          readOnly: true
+        vehicle_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        driver_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        inspected_at:
+          type: string
+          format: date-time
+          readOnly: true
+        location:
+          type: object
+          properties:
+            type:
+              type: string
+              enum:
+              - Point
+            coordinates:
+              type: array
+              items:
+                type: number
+              minItems: 2
+              maxItems: 2
+          required:
+          - type
+          - coordinates
+          readOnly: true
+        result:
+          allOf:
+          - $ref: '#/components/schemas/InspectionResultEnum'
+          readOnly: true
+        reason_codes:
+          type: array
+          items:
+            type: string
+          readOnly: true
+      required:
+      - client_id
+      - driver_id
+      - id
+      - inspected_at
+      - location
+      - reason_codes
+      - result
+      - vehicle_id
+    InspectionCreate:
+      type: object
+      description: Refuse les champs non prévus au contrat.
+      properties:
+        client_id:
+          type: string
+          format: uuid
+        vehicle_token:
+          type: string
+          maxLength: 4096
+        driver_token:
+          type: string
+          maxLength: 4096
+        inspected_at:
+          type: string
+          format: date-time
+        location:
+          type: object
+          properties:
+            type:
+              type: string
+              enum:
+              - Point
+            coordinates:
+              type: array
+              items:
+                type: number
+              minItems: 2
+              maxItems: 2
+          required:
+          - type
+          - coordinates
+      required:
+      - client_id
+      - driver_token
+      - inspected_at
+      - location
+      - vehicle_token
+    InspectionResultEnum:
+      enum:
+      - COMPLIANT
+      - NON_COMPLIANT
+      - UNKNOWN
+      type: string
+      description: |-
+        * `COMPLIANT` - Conforme
+        * `NON_COMPLIANT` - Non conforme
+        * `UNKNOWN` - Inconnu
     Login:
       type: object
       properties:
@@ -1904,6 +2674,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Driver'
+    PaginatedInspectionList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Inspection'
     PaginatedOwnerList:
       type: object
       required:
@@ -2000,6 +2793,79 @@ components:
           type: string
           writeOnly: true
           maxLength: 120
+    PublicKey:
+      type: object
+      properties:
+        kid:
+          type: string
+        key:
+          type: string
+      required:
+      - key
+      - kid
+    QRCode:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        subject_id:
+          type: string
+          readOnly: true
+        subject_type:
+          allOf:
+          - $ref: '#/components/schemas/SubjectTypeEnum'
+          readOnly: true
+        token:
+          type: string
+          readOnly: true
+        issued_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - id
+      - issued_at
+      - subject_id
+      - subject_type
+      - token
+    QRRevoke:
+      type: object
+      description: Refuse les champs non prévus au contrat.
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+      required:
+      - reason
+    QRRevokeResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        revoked_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - id
+      - revoked_at
+    QRVerify:
+      type: object
+      description: Refuse les champs non prévus au contrat.
+      properties:
+        vehicle_token:
+          type: string
+          maxLength: 4096
+        driver_token:
+          type: string
+          maxLength: 4096
+      required:
+      - driver_token
+      - vehicle_token
     Refresh:
       type: object
       properties:
@@ -2046,6 +2912,170 @@ components:
         * `ACTIVE` - Actif
         * `REJECTED` - Rejeté
         * `SUSPENDED` - Suspendu
+    SubjectTypeEnum:
+      enum:
+      - VEHICLE
+      - DRIVER
+      type: string
+      description: |-
+        * `VEHICLE` - Véhicule
+        * `DRIVER` - Chauffeur
+    SyncAssignment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        vehicle_id:
+          type: string
+          format: uuid
+        driver_id:
+          type: string
+          format: uuid
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - driver_id
+      - ends_at
+      - id
+      - starts_at
+      - vehicle_id
+    SyncDriver:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+      required:
+      - id
+      - status
+      - user_id
+    SyncPull:
+      type: object
+      properties:
+        snapshot_at:
+          type: string
+          format: date-time
+        vehicles:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncVehicle'
+        drivers:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncDriver'
+        assignments:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncAssignment'
+        revoked_qr_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        public_keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicKey'
+        max_age_seconds:
+          type: integer
+      required:
+      - assignments
+      - drivers
+      - max_age_seconds
+      - public_keys
+      - revoked_qr_ids
+      - snapshot_at
+      - vehicles
+    SyncPush:
+      type: object
+      description: Refuse les champs non prévus au contrat.
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          maxItems: 100
+      required:
+      - items
+    SyncPushResponse:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncPushResult'
+      required:
+      - results
+    SyncPushResult:
+      type: object
+      properties:
+        client_id:
+          type: string
+          format: uuid
+          nullable: true
+        status:
+          $ref: '#/components/schemas/SyncPushResultStatusEnum'
+        inspection_id:
+          type: string
+          format: uuid
+          nullable: true
+        reason_code:
+          type: string
+          nullable: true
+      required:
+      - client_id
+      - inspection_id
+      - reason_code
+      - status
+    SyncPushResultStatusEnum:
+      enum:
+      - ACCEPTED
+      - DUPLICATE
+      - CONFLICT
+      - REJECTED
+      type: string
+      description: |-
+        * `ACCEPTED` - ACCEPTED
+        * `DUPLICATE` - DUPLICATE
+        * `CONFLICT` - CONFLICT
+        * `REJECTED` - REJECTED
+    SyncVehicle:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        registration_number:
+          type: string
+        type:
+          type: string
+        owner_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+        is_compliant:
+          type: boolean
+          nullable: true
+      required:
+      - id
+      - is_compliant
+      - owner_id
+      - registration_number
+      - status
+      - type
     TokenPair:
       type: object
       properties:
@@ -2134,6 +3164,42 @@ components:
       description: |-
         * `TUK_TUK` - Tuk-tuk
         * `CYCLO_POUSSE` - Cyclo-pousse
+    VerifyResult:
+      type: object
+      properties:
+        result:
+          $ref: '#/components/schemas/VerifyResultResultEnum'
+        vehicle_id:
+          type: string
+          format: uuid
+          nullable: true
+        driver_id:
+          type: string
+          format: uuid
+          nullable: true
+        reason_codes:
+          type: array
+          items:
+            type: string
+        checked_at:
+          type: string
+          format: date-time
+      required:
+      - checked_at
+      - driver_id
+      - reason_codes
+      - result
+      - vehicle_id
+    VerifyResultResultEnum:
+      enum:
+      - COMPLIANT
+      - NON_COMPLIANT
+      - UNKNOWN
+      type: string
+      description: |-
+        * `COMPLIANT` - COMPLIANT
+        * `NON_COMPLIANT` - NON_COMPLIANT
+        * `UNKNOWN` - UNKNOWN
   securitySchemes:
     cookieAuth:
       type: apiKey

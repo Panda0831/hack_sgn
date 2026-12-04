@@ -642,7 +642,9 @@ def test_pagination_methods_and_openapi(client, owner_user, owner):
     registry_paths = {
         path: set(methods)
         for path, methods in schema["paths"].items()
-        if path.split("/")[3] in {"owners", "drivers", "vehicles", "documents", "assignments"}
+        if path.split("/")[3]
+        in {"owners", "drivers", "vehicles", "documents", "assignments"}
+        and "/qr/" not in path
     }
     assert set(registry_paths) == {
         "/api/v1/owners/",

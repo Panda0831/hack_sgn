@@ -1,2 +1,36 @@
+from django.urls import path
+
+from apps.control import api
+
 app_name = "control_api"
-urlpatterns = []
+
+urlpatterns = [
+    path(
+        "vehicles/<uuid:pk>/qr/",
+        api.VehicleQRView.as_view(),
+        name="vehicle-qr",
+    ),
+    path(
+        "drivers/<uuid:pk>/qr/",
+        api.DriverQRView.as_view(),
+        name="driver-qr",
+    ),
+    path(
+        "qr/<uuid:pk>/revoke/",
+        api.QRRevokeView.as_view(),
+        name="qr-revoke",
+    ),
+    path("qr/verify/", api.QRVerifyView.as_view(), name="qr-verify"),
+    path(
+        "inspections/",
+        api.InspectionListCreateView.as_view(),
+        name="inspection-list",
+    ),
+    path(
+        "inspections/<uuid:pk>/",
+        api.InspectionDetailView.as_view(),
+        name="inspection-detail",
+    ),
+    path("sync/pull/", api.SyncPullView.as_view(), name="sync-pull"),
+    path("sync/push/", api.SyncPushView.as_view(), name="sync-push"),
+]
