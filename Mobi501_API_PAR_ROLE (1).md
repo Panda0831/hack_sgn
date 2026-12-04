@@ -226,9 +226,14 @@ Swagger UI : `/api/docs/` (HTML, accès à vérifier). Inscription publique limi
 | ai_agents | GET | `/api/v1/ai/history/` | 200 | query page,page_size. | Historique de ses analyses uniquement |
 | ai_agents | GET | `/api/v1/ai/history/{id}/` | 200 | aucun corps. | Historique de ses analyses uniquement |
 
-## 8. Extensions proposées — hors contrat v2.1
+## 8. Extensions approuvées et en cours — hors contrat v2.1 initial
 
-Ces routes reprennent les extensions discutées, à implémenter et à valider. Aucun accès automatique aux documents officiels ni sanction automatique.
+Les routes `issued-documents` ci-dessous sont approuvées pour l’extension du
+contrat et l’implémentation. Leur mode courant est strictement démonstratif :
+les PDFs indiquent « SPÉCIMEN — NON OFFICIEL » et ne peuvent pas être valides
+juridiquement. Les règles municipales et modèles officiels restent à fournir ;
+leur absence bloque toute émission officielle. Les routes `/reports/` demeurent
+des propositions non approuvées.
 
 | Méthode | Endpoint (préfixe `/api/v1`) | Rôles proposés | Usage |
 |---|---|---|---|
@@ -246,7 +251,10 @@ Ces routes reprennent les extensions discutées, à implémenter et à valider. 
 | POST | `/reports/{id}/dismiss/` | MUNICIPAL_AGENT | Classement motivé |
 | GET | `/reports/statistics/` | MUNICIPAL_AGENT, DECISION_MAKER | Statistiques agrégées |
 
-Templates officiels, signatures, conditions de délivrance, permissions ADMIN, statuts HTTP et payloads des extensions à confirmer. Les signalements hors ligne nécessitent une extension explicite du contrat de synchronisation. Les bénéficiaires reçoivent des notifications ciblées via les routes existantes.
+Le détail des payloads et réponses des documents délivrés figure dans
+`09_CONTRATS_API.md`. La permission de délivrance est réservée à
+`MUNICIPAL_AGENT` ; `ADMIN` n’a aucun pouvoir implicite. Les signalements hors
+ligne nécessitent toujours une extension distincte du contrat de synchronisation.
 
 ## 9. Intégration et validation
 

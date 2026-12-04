@@ -47,10 +47,10 @@ export class LoginPage {
 
     this.pending.set(true);
     this.authApi
-      .authenticateAdmin(this.form.getRawValue())
+      .authenticateMunicipalWorkspace(this.form.getRawValue())
       .pipe(finalize(() => this.pending.set(false)))
       .subscribe({
-        next: () => void this.router.navigate(['/utilisateurs']),
+        next: () => void this.router.navigate(['/dashboard']),
         error: (error: unknown) => {
           this.errorMessage.set(authErrorMessage(error, 'login'));
           this.emailServerError.set(authFieldError(error, 'email'));

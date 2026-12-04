@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <title>{{ snapshot.document_title }} — {{ document.reference_number }}</title>
+    <style>
+      @page { size: A4; margin: 22mm 20mm; }
+      body { color: #172b4d; font-family: "DejaVu Sans", sans-serif; font-size: 12pt; }
+      .specimen { border: 3px solid #a61b1b; color: #a61b1b; font-size: 18pt; font-weight: bold; padding: 10px; text-align: center; }
+      h1 { font-size: 22pt; margin-top: 32mm; text-align: center; }
+      .reference { color: #42526e; font-family: monospace; text-align: center; }
+      .details { border-collapse: collapse; margin-top: 22mm; width: 100%; }
+      .details td { border-bottom: 1px solid #dfe1e6; padding: 12px 4px; }
+      .details td:first-child { color: #42526e; width: 42%; }
+      .qr { margin-top: 18mm; text-align: center; }
+      .qr img { height: 36mm; width: 36mm; }
+      .disclaimer { color: #a61b1b; font-size: 10pt; margin-top: 20mm; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <div class="specimen">SPÉCIMEN — NON OFFICIEL</div>
+    <h1>Certificat de capacité</h1>
+    <p class="reference">Référence {{ document.reference_number }}</p>
+    <table class="details">
+      <tr><td>Chauffeur</td><td>{{ snapshot.driver_name }}</td></tr>
+      <tr><td>Décision de délivrance</td><td>{{ document.approved_at|date:"d/m/Y H:i" }}</td></tr>
+      <tr><td>Généré le</td><td>{{ issued_at|date:"d/m/Y H:i" }}</td></tr>
+      <tr><td>Version du modèle</td><td>{{ document.template_version }}</td></tr>
+    </table>
+    <div class="qr"><img src="{{ qr_image }}" alt="QR de vérification du spécimen"></div>
+    <p class="disclaimer">Document de démonstration sans valeur légale, signature ni durée réglementaire.</p>
+  </body>
+</html>

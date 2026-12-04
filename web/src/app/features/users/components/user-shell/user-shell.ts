@@ -17,6 +17,7 @@ export class UserShell {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly account = this.session.account;
+  protected readonly isAdmin = this.session.account?.role === 'ADMIN';
   private readonly sidebarHovered = signal(false);
   private readonly sidebarPinned = signal(false);
   protected readonly sidebarExpanded = computed(() => this.sidebarHovered() || this.sidebarPinned());
@@ -57,6 +58,15 @@ export class UserShell {
 
   protected closeMobileMenu(): void {
     this.mobileMenuOpen.set(false);
+  }
+
+  protected get userRoleLabel(): string {
+    switch (this.account?.role) {
+      case 'ADMIN': return 'Administration';
+      case 'MUNICIPAL_AGENT': return 'Agent municipal';
+      case 'DECISION_MAKER': return 'Décideur municipal';
+      default: return 'Espace municipal';
+    }
   }
 
   protected toggleUserMenu(): void {

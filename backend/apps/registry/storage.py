@@ -53,6 +53,13 @@ def document_upload_to(instance, filename):
     )
 
 
+def issued_document_upload_to(instance, filename):
+    return (
+        f"issued_documents/{timezone.now():%Y/%m}/{instance.pk}/"
+        f"{uuid.uuid4().hex}.pdf"
+    )
+
+
 def photo_upload_to(instance, filename):
     return (
         f"registry/photos/{timezone.now():%Y/%m}/{uuid.uuid4().hex}"

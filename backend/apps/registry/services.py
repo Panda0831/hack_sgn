@@ -1,23 +1,43 @@
+import hashlib
+import json
+import logging
 import re
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
+from uuid import uuid4
 
+from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
+from kombu.exceptions import OperationalError
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from apps.accounts.models import UserRole
 from apps.accounts.selectors import get_user_role
-from apps.core.errors import Conflict
-from apps.registry.events import emit_assignment_created, emit_validation
+from apps.control.signing import (
+    TokenError,
+    sign_issued_document_token,
+    verify_issued_document_token,
+)
+from apps.core.errors import Conflict, DependencyUnavailable
+from apps.registry.events import (
+    emit_assignment_created,
+    emit_issued_document_event,
+    emit_validation,
+)
 from apps.registry.models import (
     Assignment,
     Decision,
     Document,
     DocumentType,
     Driver,
+    IssuedDocument,
+    IssuedDocumentAction,
+    IssuedDocumentAudit,
+    IssuedDocumentStatus,
+    IssuedDocumentType,
     Owner,
     Status,
     ValidationAudit,
@@ -34,6 +54,10 @@ from apps.registry.storage import cleanup_failed_upload, validate_upload
 
 UNSET = object()
 ACTIVE_DOCUMENT_STATUSES = (Status.PENDING, Status.ACTIVE)
+DEMO_TEMPLATE_VERSION = "demo-v1"
+MAX_IDEMPOTENCY_KEY_LENGTH = 128
+OFFICIAL_TEMPLATE_VERSIONS = {}
+logger = logging.getLogger(__name__)
 
 
 def _require_role(user, roles):
@@ -325,17 +349,27 @@ def validate_registry_object(*, obj, actor, decision, reason=""):
 
 def get_compliance_status(vehicle, at=None):
     documents = list(vehicle.documents.all())
-    if not documents:
+    moment = _as_datetime(at)
+    today = _as_date(at)
+    issued_authorization = any(
+        document.document_type == IssuedDocumentType.OPERATING_AUTHORIZATION
+        and document.status == IssuedDocumentStatus.ISSUED
+        and not document.is_demo
+        and document.revoked_at is None
+        and (document.expires_at is None or document.expires_at > moment)
+        for document in vehicle.issued_documents.all()
+    )
+    if not documents and not issued_authorization:
         return None
     if vehicle.status != Status.ACTIVE:
         return False
-    today = _as_date(at)
     active = [document for document in documents if document.status == Status.ACTIVE]
     if any(document.expires_on < today for document in active):
         return False
-    if not any(
+    has_legacy_authorization = any(
         document.type == DocumentType.OPERATING_PERMIT for document in active
-    ):
+    )
+    if not has_legacy_authorization and not issued_authorization:
         return False
     return True
 
@@ -520,3 +554,382 @@ def update_profile(*, actor, profile, **fields):
         setattr(locked, field, value)
     locked.save(update_fields=[*fields, "updated_at"])
     return locked
+
+
+def _issued_document_policy(document_type):
+    if settings.ISSUED_DOCUMENT_DEMO_MODE:
+        return {
+            "template_version": DEMO_TEMPLATE_VERSION,
+            "is_demo": True,
+            "expires_at": None,
+        }
+
+    rules = settings.ISSUED_DOCUMENT_RULES.get(document_type)
+    if not isinstance(rules, dict) or rules.get("approved") is not True:
+        raise DependencyUnavailable(
+            "Les règles municipales de délivrance ne sont pas configurées."
+        )
+    template_version = rules.get("template_version")
+    if template_version not in OFFICIAL_TEMPLATE_VERSIONS.get(document_type, {}):
+        raise DependencyUnavailable(
+            "Aucun modèle officiel approuvé n'est disponible."
+        )
+    validity_days = rules.get("validity_days")
+    if type(validity_days) is not int or validity_days <= 0:
+        raise DependencyUnavailable(
+            "La durée réglementaire du document n'est pas configurée."
+        )
+    return {
+        "template_version": template_version,
+        "is_demo": False,
+        "expires_at": timezone.now() + timedelta(days=validity_days),
+    }
+
+
+def _issued_document_target(*, document_type, driver_id, vehicle_id):
+    if document_type == IssuedDocumentType.CAPACITY_CERTIFICATE:
+        if driver_id is None or vehicle_id is not None:
+            raise ValidationError(
+                {"target": ["Un certificat de capacité exige uniquement driver_id."]}
+            )
+        driver = (
+            Driver.objects.select_for_update()
+            .select_related("user")
+            .filter(pk=driver_id)
+            .first()
+        )
+        if driver is None:
+            raise NotFound()
+        return driver, None, driver.user
+
+    if document_type == IssuedDocumentType.OPERATING_AUTHORIZATION:
+        if vehicle_id is None or driver_id is not None:
+            raise ValidationError(
+                {"target": ["Une autorisation exige uniquement vehicle_id."]}
+            )
+        vehicle = (
+            Vehicle.objects.select_for_update()
+            .select_related("owner__user")
+            .filter(pk=vehicle_id)
+            .first()
+        )
+        if vehicle is None:
+            raise NotFound()
+        return None, vehicle, vehicle.owner.user
+
+    raise ValidationError({"document_type": ["Type de document inconnu."]})
+
+
+def _require_issued_document_eligibility(
+    *, document_type, driver=None, vehicle=None, beneficiary=None
+):
+    today = timezone.localdate()
+    if (
+        beneficiary is None
+        or not beneficiary.is_active
+        or get_user_role(beneficiary)
+        != (
+            UserRole.DRIVER
+            if document_type == IssuedDocumentType.CAPACITY_CERTIFICATE
+            else UserRole.OWNER
+        )
+    ):
+        raise Conflict()
+
+    if document_type == IssuedDocumentType.CAPACITY_CERTIFICATE:
+        if driver.status != Status.ACTIVE:
+            raise Conflict()
+        eligible = Document.objects.filter(
+            driver=driver,
+            type=DocumentType.DRIVER_LICENSE,
+            status=Status.ACTIVE,
+            expires_on__gte=today,
+        ).exists()
+        if not eligible:
+            raise Conflict()
+        return
+
+    if vehicle.status != Status.ACTIVE or vehicle.owner.status != Status.ACTIVE:
+        raise Conflict()
+    for supporting_type in (DocumentType.INSURANCE, DocumentType.REGISTRATION_CARD):
+        if not Document.objects.filter(
+            vehicle=vehicle,
+            type=supporting_type,
+            status=Status.ACTIVE,
+            expires_on__gte=today,
+        ).exists():
+            raise Conflict()
+
+
+def _issued_document_snapshot(
+    *, document_type, driver=None, vehicle=None
+):
+    if document_type == IssuedDocumentType.CAPACITY_CERTIFICATE:
+        name = " ".join((driver.first_name, driver.last_name)).strip()
+        return {
+            "document_title": IssuedDocumentType.CAPACITY_CERTIFICATE.label,
+            "beneficiary_name": name or "Chauffeur",
+            "driver_name": name or "Chauffeur",
+        }
+
+    name = " ".join((vehicle.owner.first_name, vehicle.owner.last_name)).strip()
+    return {
+        "document_title": IssuedDocumentType.OPERATING_AUTHORIZATION.label,
+        "beneficiary_name": name or "Propriétaire",
+        "registration_number": vehicle.registration_number,
+        "vehicle_type": vehicle.get_type_display(),
+        "declared_zone": vehicle.declared_zone,
+    }
+
+
+def _document_payload_hash(*, document_type, driver_id, vehicle_id):
+    value = json.dumps(
+        {
+            "document_type": document_type,
+            "driver_id": str(driver_id) if driver_id else None,
+            "vehicle_id": str(vehicle_id) if vehicle_id else None,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def enqueue_issued_document_generation(document_id):
+    from apps.registry.tasks import generate_issued_document
+
+    try:
+        generate_issued_document.delay(str(document_id))
+    except (OperationalError, OSError):
+        logger.exception(
+            "Could not enqueue issued-document generation id=%s", document_id
+        )
+
+
+def _retry_issued_document(existing, payload_hash):
+    if existing.payload_hash != payload_hash:
+        raise Conflict()
+    if existing.status == IssuedDocumentStatus.GENERATION_FAILED:
+        existing.status = IssuedDocumentStatus.PENDING_GENERATION
+        existing.generation_error_code = ""
+        existing.generation_started_at = None
+        existing.generation_attempts = 0
+        existing.save(
+            update_fields=(
+                "status",
+                "generation_error_code",
+                "generation_started_at",
+                "generation_attempts",
+                "updated_at",
+            )
+        )
+        IssuedDocumentAudit.objects.create(
+            issued_document=existing,
+            action=IssuedDocumentAction.RETRY,
+            actor=existing.approved_by,
+        )
+    if (
+        existing.status == IssuedDocumentStatus.PENDING_GENERATION
+        and existing.generation_started_at is None
+    ):
+        transaction.on_commit(
+            lambda document_id=existing.pk: enqueue_issued_document_generation(
+                document_id
+            )
+        )
+    return existing, False
+
+
+@transaction.atomic
+def issue_issued_document(
+    *,
+    actor,
+    document_type,
+    driver_id=None,
+    vehicle_id=None,
+    idempotency_key,
+):
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT,))
+    if document_type not in IssuedDocumentType.values:
+        raise ValidationError({"document_type": ["Type de document inconnu."]})
+    if (
+        not isinstance(idempotency_key, str)
+        or not idempotency_key
+        or len(idempotency_key) > MAX_IDEMPOTENCY_KEY_LENGTH
+        or any(ord(character) < 33 or ord(character) > 126 for character in idempotency_key)
+    ):
+        raise ValidationError(
+            {"Idempotency-Key": ["Une clé ASCII de 1 à 128 caractères est requise."]}
+        )
+    policy = _issued_document_policy(document_type)
+    payload_hash = _document_payload_hash(
+        document_type=document_type,
+        driver_id=driver_id,
+        vehicle_id=vehicle_id,
+    )
+    key_hash = hashlib.sha256(idempotency_key.encode()).hexdigest()
+
+    existing = (
+        IssuedDocument.objects.select_for_update()
+        .filter(approved_by=actor, idempotency_key_hash=key_hash)
+        .first()
+    )
+    if existing is not None:
+        return _retry_issued_document(existing, payload_hash)
+
+    driver, vehicle, beneficiary = _issued_document_target(
+        document_type=document_type,
+        driver_id=driver_id,
+        vehicle_id=vehicle_id,
+    )
+    existing = (
+        IssuedDocument.objects.select_for_update()
+        .filter(approved_by=actor, idempotency_key_hash=key_hash)
+        .first()
+    )
+    if existing is not None:
+        return _retry_issued_document(existing, payload_hash)
+    _require_issued_document_eligibility(
+        document_type=document_type,
+        driver=driver,
+        vehicle=vehicle,
+        beneficiary=beneficiary,
+    )
+    target_filter = {"driver": driver} if driver is not None else {"vehicle": vehicle}
+    now = timezone.now()
+    active_documents = IssuedDocument.objects.filter(
+        document_type=document_type,
+        is_demo=policy["is_demo"],
+        **target_filter,
+    ).filter(
+        Q(
+            status__in=(
+                IssuedDocumentStatus.PENDING_GENERATION,
+                IssuedDocumentStatus.GENERATION_FAILED,
+            )
+        )
+        | Q(
+            status=IssuedDocumentStatus.ISSUED,
+            expires_at__isnull=True,
+        )
+        | Q(
+            status=IssuedDocumentStatus.ISSUED,
+            expires_at__gt=now,
+        )
+    )
+    if active_documents.exists():
+        raise Conflict()
+
+    document_id = uuid4()
+    approved_at = timezone.now()
+    verification_id = uuid4()
+    token = sign_issued_document_token(
+        document_id=document_id,
+        verification_id=verification_id,
+        document_type=document_type,
+        approved_at=approved_at,
+    )
+    document = IssuedDocument(
+        id=document_id,
+        reference_number=f"DEMO-{document_id.hex.upper()}",
+        document_type=document_type,
+        driver=driver,
+        vehicle=vehicle,
+        beneficiary=beneficiary,
+        approved_by=actor,
+        approved_at=approved_at,
+        expires_at=policy["expires_at"],
+        template_version=policy["template_version"],
+        snapshot=_issued_document_snapshot(
+            document_type=document_type,
+            driver=driver,
+            vehicle=vehicle,
+        ),
+        verification_id=verification_id,
+        verification_token=token,
+        idempotency_key_hash=key_hash,
+        payload_hash=payload_hash,
+        is_demo=policy["is_demo"],
+    )
+    try:
+        document.save(force_insert=True)
+    except IntegrityError as exc:
+        raise Conflict() from exc
+    IssuedDocumentAudit.objects.create(
+        issued_document=document,
+        action=IssuedDocumentAction.APPROVED,
+        actor=actor,
+    )
+    transaction.on_commit(
+        lambda document_id=document.pk: enqueue_issued_document_generation(
+            document_id
+        )
+    )
+    return document, True
+
+
+@transaction.atomic
+def revoke_issued_document(*, actor, document_id, reason):
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT,))
+    reason = (reason or "").strip()
+    if not reason or len(reason) > 500:
+        raise ValidationError(
+            {"reason": ["Un motif de 1 à 500 caractères est requis."]}
+        )
+    document = IssuedDocument.objects.select_for_update().filter(pk=document_id).first()
+    if document is None:
+        raise NotFound()
+    if document.status == IssuedDocumentStatus.REVOKED:
+        return document
+
+    now = timezone.now()
+    document.status = IssuedDocumentStatus.REVOKED
+    document.revoked_at = now
+    document.revoked_by = actor
+    document.revocation_reason = reason
+    document.generation_started_at = None
+    document.save(
+        update_fields=(
+            "status",
+            "revoked_at",
+            "revoked_by",
+            "revocation_reason",
+            "generation_started_at",
+            "updated_at",
+        )
+    )
+    IssuedDocumentAudit.objects.create(
+        issued_document=document,
+        action=IssuedDocumentAction.REVOKED,
+        actor=actor,
+        reason=reason,
+    )
+    emit_issued_document_event(
+        "issued_document.revoked",
+        document=document,
+        recipient_id=document.beneficiary_id,
+    )
+    return document
+
+
+def verify_issued_document(*, token):
+    try:
+        payload = verify_issued_document_token(token)
+    except TokenError:
+        raise NotFound() from None
+    document = IssuedDocument.objects.filter(
+        pk=payload["jti"],
+        verification_id=payload["sub"],
+        document_type=payload["doc_type"],
+        verification_token=token,
+    ).first()
+    if document is None:
+        raise NotFound()
+    return {
+        "reference_number": document.reference_number,
+        "document_type": document.document_type,
+        "valid": document.is_valid,
+        "status": document.effective_status,
+        "expires_at": document.expires_at,
+        "is_demo": document.is_demo,
+    }

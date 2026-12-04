@@ -6,6 +6,8 @@ from apps.registry.models import (
     Document,
     DocumentType,
     Driver,
+    IssuedDocument,
+    IssuedDocumentType,
     Owner,
     Vehicle,
     VehicleType,
@@ -16,8 +18,10 @@ from apps.registry.services import (
     create_document,
     create_vehicle,
     get_compliance_status,
+    issue_issued_document,
     register_driver,
     register_owner,
+    revoke_issued_document,
     update_assignment,
     update_document,
     update_profile,
@@ -231,3 +235,79 @@ class ValidationSerializer(StrictInputMixin, serializers.Serializer):
                 {"reason": ["Un motif est obligatoire en cas de refus."]}
             )
         return attrs
+
+
+class IssuedDocumentSerializer(serializers.ModelSerializer):
+    driver_id = serializers.UUIDField(read_only=True, allow_null=True)
+    vehicle_id = serializers.UUIDField(read_only=True, allow_null=True)
+    status = serializers.CharField(source="effective_status", read_only=True)
+    is_valid = serializers.BooleanField(read_only=True)
+    download_available = serializers.SerializerMethodField()
+
+    class Meta:
+        model = IssuedDocument
+        fields = (
+            "id",
+            "reference_number",
+            "document_type",
+            "driver_id",
+            "vehicle_id",
+            "status",
+            "approved_at",
+            "issued_at",
+            "expires_at",
+            "template_version",
+            "is_demo",
+            "is_valid",
+            "download_available",
+        )
+        read_only_fields = fields
+
+    def get_download_available(self, obj) -> bool:
+        return bool(obj.pdf_file.name)
+
+
+class IssueIssuedDocumentSerializer(StrictInputMixin, serializers.Serializer):
+    document_type = serializers.ChoiceField(choices=IssuedDocumentType)
+    driver_id = serializers.UUIDField(required=False)
+    vehicle_id = serializers.UUIDField(required=False)
+
+    def validate(self, attrs):
+        document_type = attrs["document_type"]
+        if document_type == IssuedDocumentType.CAPACITY_CERTIFICATE:
+            if "driver_id" not in attrs or "vehicle_id" in attrs:
+                raise serializers.ValidationError(
+                    {"target": ["Indiquer uniquement driver_id pour ce document."]}
+                )
+        elif "vehicle_id" not in attrs or "driver_id" in attrs:
+            raise serializers.ValidationError(
+                {"target": ["Indiquer uniquement vehicle_id pour ce document."]}
+            )
+        return attrs
+
+    def create(self, validated_data):
+        return issue_issued_document(
+            actor=self.context["request"].user,
+            idempotency_key=self.context["idempotency_key"],
+            **validated_data,
+        )
+
+
+class RevokeIssuedDocumentSerializer(StrictInputMixin, serializers.Serializer):
+    reason = serializers.CharField(min_length=1, max_length=500, trim_whitespace=True)
+
+    def create(self, validated_data):
+        return revoke_issued_document(
+            actor=self.context["request"].user,
+            document_id=self.context["document_id"],
+            **validated_data,
+        )
+
+
+class VerifyIssuedDocumentSerializer(serializers.Serializer):
+    reference_number = serializers.CharField()
+    document_type = serializers.ChoiceField(choices=IssuedDocumentType)
+    valid = serializers.BooleanField()
+    status = serializers.CharField()
+    expires_at = serializers.DateTimeField(allow_null=True)
+    is_demo = serializers.BooleanField()

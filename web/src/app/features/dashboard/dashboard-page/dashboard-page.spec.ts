@@ -2,6 +2,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { vi } from 'vitest';
+import { RegistryApiService } from '../../../core/admin/registry-api.service';
+import { AuthSessionService } from '../../../core/auth/auth-session.service';
 import { AnalyticsApiService } from '../../../core/analytics/analytics-api.service';
 import { DashboardPage } from './dashboard-page';
 
@@ -19,6 +21,13 @@ describe('DashboardPage', () => {
     getOverview: ReturnType<typeof vi.fn>;
     getAnomalies: ReturnType<typeof vi.fn>;
     getTraffic: ReturnType<typeof vi.fn>;
+  };
+  const registryApi = {
+    owners: vi.fn().mockReturnValue(of([])),
+    drivers: vi.fn().mockReturnValue(of([])),
+    vehicles: vi.fn().mockReturnValue(of([])),
+    documents: vi.fn().mockReturnValue(of([])),
+    inspections: vi.fn().mockReturnValue(of({ count: 0, next: null, previous: null, results: [] })),
   };
   let fixture: ComponentFixture<DashboardPage>;
 
@@ -47,7 +56,12 @@ describe('DashboardPage', () => {
 
     await TestBed.configureTestingModule({
       imports: [DashboardPage],
-      providers: [provideRouter([]), { provide: AnalyticsApiService, useValue: api }],
+      providers: [
+        provideRouter([]),
+        { provide: AnalyticsApiService, useValue: api },
+        { provide: RegistryApiService, useValue: registryApi },
+        { provide: AuthSessionService, useValue: { account: { role: 'ADMIN' } } },
+      ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(DashboardPage);
@@ -55,9 +69,13 @@ describe('DashboardPage', () => {
   });
 
   it('loads the three endpoints for the selected period and renders the analytics', () => {
-    expect(api.getOverview).toHaveBeenCalledWith(period);
-    expect(api.getAnomalies).toHaveBeenCalledWith(period);
-    expect(api.getTraffic).toHaveBeenCalledWith(period);
+    const selectedPeriod = expect.objectContaining({
+      from: expect.any(String),
+      to: expect.any(String),
+    });
+    expect(api.getOverview).toHaveBeenCalledWith(selectedPeriod, '');
+    expect(api.getAnomalies).toHaveBeenCalledWith(selectedPeriod);
+    expect(api.getTraffic).toHaveBeenCalledWith(selectedPeriod, '');
 
     const content = fixture.nativeElement.textContent as string;
     expect(content).toContain('Parc actif');

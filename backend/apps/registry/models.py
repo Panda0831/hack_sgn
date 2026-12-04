@@ -4,8 +4,14 @@ from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
 from django.db.models.functions import Lower, Upper
+from django.utils import timezone
 
-from apps.registry.storage import document_upload_to, photo_upload_to, private_storage
+from apps.registry.storage import (
+    document_upload_to,
+    issued_document_upload_to,
+    photo_upload_to,
+    private_storage,
+)
 
 
 class Status(models.TextChoices):
@@ -26,6 +32,24 @@ class DocumentType(models.TextChoices):
     REGISTRATION_CARD = "REGISTRATION_CARD", "Carte grise"
     DRIVER_LICENSE = "DRIVER_LICENSE", "Permis de conduire"
     OTHER = "OTHER", "Autre"
+
+
+class IssuedDocumentType(models.TextChoices):
+    CAPACITY_CERTIFICATE = "CAPACITY_CERTIFICATE", "Certificat de capacité"
+    OPERATING_AUTHORIZATION = "OPERATING_AUTHORIZATION", "Autorisation d’exploitation"
+
+
+class IssuedDocumentStatus(models.TextChoices):
+    PENDING_GENERATION = "PENDING_GENERATION", "En attente de génération"
+    ISSUED = "ISSUED", "Généré"
+    GENERATION_FAILED = "GENERATION_FAILED", "Échec de génération"
+    REVOKED = "REVOKED", "Révoqué"
+
+
+class IssuedDocumentAction(models.TextChoices):
+    APPROVED = "APPROVED", "Décision de délivrance"
+    RETRY = "RETRY", "Reprise de génération"
+    REVOKED = "REVOKED", "Révoqué"
 
 
 class Decision(models.TextChoices):
@@ -192,6 +216,181 @@ class Document(TimestampedModel):
             ),
             models.Index(
                 fields=["expires_on", "status"], name="registry_document_expiry_idx"
+            ),
+        ]
+
+
+class IssuedDocument(TimestampedModel):
+    reference_number = models.CharField(max_length=64, unique=True)
+    document_type = models.CharField(max_length=32, choices=IssuedDocumentType)
+    driver = models.ForeignKey(
+        Driver,
+        on_delete=models.PROTECT,
+        related_name="issued_documents",
+        null=True,
+        blank=True,
+    )
+    vehicle = models.ForeignKey(
+        Vehicle,
+        on_delete=models.PROTECT,
+        related_name="issued_documents",
+        null=True,
+        blank=True,
+    )
+    beneficiary = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="received_issued_documents",
+    )
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="approved_issued_documents",
+    )
+    approved_at = models.DateTimeField()
+    issued_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(
+        max_length=24,
+        choices=IssuedDocumentStatus,
+        default=IssuedDocumentStatus.PENDING_GENERATION,
+    )
+    pdf_file = models.FileField(
+        upload_to=issued_document_upload_to,
+        storage=private_storage,
+        blank=True,
+    )
+    template_version = models.CharField(max_length=32)
+    snapshot = models.JSONField()
+    checksum_sha256 = models.CharField(max_length=64, blank=True, default="")
+    verification_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    verification_token = models.TextField(null=True, blank=True, unique=True)
+    idempotency_key_hash = models.CharField(max_length=64)
+    payload_hash = models.CharField(max_length=64)
+    is_demo = models.BooleanField(default=False)
+    generation_attempts = models.PositiveSmallIntegerField(default=0)
+    generation_started_at = models.DateTimeField(null=True, blank=True)
+    generation_error_code = models.CharField(max_length=64, blank=True, default="")
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="revoked_issued_documents",
+        null=True,
+        blank=True,
+    )
+    revocation_reason = models.CharField(max_length=500, blank=True, default="")
+
+    class Meta(TimestampedModel.Meta):
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(status__in=IssuedDocumentStatus.values),
+                name="registry_issued_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        document_type=IssuedDocumentType.CAPACITY_CERTIFICATE,
+                        driver__isnull=False,
+                        vehicle__isnull=True,
+                    )
+                    | Q(
+                        document_type=IssuedDocumentType.OPERATING_AUTHORIZATION,
+                        driver__isnull=True,
+                        vehicle__isnull=False,
+                    )
+                ),
+                name="registry_issued_type_target_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(revoked_at__isnull=True, revoked_by__isnull=True)
+                | Q(revoked_at__isnull=False, revoked_by__isnull=False),
+                name="registry_issued_revocation_complete",
+            ),
+            models.UniqueConstraint(
+                fields=("approved_by", "idempotency_key_hash"),
+                name="registry_issued_idempotency_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=("driver", "document_type", "is_demo"),
+                condition=Q(
+                    driver__isnull=False,
+                    status__in=(
+                        IssuedDocumentStatus.PENDING_GENERATION,
+                        IssuedDocumentStatus.GENERATION_FAILED,
+                    ),
+                ),
+                name="registry_issued_driver_active_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=("vehicle", "document_type", "is_demo"),
+                condition=Q(
+                    vehicle__isnull=False,
+                    status__in=(
+                        IssuedDocumentStatus.PENDING_GENERATION,
+                        IssuedDocumentStatus.GENERATION_FAILED,
+                    ),
+                ),
+                name="registry_issued_vehicle_active_uniq",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=("driver", "document_type", "status", "expires_at"),
+                name="reg_issued_drv_stat_exp_idx",
+            ),
+            models.Index(
+                fields=("vehicle", "document_type", "status", "expires_at"),
+                name="reg_issued_veh_stat_exp_idx",
+            ),
+            models.Index(
+                fields=("status", "generation_started_at"),
+                name="reg_issued_generation_idx",
+            ),
+        ]
+
+    @property
+    def effective_status(self):
+        if (
+            self.status == IssuedDocumentStatus.ISSUED
+            and self.expires_at is not None
+            and self.expires_at <= timezone.now()
+        ):
+            return "EXPIRED"
+        return self.status
+
+    @property
+    def is_valid(self):
+        return (
+            not self.is_demo
+            and self.status == IssuedDocumentStatus.ISSUED
+            and self.revoked_at is None
+            and (self.expires_at is None or self.expires_at > timezone.now())
+        )
+
+
+class IssuedDocumentAudit(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    issued_document = models.ForeignKey(
+        IssuedDocument,
+        on_delete=models.PROTECT,
+        related_name="audit_entries",
+    )
+    action = models.CharField(max_length=8, choices=IssuedDocumentAction)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="issued_document_audits",
+    )
+    reason = models.CharField(max_length=500, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("created_at", "id")
+        indexes = [
+            models.Index(
+                fields=("issued_document", "created_at"),
+                name="reg_issued_audit_date_idx",
             ),
         ]
 
