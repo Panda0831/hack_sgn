@@ -1,5 +1,6 @@
 """Réglages Django — optimisés pour un usage local de hackathon."""
 
+import json
 import os
 from pathlib import Path
 
@@ -119,13 +120,31 @@ LOGOUT_REDIRECT_URL = "core:landing"
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
+    "filters": {
+        "redact_issued_document_token": {
+            "()": "apps.core.logging_filters.RedactIssuedDocumentTokenFilter",
+        },
+    },
     "handlers": {
-        "console": {"class": "logging.StreamHandler"},
+        "console": {
+            "class": "logging.StreamHandler",
+            "filters": ["redact_issued_document_token"],
+        },
     },
     "loggers": {
         "apps.core": {
             "handlers": ["console"],
             "level": "INFO",
+            "propagate": False,
+        },
+        "django.server": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "django.request": {
+            "handlers": ["console"],
+            "level": "WARNING",
             "propagate": False,
         },
     },
@@ -157,6 +176,10 @@ SPECTACULAR_SETTINGS = {
     "ENUM_NAME_OVERRIDES": {
         "HealthStatus": ["ok"],
         "RegistryStatus": "apps.registry.models.Status",
+        "DocumentTypeEnum": "apps.registry.models.DocumentType",
+        "IssuedDocumentTypeEnum": "apps.registry.models.IssuedDocumentType",
+        "AccountRoleEnum": "apps.accounts.models.UserRole",
+        "PublicRegistrationRoleEnum": ["OWNER", "DRIVER"],
     },
     "SWAGGER_UI_DIST": "SIDECAR",
     "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
@@ -167,6 +190,10 @@ CELERY_BEAT_SCHEDULE = {
     "notifications-expiry-reminders-daily": {
         "task": "apps.notifications.tasks.send_daily_expiry_reminders",
         "schedule": crontab(hour=7, minute=0),
+    },
+    "issued-documents-generation-reconciliation": {
+        "task": "apps.registry.tasks.reconcile_issued_document_generations",
+        "schedule": crontab(minute="*/1"),
     },
 }
 
@@ -181,3 +208,15 @@ CONTROL_INSPECTION_FUTURE_SKEW_SECONDS = int(
 )
 GEMINI_KEY = os.environ.get("GEMINI_KEY", "")
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+ISSUED_DOCUMENT_DEMO_MODE = os.environ.get(
+    "ISSUED_DOCUMENT_DEMO_MODE", "0"
+) == "1"
+ISSUED_DOCUMENT_RULES = json.loads(
+    os.environ.get("ISSUED_DOCUMENT_RULES_JSON", "{}")
+)
+if not isinstance(ISSUED_DOCUMENT_RULES, dict):
+    raise ValueError("ISSUED_DOCUMENT_RULES_JSON must be a JSON object.")
+ISSUED_DOCUMENT_VERIFY_BASE_URL = os.environ.get(
+    "ISSUED_DOCUMENT_VERIFY_BASE_URL", ""
+).rstrip("/")
+ISSUED_DOCUMENT_MAX_GENERATION_ATTEMPTS = 4

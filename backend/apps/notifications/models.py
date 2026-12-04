@@ -12,6 +12,12 @@ class NotificationType(models.TextChoices):
     ANOMALY_DETECTED = "ANOMALY_DETECTED", "Anomalie suspectée"
     REPORT_READY = "REPORT_READY", "Rapport disponible"
     DOCUMENT_EXPIRING = "DOCUMENT_EXPIRING", "Document proche de l'échéance"
+    ISSUED_DOCUMENT_READY = "ISSUED_DOCUMENT_READY", "Document administratif disponible"
+    ISSUED_DOCUMENT_REVOKED = "ISSUED_DOCUMENT_REVOKED", "Document administratif révoqué"
+    ISSUED_DOCUMENT_GENERATION_FAILED = (
+        "ISSUED_DOCUMENT_GENERATION_FAILED",
+        "Échec de génération du document administratif",
+    )
 
 
 class Notification(models.Model):
@@ -21,7 +27,7 @@ class Notification(models.Model):
         on_delete=models.CASCADE,
         related_name="notifications",
     )
-    type = models.CharField(max_length=32, choices=NotificationType)
+    type = models.CharField(max_length=40, choices=NotificationType)
     message = models.CharField(max_length=280)
     reference_id = models.UUIDField(null=True, blank=True)
     deduplication_key = models.CharField(max_length=255)

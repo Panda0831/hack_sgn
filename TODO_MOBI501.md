@@ -100,9 +100,11 @@ Légende :
 
 - [ ] Installer Expo Camera et implémenter le double scan réel
 - [ ] Vérifier localement signature, révocation, statut et échéances
-- [ ] Installer Expo Location et capturer le point GPS du contrôle
-- [ ] Installer SQLite pour le cache minimal et la file hors ligne
-- [ ] Consommer `sync/pull/` avant les contrôles
+- [ ] Installer Expo Location et capturer le point GPS réel du contrôle
+- [x] Persister la file hors ligne avec Expo SecureStore
+- [x] Consommer `sync/pull/` avant les contrôles et conserver le snapshot dans SecureStore
+- [x] Ajouter un repli de vérification QR depuis le cache, les clés publiques et les révocations
+- [x] Fournir une position GPS de démonstration dans `ControlDraft.location`
 - [ ] Synchroniser `sync/push/` à la reconnexion avec reprise contrôlée
 - [ ] Remplacer les contrôles fictifs par un parcours réel QR + GPS
 - [ ] Ajouter le formulaire et la file hors ligne des signalements

@@ -28,6 +28,8 @@ REGISTER = reverse("accounts_api:register")
 LOGIN = reverse("accounts_api:login")
 REFRESH = reverse("accounts_api:refresh")
 ME = reverse("accounts_api:me")
+ADMIN_USERS = reverse("accounts_api:admin-users")
+ADMIN_USER_DETAIL = "/api/v1/auth/admin/users/{id}/"
 PASSWORD = "Case-file 5813 violet!"
 
 
@@ -243,7 +245,16 @@ def test_openapi_contract_and_methods(client):
     client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(root)}")
     schema = client.get(reverse("core_api:schema")).json()
     accounts = {url: path for url, path in schema["paths"].items() if "/auth/" in url}
-    assert set(accounts) == {REGISTER, LOGIN, REFRESH, ME}
+    assert set(accounts) == {
+        REGISTER,
+        LOGIN,
+        REFRESH,
+        ME,
+        ADMIN_USERS,
+        ADMIN_USER_DETAIL,
+    }
+    assert set(accounts[ADMIN_USERS]) == {"get", "post"}
+    assert set(accounts[ADMIN_USER_DETAIL]) == {"get", "put", "patch", "delete"}
     for url, method in [(REGISTER, "post"), (LOGIN, "post"), (REFRESH, "post"), (ME, "get")]:
         assert list(accounts[url]) == [method]
         wrong_method = client.post if method == "get" else client.get

@@ -1,19 +1,38 @@
-from drf_spectacular.utils import extend_schema
+from uuid import UUID
+
+from django.core.exceptions import SuspiciousFileOperation
+from django.db.models import Q
+from django.http import FileResponse
+from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import generics, status
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import SAFE_METHODS
 from rest_framework.response import Response
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
 from apps.accounts.models import UserRole
 from apps.core.api import ErrorSerializer
+from apps.core.errors import Conflict, DependencyUnavailable
 from apps.core.pagination import StandardPagination
-from apps.registry.models import Document, Driver, Owner, Vehicle
+from apps.registry.models import (
+    Document,
+    Driver,
+    IssuedDocumentStatus,
+    IssuedDocumentType,
+    Owner,
+    Vehicle,
+)
 from apps.registry.permissions import RegistryPermission
 from apps.registry.selectors import (
     assignments_for,
     documents_for,
     drivers_for,
+    issued_document_for,
+    issued_documents_for,
     owners_for,
     vehicles_for,
     writable_assignments_for,
@@ -31,15 +50,19 @@ from apps.registry.serializers import (
     DocumentUpdateSerializer,
     DriverCreateSerializer,
     DriverSerializer,
+    IssuedDocumentSerializer,
+    IssueIssuedDocumentSerializer,
     OwnerCreateSerializer,
     OwnerSerializer,
     ProfileUpdateSerializer,
+    RevokeIssuedDocumentSerializer,
     ValidationSerializer,
     VehicleCreateSerializer,
     VehicleSerializer,
     VehicleUpdateSerializer,
+    VerifyIssuedDocumentSerializer,
 )
-from apps.registry.services import validate_registry_object
+from apps.registry.services import validate_registry_object, verify_issued_document
 
 READ_ROLES = (
     UserRole.OWNER,
@@ -55,7 +78,16 @@ ERROR_RESPONSES = {
     403: ErrorSerializer,
     404: ErrorSerializer,
     409: ErrorSerializer,
+    429: ErrorSerializer,
+    503: ErrorSerializer,
 }
+
+ISSUED_DOCUMENT_READ_ROLES = (
+    UserRole.OWNER,
+    UserRole.DRIVER,
+    UserRole.MUNICIPAL_AGENT,
+)
+ISSUED_DOCUMENT_VERIFY_ROLES = (UserRole.POLICE, UserRole.MUNICIPAL_AGENT)
 
 
 class ReadOutputMixin:
@@ -496,3 +528,240 @@ class AssignmentDetailView(ReadOutputMixin, generics.RetrieveUpdateAPIView):
     )
     def patch(self, request, *args, **kwargs):
         return super().partial_update(request, *args, **kwargs)
+
+
+class IssuedDocumentListView(generics.ListAPIView):
+    permission_classes = (RegistryPermission,)
+    read_roles = ISSUED_DOCUMENT_READ_ROLES
+    write_roles = ()
+    serializer_class = IssuedDocumentSerializer
+    pagination_class = StandardPagination
+    http_method_names = ["get"]
+
+    def get_queryset(self):
+        parameters = self.request.query_params
+        allowed = {
+            "page",
+            "page_size",
+            "document_type",
+            "status",
+            "driver_id",
+            "vehicle_id",
+        }
+        unknown = set(parameters) - allowed
+        if unknown:
+            raise ValidationError(
+                {field: ["Filtre non pris en charge."] for field in sorted(unknown)}
+            )
+
+        queryset = issued_documents_for(self.request.user)
+        document_type = parameters.get("document_type")
+        if document_type:
+            if document_type not in IssuedDocumentType.values:
+                raise ValidationError(
+                    {"document_type": ["Type de document inconnu."]}
+                )
+            queryset = queryset.filter(document_type=document_type)
+
+        document_status = parameters.get("status")
+        if document_status:
+            statuses = (*IssuedDocumentStatus.values, "EXPIRED")
+            if document_status not in statuses:
+                raise ValidationError({"status": ["Statut inconnu."]})
+            if document_status == "EXPIRED":
+                queryset = queryset.filter(
+                    status=IssuedDocumentStatus.ISSUED,
+                    expires_at__lte=timezone.now(),
+                )
+            elif document_status == IssuedDocumentStatus.ISSUED:
+                queryset = queryset.filter(
+                    status=document_status,
+                ).filter(
+                    Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now())
+                )
+            else:
+                queryset = queryset.filter(status=document_status)
+
+        for field in ("driver_id", "vehicle_id"):
+            value = parameters.get(field)
+            if value:
+                try:
+                    target_id = UUID(value)
+                except (TypeError, ValueError) as exc:
+                    raise ValidationError({field: ["UUID invalide."]}) from exc
+                queryset = queryset.filter(**{field[:-3]: target_id})
+        return queryset.order_by("-created_at", "id")
+
+    @extend_schema(
+        tags=["registry"],
+        parameters=[
+            OpenApiParameter("document_type", str, OpenApiParameter.QUERY),
+            OpenApiParameter("status", str, OpenApiParameter.QUERY),
+            OpenApiParameter("driver_id", OpenApiTypes.UUID, OpenApiParameter.QUERY),
+            OpenApiParameter("vehicle_id", OpenApiTypes.UUID, OpenApiParameter.QUERY),
+        ],
+        responses={200: IssuedDocumentSerializer(many=True), **ERROR_RESPONSES},
+    )
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+
+class IssueIssuedDocumentView(APIView):
+    permission_classes = (RegistryPermission,)
+    write_roles = (UserRole.MUNICIPAL_AGENT,)
+    http_method_names = ["post"]
+
+    @extend_schema(
+        tags=["registry"],
+        parameters=[
+            OpenApiParameter(
+                "Idempotency-Key",
+                str,
+                OpenApiParameter.HEADER,
+                required=True,
+                description="Clé ASCII visible de 1 à 128 caractères.",
+            ),
+        ],
+        request=IssueIssuedDocumentSerializer,
+        responses={
+            202: IssuedDocumentSerializer,
+            200: IssuedDocumentSerializer,
+            **ERROR_RESPONSES,
+        },
+        description=(
+            "Décision explicite d’un agent municipal. L’émission reste un spécimen "
+            "non officiel tant que les règles et modèles municipaux ne sont pas approuvés."
+        ),
+    )
+    def post(self, request):
+        serializer = IssueIssuedDocumentSerializer(
+            data=request.data,
+            context={
+                "request": request,
+                "idempotency_key": request.headers.get("Idempotency-Key"),
+            },
+        )
+        serializer.is_valid(raise_exception=True)
+        document, created = serializer.save()
+        return Response(
+            IssuedDocumentSerializer(document).data,
+            status=status.HTTP_202_ACCEPTED if created else status.HTTP_200_OK,
+        )
+
+
+class IssuedDocumentDetailView(APIView):
+    permission_classes = (RegistryPermission,)
+    read_roles = ISSUED_DOCUMENT_READ_ROLES
+    write_roles = ()
+    http_method_names = ["get"]
+
+    @extend_schema(
+        tags=["registry"],
+        responses={200: IssuedDocumentSerializer, **ERROR_RESPONSES},
+    )
+    def get(self, request, pk):
+        document = issued_document_for(user=request.user, document_id=pk)
+        if document is None:
+            raise NotFound()
+        return Response(IssuedDocumentSerializer(document).data)
+
+
+class IssuedDocumentDownloadView(APIView):
+    permission_classes = (RegistryPermission,)
+    read_roles = ISSUED_DOCUMENT_READ_ROLES
+    write_roles = ()
+    http_method_names = ["get"]
+
+    @extend_schema(
+        tags=["registry"],
+        responses={
+            200: OpenApiResponse(
+                response=OpenApiTypes.BINARY,
+                description="PDF privé, téléchargé en pièce jointe.",
+            ),
+            **ERROR_RESPONSES,
+        },
+    )
+    def get(self, request, pk):
+        document = issued_document_for(user=request.user, document_id=pk)
+        if document is None:
+            raise NotFound()
+        if not document.pdf_file.name:
+            raise Conflict("Le document PDF n’est pas encore disponible.")
+        try:
+            if not document.pdf_file.storage.exists(document.pdf_file.name):
+                raise DependencyUnavailable("Le fichier PDF privé est introuvable.")
+            file_object = document.pdf_file.open("rb")
+        except (OSError, SuspiciousFileOperation) as exc:
+            raise DependencyUnavailable("Le stockage PDF est indisponible.") from exc
+
+        response = FileResponse(
+            file_object,
+            as_attachment=True,
+            filename=f"{document.reference_number}.pdf",
+            content_type="application/pdf",
+        )
+        response["Cache-Control"] = "no-store"
+        response["Referrer-Policy"] = "no-referrer"
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Security-Policy"] = "sandbox"
+        response["Vary"] = "Authorization"
+        return response
+
+
+class IssuedDocumentRevokeView(APIView):
+    permission_classes = (RegistryPermission,)
+    write_roles = (UserRole.MUNICIPAL_AGENT,)
+    http_method_names = ["post"]
+
+    @extend_schema(
+        tags=["registry"],
+        request=RevokeIssuedDocumentSerializer,
+        responses={200: IssuedDocumentSerializer, **ERROR_RESPONSES},
+    )
+    def post(self, request, pk):
+        serializer = RevokeIssuedDocumentSerializer(
+            data=request.data,
+            context={"request": request, "document_id": pk},
+        )
+        serializer.is_valid(raise_exception=True)
+        document = serializer.save()
+        return Response(IssuedDocumentSerializer(document).data)
+
+
+class IssuedDocumentVerifyThrottle(SimpleRateThrottle):
+    scope = "issued_document_verify"
+    rate = "60/hour"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {
+            "scope": self.scope,
+            "ident": self.get_ident(request),
+        }
+
+
+class IssuedDocumentVerifyView(APIView):
+    permission_classes = (RegistryPermission,)
+    read_roles = ISSUED_DOCUMENT_VERIFY_ROLES
+    write_roles = ()
+    throttle_classes = (IssuedDocumentVerifyThrottle,)
+    http_method_names = ["get"]
+
+    @extend_schema(
+        tags=["registry"],
+        responses={
+            200: VerifyIssuedDocumentSerializer,
+            **ERROR_RESPONSES,
+        },
+        description=(
+            "Vérifie le jeton signé puis l’état actuel en base. "
+            "Une réponse de spécimen ne constitue jamais une validation légale."
+        ),
+    )
+    def get(self, request, token):
+        response = Response(verify_issued_document(token=token))
+        response["Cache-Control"] = "no-store"
+        response["Referrer-Policy"] = "no-referrer"
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Vary"] = "Authorization"
+        return response

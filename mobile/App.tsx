@@ -32,6 +32,8 @@ import {
 import { mockDriver, mockVehicle } from './src/mockData';
 import { createQueuedControl, formatControlDate, simulateAcknowledgement } from './src/mockControlService';
 import { pushControl } from './src/controlService';
+import { pullAndCacheSyncSnapshot, verifyQrTokens } from './src/syncService';
+import { loadControlQueue, saveControlQueue } from './src/syncQueue';
 import { TukTukRide } from './src/TukTukRide';
 import { colors, radius, spacing, typeScale } from './src/theme';
 import {
@@ -105,6 +107,9 @@ function AppContent() {
     restoreControlAgentSession()
       .then((account) => {
         if (active) setAgent(account);
+        if (account) {
+          void pullAndCacheSyncSnapshot().catch(() => undefined);
+        }
       })
       .catch((error: unknown) => {
         if (active) setAuthError(error instanceof Error ? error.message : 'Impossible de restaurer la session.');
@@ -116,6 +121,22 @@ function AppContent() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    loadControlQueue()
+      .then((savedQueue) => {
+        if (active) setQueue(savedQueue);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    void saveControlQueue(queue).catch(() => undefined);
+  }, [queue]);
 
   useEffect(() => {
     if (!agent) return;
@@ -202,6 +223,7 @@ function AppContent() {
     try {
       const account = await loginControlAgent(email, password);
       setAgent(account);
+      void pullAndCacheSyncSnapshot().catch(() => undefined);
       setShowTransitionRide(true);
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : 'La connexion a échoué. Réessaie.');
@@ -257,6 +279,17 @@ function AppContent() {
   function scanDemoDriver() {
     runWithTukTuk('Lecture de la carte conducteur…', () => {
       setDriver(mockDriver);
+      if (mockVehicle.qrToken && mockDriver.qrToken) {
+        void verifyQrTokens(mockVehicle.qrToken, mockDriver.qrToken)
+          .then(setVerification)
+          .catch(() => setVerification({
+            result: 'UNKNOWN',
+            source: 'offline_cache',
+            checkedAt: new Date().toISOString(),
+            reasonCodes: ['COMPLIANCE_UNKNOWN'],
+            assignmentStatus: 'UNKNOWN',
+          }));
+      }
       navigate('result');
     });
   }

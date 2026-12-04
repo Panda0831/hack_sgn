@@ -76,6 +76,10 @@
       <span>Au</span>
       <input type="date" formControlName="to" [min]="periodForm.controls.from.value" />
     </label>
+    <label>
+      <span>Zone (API analytics)</span>
+      <input type="search" formControlName="zone" placeholder="Toutes les zones" />
+    </label>
     <button type="submit">Actualiser</button>
   </form>
 
@@ -307,6 +311,78 @@
       }
     </section>
   </div>
+
+  <section
+    class="registry-summary"
+    aria-labelledby="registry-summary-title"
+    [attr.aria-busy]="registryLoading()"
+  >
+    <div class="section-heading">
+      <div>
+        <h2 id="registry-summary-title">Registre municipal</h2>
+        <p>Totaux actuellement exposés par les API du registre</p>
+      </div>
+      <a routerLink="/registre">Ouvrir le registre</a>
+    </div>
+    @if (registryLoading()) {
+      <div class="message-state" role="status">
+        <span class="loading-mark" aria-hidden="true"></span>Chargement des totaux du registre…
+      </div>
+    } @else if (registryError()) {
+      <div class="message-state message-state--error" role="alert">
+        <span>{{ registryError() }}</span>
+        <button type="button" (click)="loadRegistrySummary()">Réessayer</button>
+      </div>
+    } @else if (registrySummary(); as data) {
+      <div class="registry-kpis">
+        <article>
+          <span>Véhicules enregistrés</span><strong>{{ formatNumber(data.vehicles) }}</strong
+          ><small
+            >{{ formatNumber(data.tukTuks) }} tuk-tuk ·
+            {{ formatNumber(data.cycloPousses) }} cyclo-pousse</small
+          >
+        </article>
+        <article>
+          <span>Propriétaires</span><strong>{{ formatNumber(data.owners) }}</strong>
+        </article>
+        <article>
+          <span>Chauffeurs</span><strong>{{ formatNumber(data.drivers) }}</strong>
+        </article>
+        <article>
+          <span>Dossiers en attente</span><strong>{{ formatNumber(data.pending) }}</strong>
+        </article>
+        <article>
+          <span>Documents valides</span><strong>{{ formatNumber(data.validDocuments) }}</strong>
+        </article>
+        <article>
+          <span>Documents expirés</span><strong>{{ formatNumber(data.expiredDocuments) }}</strong>
+        </article>
+        <article>
+          <span>Contrôles enregistrés</span><strong>{{ formatNumber(data.inspections) }}</strong>
+        </article>
+      </div>
+      <div class="registry-summary-notes">
+        @if (data.issuedDocuments !== null) {
+          <p>
+            Certificats et autorisations délivrés :
+            <strong>{{ formatNumber(data.issuedDocuments) }}</strong>.
+          </p>
+        } @else {
+          <p>
+            Les certificats et autorisations délivrés ne sont pas consultables pour ce rôle selon
+            les permissions actuelles.
+          </p>
+        }
+        <p>
+          Pas d’API disponible pour les signalements, les activités récentes ou une évolution
+          temporelle. Le filtre de zone ne concerne que les indicateurs analytics compatibles; le
+          filtre par type n’est pas exposé par ces endpoints.
+        </p>
+      </div>
+    } @else {
+      <div class="message-state">Aucun total du registre disponible.</div>
+    }
+  </section>
 
   <section class="analytics-entry" aria-labelledby="analytics-entry-title">
     <div>

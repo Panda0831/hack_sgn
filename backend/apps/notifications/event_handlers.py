@@ -5,7 +5,12 @@ from apps.accounts.models import User, UserRole
 from apps.control.models import Inspection
 from apps.notifications.models import NotificationType
 from apps.notifications.services import create_notification
-from apps.registry.models import Assignment, Document
+from apps.registry.models import (
+    Assignment,
+    Document,
+    IssuedDocument,
+    IssuedDocumentStatus,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +22,9 @@ SUPPORTED_EVENT_TYPES = frozenset(
         "inspection.created",
         "anomaly.detected",
         "report.ready",
+        "issued_document.ready",
+        "issued_document.revoked",
+        "issued_document.generation_failed",
     )
 )
 
@@ -203,6 +211,46 @@ def _report_event(event_id, payload):
     )
 
 
+def _issued_document_event(event_id, event_type, payload):
+    document_id = _uuid(payload.get("issued_document_id"), "issued_document_id")
+    document = IssuedDocument.objects.filter(pk=document_id).first()
+    if document is None:
+        raise InvalidNotificationEvent("Issued document does not exist")
+    recipient_id = _uuid(payload.get("recipient_id"), "recipient_id")
+
+    if event_type == "issued_document.ready":
+        expected_recipient = document.beneficiary_id
+        expected_status = IssuedDocumentStatus.ISSUED
+        notification_type = NotificationType.ISSUED_DOCUMENT_READY
+        message = "Votre document administratif est disponible."
+    elif event_type == "issued_document.revoked":
+        expected_recipient = document.beneficiary_id
+        expected_status = IssuedDocumentStatus.REVOKED
+        notification_type = NotificationType.ISSUED_DOCUMENT_REVOKED
+        message = "Le statut de votre document administratif a été mis à jour."
+    else:
+        expected_recipient = document.approved_by_id
+        expected_status = IssuedDocumentStatus.GENERATION_FAILED
+        notification_type = NotificationType.ISSUED_DOCUMENT_GENERATION_FAILED
+        message = "La génération d’un document administratif nécessite une reprise."
+
+    if (
+        recipient_id != expected_recipient
+        or document.status != expected_status
+    ):
+        raise InvalidNotificationEvent("Issued-document event does not match state")
+    recipient = User.objects.filter(pk=recipient_id, is_active=True).first()
+    if recipient is None:
+        return 0
+    return _notification(
+        event_id=event_id,
+        recipient=recipient,
+        notification_type=notification_type,
+        message=message,
+        reference_id=document.pk,
+    )
+
+
 def consume_domain_event(event):
     event_type = event.get("event_type")
     if event_type not in SUPPORTED_EVENT_TYPES:
@@ -223,4 +271,10 @@ def consume_domain_event(event):
         return _anomaly_event(event_id, payload)
     if event_type == "report.ready":
         return _report_event(event_id, payload)
+    if event_type in {
+        "issued_document.ready",
+        "issued_document.revoked",
+        "issued_document.generation_failed",
+    }:
+        return _issued_document_event(event_id, event_type, payload)
     return 0

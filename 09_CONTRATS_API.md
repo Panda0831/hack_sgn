@@ -1164,6 +1164,99 @@ Réponse :
 }
 ```
 
+## registry — documents administratifs délivrés
+
+Ces routes sont une extension approuvée de l’API v2.1. Elles sont distinctes des
+justificatifs `/documents/` : une validation de profil ou de justificatif ne
+constitue jamais une décision de délivrance. Les modèles et règles municipaux
+officiels n’étant pas fournis, seule l’émission explicitement configurée en mode
+démonstration est disponible ; elle porte « SPÉCIMEN — NON OFFICIEL » et `is_demo`
+à `true`, avec `valid` toujours `false`. L’émission officielle répond 503 tant que
+des règles et un modèle approuvés ne sont pas configurés.
+
+Objet direct :
+```json
+{
+  "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "reference_number": "DEMO-AAAAAAAAAAAA4AAA8AAAAAAAAAAAAAAA",
+  "document_type": "CAPACITY_CERTIFICATE",
+  "driver_id": "22222222-2222-4222-8222-222222222222",
+  "vehicle_id": null,
+  "status": "PENDING_GENERATION",
+  "approved_at": "2026-12-04T06:00:00Z",
+  "issued_at": null,
+  "expires_at": null,
+  "template_version": "demo-v1",
+  "is_demo": true,
+  "is_valid": false,
+  "download_available": false
+}
+```
+
+### POST `/issued-documents/issue/` — 202 (200 pour une répétition idempotente)
+Accès : `MUNICIPAL_AGENT` seulement ; jamais `ADMIN`, `DECISION_MAKER`, `OWNER`,
+`DRIVER` ou `POLICE`. Une habilitation géographique n’existe pas dans le modèle
+de rôles actuel : l’agent municipal agit sur le périmètre municipal global.
+En-tête obligatoire `Idempotency-Key` : 1–128 caractères ASCII visibles. Même
+acteur, clé et charge utile renvoient le même objet ; clé rejouée avec une autre
+charge utile : 409. Une nouvelle clé ne permet pas de doubler un document en
+cours ou non expiré. Une reprise d’échec est déclenchée par rejeu autorisé de la
+même clé.
+
+Entrée : `{"document_type":"CAPACITY_CERTIFICATE","driver_id":"<uuid>"}`
+ou `{"document_type":"OPERATING_AUTHORIZATION","vehicle_id":"<uuid>"}`.
+Tout autre champ (notamment acteur, statut, dates ou bénéficiaire) est refusé.
+Les prérequis de démonstration vérifient un profil actif et les justificatifs
+existants requis, sans exiger l’autorisation administrative qu’on cherche à
+délivrer.
+
+### GET `/issued-documents/` — 200
+Accès : `OWNER` et `DRIVER` pour leurs propres documents délivrés ; `MUNICIPAL_AGENT`
+pour le périmètre municipal. Pagination `count,next,previous,results`.
+Filtres optionnels : `document_type`, `status` (incluant l’état calculé `EXPIRED`),
+`driver_id`, `vehicle_id`, `page`, `page_size`. `is_valid` est calculé à la lecture ;
+un spécimen ou document expiré/révoqué ne peut jamais être présenté valide.
+
+### GET `/issued-documents/{id}/` — 200
+Accès : mêmes droits objet que la liste. Un objet hors périmètre est 404.
+
+### GET `/issued-documents/{id}/download/` — 200
+Accès : bénéficiaire autorisé ou `MUNICIPAL_AGENT`. Réponse `application/pdf`,
+`Content-Disposition: attachment`, `Cache-Control: no-store`; 409 si la génération
+n’est pas terminée et 503 si le stockage privé est indisponible. Les documents
+historiques générés restent téléchargeables par les mêmes bénéficiaires après
+expiration ou révocation. Aucun lien `MEDIA_URL` n’est émis.
+
+### GET `/issued-documents/verify/{token}/` — 200
+Accès : `POLICE` et `MUNICIPAL_AGENT` seulement ; jeton inconnu, altéré ou non
+correspondant à l’enregistrement : 404 générique sans PII. La signature Ed25519
+et l’état courant en base sont tous deux vérifiés ; le QR des documents délivrés
+est distinct des QR chauffeur/véhicule. Réponse minimale :
+```json
+{
+  "reference_number": "DEMO-AAAAAAAAAAAA4AAA8AAAAAAAAAAAAAAA",
+  "document_type": "CAPACITY_CERTIFICATE",
+  "valid": false,
+  "status": "ISSUED",
+  "expires_at": null,
+  "is_demo": true
+}
+```
+Réponse `Cache-Control: no-store`, `Referrer-Policy: no-referrer`; limite de
+60 requêtes par heure et par IP. Une vérification hors ligne ou cache périmé
+n’est pas une confirmation de révocation en temps réel.
+
+### POST `/issued-documents/{id}/revoke/` — 200
+Accès : `MUNICIPAL_AGENT` seulement. Entrée `{"reason":"Motif administratif"}`
+(1–500 caractères). Révocation auditée et idempotente ; notification ciblée au
+bénéficiaire. Un worker en course ne peut pas ressusciter un document révoqué.
+
+Les erreurs suivent le format commun : 400 entrée/clé invalide, 401 absence
+d’authentification, 403 rôle interdit, 404 ressource absente/hors périmètre ou
+jeton invalide, 409 conflit d’éligibilité/idempotence/PDF en attente, 429 limite
+de vérification, 503 clé de signature, configuration réglementaire ou stockage
+indisponible.
+
 ## Validation contractuelle
 Les routes additionnelles (révocation, détail historique, lectures et PATCH) sont proposées pour rendre le MVP utilisable. Confirmer avant implémentation. Les actions validate renvoient le même objet avec statut ACTIVE ou REJECTED. Pour QR déjà émis, GET récupère le QR actif ; POST peut renvoyer 409. Les réponses de synchronisation et vérification peuvent contenir UNKNOWN et des codes de raison. Les résultats IA varient mais respectent le schéma ; aucun résultat métier ne doit être inventé. Générer le schéma OpenAPI réel et vérifier chaque exemple par tests DRF. Swagger UI `/api/docs/` renvoie HTML 200, non JSON.
 Le cache de 24 h, les champs exacts, les rôles détaillés et les règles de validation sont des propositions à confirmer.

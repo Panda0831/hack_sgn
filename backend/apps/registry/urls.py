@@ -42,6 +42,36 @@ urlpatterns = [
         name="document-validate",
     ),
     path(
+        "issued-documents/issue/",
+        api.IssueIssuedDocumentView.as_view(),
+        name="issued-document-issue",
+    ),
+    path(
+        "issued-documents/verify/<str:token>/",
+        api.IssuedDocumentVerifyView.as_view(),
+        name="issued-document-verify",
+    ),
+    path(
+        "issued-documents/",
+        api.IssuedDocumentListView.as_view(),
+        name="issued-document-list",
+    ),
+    path(
+        "issued-documents/<uuid:pk>/download/",
+        api.IssuedDocumentDownloadView.as_view(),
+        name="issued-document-download",
+    ),
+    path(
+        "issued-documents/<uuid:pk>/revoke/",
+        api.IssuedDocumentRevokeView.as_view(),
+        name="issued-document-revoke",
+    ),
+    path(
+        "issued-documents/<uuid:pk>/",
+        api.IssuedDocumentDetailView.as_view(),
+        name="issued-document-detail",
+    ),
+    path(
         "assignments/",
         api.AssignmentListCreateView.as_view(),
         name="assignment-list",

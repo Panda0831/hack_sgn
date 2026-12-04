@@ -104,6 +104,26 @@ def sign_token(*, qr_id, subject_id, subject_type, issued_at):
         "iat": issued_at.astimezone(UTC).isoformat(),
         "kid": key.kid,
     }
+    return _sign_payload(payload, key)
+
+
+def sign_issued_document_token(
+    *, document_id, verification_id, document_type, approved_at
+):
+    key = active_key()
+    payload = {
+        "v": 1,
+        "jti": str(document_id),
+        "sub": str(verification_id),
+        "typ": "ISSUED_DOCUMENT",
+        "doc_type": str(document_type),
+        "iat": approved_at.astimezone(UTC).isoformat(),
+        "kid": key.kid,
+    }
+    return _sign_payload(payload, key)
+
+
+def _sign_payload(payload, key):
     payload_b64 = _b64e(
         json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
     )
@@ -113,6 +133,26 @@ def sign_token(*, qr_id, subject_id, subject_type, issued_at):
 
 
 def verify_token(token):
+    payload = _verify_signed_payload(token)
+    if payload.get("typ") not in {"VEHICLE", "DRIVER"}:
+        raise TokenError("INVALID_TOKEN")
+    _validate_common_payload(payload)
+    return payload
+
+
+def verify_issued_document_token(token):
+    payload = _verify_signed_payload(token)
+    if (
+        payload.get("typ") != "ISSUED_DOCUMENT"
+        or payload.get("doc_type")
+        not in {"CAPACITY_CERTIFICATE", "OPERATING_AUTHORIZATION"}
+    ):
+        raise TokenError("INVALID_TOKEN")
+    _validate_common_payload(payload)
+    return payload
+
+
+def _verify_signed_payload(token):
     if not isinstance(token, str) or len(token) > 4096:
         raise TokenError("INVALID_TOKEN")
     parts = token.split(".")
@@ -143,15 +183,16 @@ def verify_token(token):
     except (ValueError, TypeError) as exc:
         raise TokenError("INVALID_TOKEN") from exc
 
+    return payload
+
+
+def _validate_common_payload(payload):
     for field in ("jti", "sub"):
         try:
             UUID(str(payload.get(field)))
         except (TypeError, ValueError) as exc:
             raise TokenError("INVALID_TOKEN") from exc
-    if payload.get("typ") not in {"VEHICLE", "DRIVER"}:
-        raise TokenError("INVALID_TOKEN")
     try:
         datetime.fromisoformat(str(payload.get("iat")))
     except (TypeError, ValueError) as exc:
         raise TokenError("INVALID_TOKEN") from exc
-    return payload

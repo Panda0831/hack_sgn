@@ -596,6 +596,68 @@ app-dashboard-page {
 .traffic__dot--cyclo {
   background: #54746c;
 }
+.registry-summary {
+  margin-top: 24px;
+  padding: 21px 0;
+  border-top: 1px solid #e9dfd5;
+  border-bottom: 1px solid #e9dfd5;
+}
+.registry-summary > .section-heading > a {
+  flex: none;
+  color: var(--color-teal-dark);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.registry-summary > .section-heading > a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.registry-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 15px;
+}
+.registry-kpis article {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  padding: 13px 14px;
+  border: 1px solid #e9dfd5;
+  border-radius: 9px;
+  background: #fff;
+}
+.registry-kpis article > span {
+  color: #66564a;
+  font-size: 11px;
+}
+.registry-kpis article strong {
+  color: var(--color-ink);
+  font-family: var(--font-display);
+  font-size: 25px;
+  font-weight: 650;
+  letter-spacing: -0.05em;
+  line-height: 1;
+}
+.registry-kpis article small {
+  color: #998979;
+  font-size: 10px;
+}
+.registry-summary-notes {
+  display: grid;
+  gap: 5px;
+  margin-top: 12px;
+  color: #77695e;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.registry-summary-notes p {
+  margin: 0;
+}
+.registry-summary-notes strong {
+  color: var(--color-ink);
+}
 .message-state {
   min-height: 130px;
   display: flex;
@@ -672,6 +734,9 @@ app-dashboard-page {
 }
 @media (max-width: 850px) {
   .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .registry-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .kpi--lead {

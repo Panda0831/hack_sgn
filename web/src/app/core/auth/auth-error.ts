@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { AdminAccessDeniedError } from './auth-api.service';
+import { AdminAccessDeniedError, WorkspaceAccessDeniedError } from './auth-api.service';
 import { ApiErrorBody } from './auth.models';
 
 export function authFieldError(error: unknown, field: string): string | null {
@@ -24,6 +24,9 @@ export function authErrorMessage(
 ): string {
   if (error instanceof AdminAccessDeniedError) {
     return 'Ce compte est réservé à un autre espace. Seuls les administrateurs peuvent se connecter ici.';
+  }
+  if (error instanceof WorkspaceAccessDeniedError) {
+    return 'Cet espace est réservé aux comptes administrateur, agent municipal et décideur municipal.';
   }
   if (!(error instanceof HttpErrorResponse)) {
     return 'Une erreur inattendue est survenue. Réessayez.';
