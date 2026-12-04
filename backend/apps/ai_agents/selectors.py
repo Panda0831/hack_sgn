@@ -4,7 +4,7 @@ from apps.ai_agents.models import AgentRun
 from apps.control.models import Inspection
 from apps.mobility.models import Shift
 from apps.registry.models import Assignment, Document, Driver, Status, Vehicle
-from apps.registry.selectors import vehicles_for
+from apps.registry.selectors import drivers_for, vehicles_for
 from apps.registry.services import find_duplicate_records
 
 
@@ -32,6 +32,24 @@ def document_for_review(document_id):
         .filter(pk=document_id)
         .first()
     )
+
+
+def dossier_for_review(*, actor, entity_type, entity_id):
+    if entity_type == "DRIVER":
+        return (
+            drivers_for(actor)
+            .prefetch_related("documents", "assignments__vehicle__documents")
+            .filter(pk=entity_id)
+            .first()
+        )
+    if entity_type == "VEHICLE":
+        return (
+            vehicles_for(actor)
+            .prefetch_related("assignments__driver__documents")
+            .filter(pk=entity_id)
+            .first()
+        )
+    return None
 
 
 def record_evidence_for(reference_id):

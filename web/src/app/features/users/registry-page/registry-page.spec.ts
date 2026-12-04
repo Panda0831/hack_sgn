@@ -129,9 +129,30 @@ describe('RegistryPage', () => {
     target_type: 'VEHICLE',
     target_id: activeVehicle.id,
     inspection_id: null,
+    context_vehicle_id: activeVehicle.id,
+    context_driver_id: null,
+    observed_at: '2026-12-04T10:00:00Z',
     reason_code: 'FALSIFICATION',
     description: 'Le document présenté semble altéré.',
     location: { type: 'Point', coordinates: [47.5, -18.9] },
+    fraud_analysis_status: 'READY',
+    fraud_severity: 'MEDIUM',
+    fraud_analysis: {
+      answer: 'Une pièce administrative est à vérifier.',
+      findings: [
+        {
+          code: 'DOCUMENT_COMPLIANCE',
+          severity: 'MEDIUM',
+          title: 'Pièces à vérifier',
+          detail: 'Vérifier les documents du véhicule.',
+        },
+      ],
+      limitations: ['Aucune décision automatique n’a été prise.'],
+    },
+    contact_details: {
+      driver: null,
+      owner: { name: 'Propriétaire Test', phone: '+261340000000' },
+    },
     status: 'IN_REVIEW',
     assigned_to_id: 'admin-1',
     decision: '',
@@ -651,6 +672,13 @@ describe('RegistryPage', () => {
     const element = fixture.nativeElement as HTMLElement;
     expect(element.textContent).toContain('Signalements administratifs');
     expect(element.textContent).toContain('Le document présenté semble altéré.');
+    expect(element.textContent).toContain('MobiFraud');
+    expect(element.textContent).toContain('Pièces à vérifier');
+    expect(element.textContent).toContain('jamais une conclusion de fraude');
+    const ownerCallLink = Array.from(element.querySelectorAll('a')).find((link) =>
+      link.textContent?.includes('Appeler le propriétaire'),
+    );
+    expect(ownerCallLink?.getAttribute('href')).toBe('tel:+261340000000');
     expect(element.querySelector('.tabs')).toBeNull();
 
     Array.from(element.querySelectorAll('button'))

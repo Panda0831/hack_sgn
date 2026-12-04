@@ -377,10 +377,42 @@
                     >{{ report.location.coordinates[1] }},
                     {{ report.location.coordinates[0] }}</small
                   >
+                  <div class="fraud-analysis">
+                    <strong>
+                      MobiFraud · {{ fraudAnalysisStatusLabel(report.fraud_analysis_status) }}
+                    </strong>
+                    <span
+                      class="fraud-severity"
+                      [class.fraud-medium]="report.fraud_severity === 'MEDIUM'"
+                      [class.fraud-high]="report.fraud_severity === 'HIGH' || report.fraud_severity === 'CRITICAL'"
+                    >
+                      Priorité : {{ fraudSeverityLabel(report.fraud_severity) }}
+                    </span>
+                    @if (report.fraud_analysis.answer) {
+                      <small>{{ report.fraud_analysis.answer }}</small>
+                    }
+                    @for (finding of report.fraud_analysis.findings ?? []; track finding.code) {
+                      <small><b>{{ finding.title }} :</b> {{ finding.detail }}</small>
+                    }
+                    <small class="fraud-disclaimer">
+                      Indices d’aide à l’examen, jamais une conclusion de fraude.
+                    </small>
+                  </div>
                 </td>
                 <td>
                   {{ reportTargetLabel(report.target_type) }}
                   <small>{{ report.target_id }}</small>
+                  <small>Contrôle observé · {{ date(report.observed_at) }}</small>
+                  @if (report.contact_details?.driver; as driverContact) {
+                    <a class="contact-link" [href]="'tel:' + driverContact.phone">
+                      Appeler le chauffeur · {{ driverContact.name || driverContact.phone }}
+                    </a>
+                  }
+                  @if (report.contact_details?.owner; as ownerContact) {
+                    <a class="contact-link" [href]="'tel:' + ownerContact.phone">
+                      Appeler le propriétaire · {{ ownerContact.name || ownerContact.phone }}
+                    </a>
+                  }
                 </td>
                 <td>{{ date(report.created_at) }}</td>
                 <td>

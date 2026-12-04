@@ -280,6 +280,7 @@ class Document(TimestampedModel):
     type = models.CharField(max_length=32, choices=DocumentType)
     expires_on = models.DateField()
     file = models.FileField(upload_to=document_upload_to, storage=private_storage)
+    file_checksum_sha256 = models.CharField(max_length=64, blank=True, default="", db_index=True)
     status = models.CharField(max_length=16, choices=Status, default=Status.PENDING)
     uploaded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

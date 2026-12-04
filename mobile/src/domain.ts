@@ -63,6 +63,10 @@ export type QueuedReport = {
   description: string;
   location: { type: 'Point'; coordinates: [number, number] };
   inspection_id: string | null;
+  context_vehicle_id?: string | null;
+  context_driver_id?: string | null;
+  observed_at?: string;
+  fraud_run_id?: string | null;
   evidence: ReportEvidenceFile[];
   report_id?: string;
   syncState: 'pending' | 'accepted';

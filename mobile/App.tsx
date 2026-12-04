@@ -52,9 +52,11 @@ import {
   markNotificationRead,
   pullSyncSnapshot,
   pushAuthorityReport,
+  analyzeFraud,
   uploadAuthorityReportEvidence,
   verifyQR,
   type Inspection,
+  type FraudAnalysis,
   type NotificationItem,
   type TrafficCount,
 } from './src/policeService';
@@ -90,6 +92,7 @@ function AppContent() {
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [driver, setDriver] = useState<Driver | null>(null);
   const [verification, setVerification] = useState<ScanVerification | undefined>(undefined);
+  const [fraudAnalysis, setFraudAnalysis] = useState<FraudAnalysis | undefined>(undefined);
   const [vehicleTokenInput, setVehicleTokenInput] = useState('');
   const [driverTokenInput, setDriverTokenInput] = useState('');
   const [infractions, setInfractions] = useState<InfractionCode[]>([]);
@@ -318,6 +321,7 @@ function AppContent() {
     setVehicle(null);
     setDriver(null);
     setVerification(undefined);
+    setFraudAnalysis(undefined);
     setVehicleTokenInput('');
     setDriverTokenInput('');
     setInfractions([]);
@@ -358,6 +362,44 @@ function AppContent() {
     setLoadingLabel('Vérification des QR…');
     try {
       const result = await verifyQR(vehicle.qrToken ?? '', signedToken);
+      setLoadingLabel('Analyse des anomalies…');
+      let coordinates: { longitude: number; latitude: number } | undefined;
+      try {
+        const permission = await Location.requestForegroundPermissionsAsync();
+        if (permission.granted) {
+          const position = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          });
+          coordinates = {
+            longitude: position.coords.longitude,
+            latitude: position.coords.latitude,
+          };
+        }
+      } catch {
+        coordinates = undefined;
+      }
+      try {
+        const analysis = await analyzeFraud({
+          vehicle_token: vehicle.qrToken ?? '',
+          driver_token: signedToken,
+          observed_at: result.checked_at,
+          ...coordinates,
+        });
+        setFraudAnalysis(analysis);
+      } catch {
+        setFraudAnalysis({
+          id: null,
+          status: 'UNAVAILABLE',
+          answer: 'L’analyse MobiFraud est indisponible. Le contrôle QR reste valide.',
+          severity: 'NONE',
+          findings: [],
+          sources: [],
+          limitations: [
+            'L’analyse n’a pas pu être produite pendant le scan.',
+            'Vous pouvez joindre le contrôle à un signalement pour une analyse ultérieure.',
+          ],
+        });
+      }
       const registeredVehicle = result.vehicle_id
         ? syncSnapshot?.vehicles.find((item) => item.id === result.vehicle_id)
         : undefined;
@@ -421,6 +463,18 @@ function AppContent() {
           setVehicle(localVehicle);
           setDriver(localDriver);
           setVerification(local.verification);
+          setFraudAnalysis({
+            id: null,
+            status: 'UNAVAILABLE',
+            answer: 'Analyse MobiFraud indisponible hors ligne.',
+            severity: 'NONE',
+            findings: [],
+            sources: [],
+            limitations: [
+              'Le scan hors ligne ne peut pas consulter les anomalies récentes du registre.',
+              'Les signalements synchronisés seront analysés côté serveur.',
+            ],
+          });
           navigate('result');
           return;
         } catch (localError) {
@@ -590,7 +644,19 @@ function AppContent() {
 
   function startReport() {
     setReportTargetType('VEHICLE');
-    setReportReason('DOCUMENT');
+    const findingCodes = new Set(fraudAnalysis?.findings.map((finding) => finding.code) ?? []);
+    setReportReason(
+      findingCodes.has('POSSIBLE_QR_COPY') || findingCodes.has('QR_INTEGRITY')
+        ? 'QR'
+        : findingCodes.has('DUPLICATE_CIN')
+          || findingCodes.has('DUPLICATE_VEHICLE_NUMBER')
+          || findingCodes.has('REUSED_DOCUMENT_FILE')
+          ? 'DUPLICATE'
+          : findingCodes.has('ASSOCIATION_MISMATCH')
+            || findingCodes.has('OVERLAPPING_ASSIGNMENT')
+          ? 'ASSOCIATION'
+          : 'DOCUMENT',
+    );
     setReportDescription('');
     setReportEvidence([]);
     navigate('newReport');
@@ -639,6 +705,7 @@ function AppContent() {
   }
 
   async function submitAuthorityReport() {
+    if (!vehicle || !driver) return;
     const target = reportTargetType === 'VEHICLE' ? vehicle : driver;
     if (!target?.id || target.id.startsWith('pending-') || target.id === 'unknown-driver') {
       Alert.alert('Cible à vérifier', 'Un QR du registre doit être scanné avant de créer le signalement.');
@@ -662,6 +729,10 @@ function AppContent() {
         description: reportDescription.trim(),
         location: { type: 'Point', coordinates: [position.coords.longitude, position.coords.latitude] },
         inspection_id: null,
+        context_vehicle_id: vehicle.id.startsWith('pending-') ? null : vehicle.id,
+        context_driver_id: driver.id === 'unknown-driver' ? null : driver.id,
+        observed_at: verification?.checkedAt ?? new Date().toISOString(),
+        fraud_run_id: fraudAnalysis?.status === 'SUCCEEDED' ? fraudAnalysis.id : null,
         evidence: reportEvidence,
         syncState: 'pending',
         evidenceSyncState: reportEvidence.length ? 'pending' : 'accepted',
@@ -744,6 +815,7 @@ function AppContent() {
                 vehicle={vehicle}
                 driver={driver}
                 verification={verification}
+                fraudAnalysis={fraudAnalysis}
                 onRescan={() => navigate('scanVehicle')}
                 onContinue={() => navigate('newControl')}
                 onReport={vehicle.qrToken && driver.qrToken ? startReport : undefined}
@@ -755,6 +827,7 @@ function AppContent() {
                 onTargetType={setReportTargetType}
                 vehicleLabel={vehicle.plate || vehicle.code}
                 driverLabel={driver.displayName}
+                fraudAnalysis={fraudAnalysis}
                 reason={reportReason}
                 onReason={setReportReason}
                 description={reportDescription}
@@ -1084,6 +1157,7 @@ function AuthorityReportScreen({
   onTargetType,
   vehicleLabel,
   driverLabel,
+  fraudAnalysis,
   reason,
   onReason,
   description,
@@ -1099,6 +1173,7 @@ function AuthorityReportScreen({
   onTargetType: (value: ReportTargetType) => void;
   vehicleLabel: string;
   driverLabel: string;
+  fraudAnalysis?: FraudAnalysis;
   reason: ReportReasonCode;
   onReason: (value: ReportReasonCode) => void;
   description: string;
@@ -1115,6 +1190,24 @@ function AuthorityReportScreen({
     <Text style={styles.pageEyebrow}>Signalement · sécurisé et hors ligne</Text>
     <Text style={styles.pageTitle}>Décrire un fait observé</Text>
     <Text style={styles.pageSubtitle}>Le signalement sera transmis à la mairie. Il ne suspend ni ne sanctionne automatiquement la personne visée.</Text>
+    {fraudAnalysis ? (
+      <View style={[styles.queueItem, { gap: spacing.xs }]}>
+        <Text style={styles.queueItemTitle}>
+          Analyse MobiFraud · {fraudAnalysis.status === 'SUCCEEDED' ? 'jointe' : 'à compléter'}
+        </Text>
+        <Text style={styles.queueItemMeta}>
+          Priorité indicative : {fraudAnalysis.severity}
+        </Text>
+        <Text style={styles.queueItemMeta}>
+          {fraudAnalysis.status === 'SUCCEEDED'
+            ? 'La mairie recevra les indices et les recommandations.'
+            : 'Le serveur tentera l’analyse après synchronisation.'}
+        </Text>
+        <Text style={styles.queueItemMeta}>
+          Une alerte constitue une piste à vérifier, pas une conclusion de fraude.
+        </Text>
+      </View>
+    ) : null}
     <Text style={styles.sectionTitle}>Cible du signalement</Text>
     {(['VEHICLE', 'DRIVER'] as const).map((type) => {
       const selected = targetType === type;

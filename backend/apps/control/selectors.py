@@ -31,6 +31,14 @@ def authority_reports_for(user):
         "document",
         "assignment",
         "inspection",
+        "context_vehicle__owner",
+        "context_driver",
+        "inspection__vehicle__owner",
+        "inspection__driver",
+        "assignment__vehicle__owner",
+        "assignment__driver",
+        "document__vehicle__owner",
+        "document__driver",
     ).prefetch_related("evidence")
     if role == UserRole.POLICE:
         return queryset.filter(reporter=user)

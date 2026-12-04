@@ -95,6 +95,14 @@ def _validate_file(upload):
         raise ValidationError({"file": exc.messages}) from exc
 
 
+def _file_sha256(upload):
+    digest = hashlib.sha256()
+    for chunk in upload.chunks():
+        digest.update(chunk)
+    upload.seek(0)
+    return digest.hexdigest()
+
+
 def _validate_period(starts_at, ends_at):
     if ends_at is not None and ends_at <= starts_at:
         raise ValidationError({"ends_at": ["La fin doit suivre le début."]})
@@ -313,10 +321,11 @@ def create_document(*, actor, type, expires_on, file, owner_id=None,
             raise NotFound()
         vehicle = None
     extension = _validate_file(file)
+    file_checksum_sha256 = _file_sha256(file)
     file.name = f"upload{extension}"
     document = Document(
         owner=owner, vehicle=vehicle, driver=driver, type=type, expires_on=expires_on,
-        file=file, uploaded_by=actor,
+        file=file, file_checksum_sha256=file_checksum_sha256, uploaded_by=actor,
     )
     try:
         with cleanup_failed_upload(document.file), transaction.atomic():
@@ -338,6 +347,7 @@ def update_document(*, actor, document, expires_on=None, file=None):
     previous_file = document.file.name
     if file is not None:
         extension = _validate_file(file)
+        document.file_checksum_sha256 = _file_sha256(file)
         file.name = f"upload{extension}"
         document.file = file
     try:
@@ -527,21 +537,9 @@ def get_compliance_status(vehicle, at=None):
     return required.issubset(valid_types)
 
 
-def get_vehicle_compliance_reasons(vehicle, at=None):
-    today = _as_date(at)
-    if vehicle.status != Status.ACTIVE:
-        return ["VEHICLE_INACTIVE"]
-    if _has_valid_issued_authorization(vehicle, at=at):
-        return []
-    if vehicle.documents.filter(
-        type=DocumentType.OPERATING_PERMIT,
-        status=Status.ACTIVE,
-        expires_on__gte=today,
-    ).exists():
-        return []
-
-    required = (
-        (
+def get_vehicle_required_document_types(vehicle):
+    if vehicle.type == VehicleType.TUK_TUK:
+        return (
             DocumentType.REGISTRATION_CARD,
             DocumentType.PATENTE,
             DocumentType.PURPLE_CARD,
@@ -552,9 +550,21 @@ def get_vehicle_compliance_reasons(vehicle, at=None):
             DocumentType.PROVISIONAL_LICENSE_2,
             DocumentType.OPERATING_AUTHORIZATION,
         )
-        if vehicle.type == VehicleType.TUK_TUK
-        else (DocumentType.VIGNETTE,)
-    )
+    return (DocumentType.VIGNETTE,)
+
+
+def get_vehicle_document_compliance_reasons(vehicle, at=None):
+    today = _as_date(at)
+    if _has_valid_issued_authorization(vehicle, at=at):
+        return []
+    if vehicle.documents.filter(
+        type=DocumentType.OPERATING_PERMIT,
+        status=Status.ACTIVE,
+        expires_on__gte=today,
+    ).exists():
+        return []
+
+    required = get_vehicle_required_document_types(vehicle)
 
     reasons = []
     for document_type in required:
@@ -583,6 +593,12 @@ def get_vehicle_compliance_reasons(vehicle, at=None):
     return reasons
 
 
+def get_vehicle_compliance_reasons(vehicle, at=None):
+    if vehicle.status != Status.ACTIVE:
+        return ["VEHICLE_INACTIVE"]
+    return get_vehicle_document_compliance_reasons(vehicle, at=at)
+
+
 def get_driver_compliance_status(driver, *, for_vehicle_type=None, at=None):
     today = _as_date(at)
     if driver.status != Status.ACTIVE:
@@ -598,16 +614,28 @@ def get_driver_compliance_status(driver, *, for_vehicle_type=None, at=None):
 
 
 def get_driver_compliance_reasons(driver, *, for_vehicle_type=None, at=None):
-    today = _as_date(at)
     if driver.status != Status.ACTIVE:
         return ["DRIVER_INACTIVE"]
+    return get_driver_document_compliance_reasons(
+        driver,
+        for_vehicle_type=for_vehicle_type,
+        at=at,
+    )
 
+
+def get_driver_required_document_types(*, for_vehicle_type=None):
     required = {DocumentType.IDENTITY_CARD}
     if for_vehicle_type == VehicleType.TUK_TUK:
         required.add(DocumentType.CAPACITY_CERTIFICATE)
+    return tuple(sorted(required))
 
+
+def get_driver_document_compliance_reasons(driver, *, for_vehicle_type=None, at=None):
+    today = _as_date(at)
     reasons = []
-    for document_type in sorted(required):
+    for document_type in get_driver_required_document_types(
+        for_vehicle_type=for_vehicle_type
+    ):
         documents = [document for document in driver.documents.all() if document.type == document_type]
         if not documents:
             reasons.append(f"DOCUMENT_MISSING:{document_type}")

@@ -319,7 +319,10 @@ class AuthorityReportListCreateView(generics.ListAPIView):
         serializer.is_valid(raise_exception=True)
         report, result = serializer.save()
         return Response(
-            AuthorityReportSerializer(report).data,
+            AuthorityReportSerializer(
+                report,
+                context={"request": request},
+            ).data,
             status=status.HTTP_201_CREATED if result == "ACCEPTED" else status.HTTP_200_OK,
         )
 
@@ -378,7 +381,10 @@ class AuthorityReportEvidenceView(APIView):
         serializer.is_valid(raise_exception=True)
         report, created_count = serializer.save()
         return Response(
-            AuthorityReportSerializer(report).data,
+            AuthorityReportSerializer(
+                report,
+                context={"request": request},
+            ).data,
             status=status.HTTP_201_CREATED if created_count else status.HTTP_200_OK,
         )
 
@@ -426,7 +432,12 @@ class AuthorityReportTakeView(APIView):
             context={"request": request, "report_id": pk},
         )
         serializer.is_valid(raise_exception=True)
-        return Response(AuthorityReportSerializer(serializer.save()).data)
+        return Response(
+            AuthorityReportSerializer(
+                serializer.save(),
+                context={"request": request},
+            ).data
+        )
 
 
 class AuthorityReportDecisionView(APIView):
@@ -446,7 +457,12 @@ class AuthorityReportDecisionView(APIView):
             context={"request": request, "report_id": pk},
         )
         serializer.is_valid(raise_exception=True)
-        return Response(AuthorityReportSerializer(serializer.save()).data)
+        return Response(
+            AuthorityReportSerializer(
+                serializer.save(),
+                context={"request": request},
+            ).data
+        )
 
 
 class SyncPullView(APIView):

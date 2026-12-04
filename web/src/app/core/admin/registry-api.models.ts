@@ -132,9 +132,30 @@ export interface AuthorityReport {
   target_type: 'VEHICLE' | 'DRIVER' | 'OWNER' | 'DOCUMENT' | 'ASSIGNMENT';
   target_id: string;
   inspection_id: string | null;
+  context_vehicle_id: string | null;
+  context_driver_id: string | null;
+  observed_at: string;
   reason_code: string;
   description: string;
   location: { type: 'Point'; coordinates: [number, number] };
+  fraud_analysis_status: 'PENDING' | 'RUNNING' | 'READY' | 'UNAVAILABLE' | 'FAILED';
+  fraud_severity: 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  fraud_analysis: {
+    run_id?: string;
+    answer?: string;
+    sources?: Array<Record<string, unknown>>;
+    limitations?: string[];
+    findings?: Array<{
+      code: string;
+      severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+      title: string;
+      detail: string;
+    }>;
+  };
+  contact_details: {
+    driver: { name: string; phone: string } | null;
+    owner: { name: string; phone: string } | null;
+  } | null;
   status: 'SUBMITTED' | 'IN_REVIEW' | 'CONFIRMED' | 'CLASSIFIED';
   assigned_to_id: string | null;
   decision: 'CONFIRM' | 'CLASSIFY' | '';

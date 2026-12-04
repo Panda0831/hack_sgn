@@ -161,15 +161,6 @@ def operating_permit(vehicle, owner_user, driver):
             status=Status.ACTIVE,
             uploaded_by=owner_user,
         )
-    for document_type in (DocumentType.IDENTITY_CARD, DocumentType.CAPACITY_CERTIFICATE):
-        Document.objects.create(
-            driver=driver,
-            type=document_type,
-            expires_on=timezone.localdate() + timedelta(days=30),
-            file=f"registry/documents/control-driver-{document_type.lower()}.pdf",
-            status=Status.ACTIVE,
-            uploaded_by=owner_user,
-        )
     return permit
 @pytest.fixture
 def driver_identity(driver, driver_user):
