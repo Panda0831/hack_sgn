@@ -98,7 +98,9 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
       ...init,
       headers: {
         Accept: 'application/json',
-        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(init.body && !(typeof FormData !== 'undefined' && init.body instanceof FormData)
+          ? { 'Content-Type': 'application/json' }
+          : {}),
         ...init.headers,
       },
     });

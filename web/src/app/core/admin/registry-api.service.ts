@@ -4,6 +4,7 @@ import { defer, EMPTY, expand, Observable, reduce } from 'rxjs';
 import {
   Assignment,
   AuthorityReport,
+  AuthorityReportEvidenceMetadata,
   DocumentType,
   DriverProfile,
   Inspection,
@@ -169,6 +170,18 @@ export class RegistryApiService {
 
   authorityReports(): Observable<AuthorityReport[]> {
     return this.all<AuthorityReport>('authority-reports');
+  }
+
+  authorityReportEvidence(reportId: string): Observable<AuthorityReportEvidenceMetadata[]> {
+    return this.http.get<AuthorityReportEvidenceMetadata[]>(
+      `${API}/authority-reports/${reportId}/evidence/`,
+    );
+  }
+
+  downloadAuthorityReportEvidence(reportId: string, evidenceId: string): Observable<Blob> {
+    return this.http.get(`${API}/authority-reports/${reportId}/evidence/${evidenceId}/`, {
+      responseType: 'blob',
+    });
   }
 
   takeAuthorityReport(id: string): Observable<AuthorityReport> {

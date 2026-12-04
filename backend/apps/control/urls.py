@@ -67,6 +67,11 @@ urlpatterns = [
         name="authority-report-evidence",
     ),
     path(
+        "authority-reports/<uuid:pk>/evidence/<uuid:evidence_id>/",
+        api.AuthorityReportEvidenceFileView.as_view(),
+        name="authority-report-evidence-file",
+    ),
+    path(
         "authority-reports/<uuid:pk>/take/",
         api.AuthorityReportTakeView.as_view(),
         name="authority-report-take",

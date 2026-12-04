@@ -1,6 +1,8 @@
 import { StatusBar } from 'expo-status-bar';
 import * as Network from 'expo-network';
 import * as Location from 'expo-location';
+import * as ImagePicker from 'expo-image-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,7 +23,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ControlDraft, Driver, InfractionCode, QueuedControl, ScanVerification, Screen, Vehicle } from './src/domain';
+import { ControlDraft, Driver, InfractionCode, QueuedControl, QueuedReport, ReportReasonCode, ReportTargetType, ScanVerification, Screen, Vehicle } from './src/domain';
 import { AgentLoginScreen } from './src/AgentLoginScreen';
 import { ScanResultScreen } from './src/ScanResultScreen';
 import {
@@ -34,7 +36,7 @@ import {
 } from './src/authService';
 import { createQueuedControl, formatControlDate } from './src/mockControlService';
 import { pushControl } from './src/controlService';
-import { loadQueuedControls, loadSyncSnapshot, saveQueuedControl, saveSyncSnapshot } from './src/offlineStore';
+import { loadQueuedControls, loadQueuedReports, loadSyncSnapshot, saveQueuedControl, saveQueuedReport, saveSyncSnapshot } from './src/offlineStore';
 import { verifyOfflinePair } from './src/offlineVerification';
 import { extractSignedQrToken, getSignedQrSubjectType } from './src/qrToken';
 import { notifySyncState, requestSyncNotificationPermission } from './src/syncNotifications';
@@ -49,6 +51,8 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
   pullSyncSnapshot,
+  pushAuthorityReport,
+  uploadAuthorityReportEvidence,
   verifyQR,
   type Inspection,
   type NotificationItem,
@@ -91,6 +95,11 @@ function AppContent() {
   const [infractions, setInfractions] = useState<InfractionCode[]>([]);
   const [note, setNote] = useState('');
   const [queue, setQueue] = useState<QueuedControl[]>([]);
+  const [reportQueue, setReportQueue] = useState<QueuedReport[]>([]);
+  const [reportTargetType, setReportTargetType] = useState<ReportTargetType>('VEHICLE');
+  const [reportReason, setReportReason] = useState<ReportReasonCode>('DOCUMENT');
+  const [reportDescription, setReportDescription] = useState('');
+  const [reportEvidence, setReportEvidence] = useState<QueuedReport['evidence']>([]);
   const [selectedControlId, setSelectedControlId] = useState<string | null>(null);
   const [loadingLabel, setLoadingLabel] = useState<string | null>(null);
   const [showTransitionRide, setShowTransitionRide] = useState(false);
@@ -135,6 +144,7 @@ function AppContent() {
         }
       }).catch(() => undefined),
       loadQueuedControls(agent).then((controls) => active && setQueue(controls)).catch(() => undefined),
+      loadQueuedReports(agent).then((reports) => active && setReportQueue(reports)).catch(() => undefined),
     ]);
     const refreshSnapshot = async () => {
       if (reconnectSyncRef.current) return;
@@ -168,6 +178,13 @@ function AppContent() {
             if (active) setQueue((current) => current.map((item) => item.id === updated.id ? updated : item));
             void notifySyncState('Synchronisation en attente', updated.syncError ?? 'Le contrôle sera réessayé à la prochaine connexion.').catch(() => undefined);
             break;
+          }
+        }
+        const reports = await loadQueuedReports(agent);
+        if (active) setReportQueue(reports);
+        for (const report of reports) {
+          if (report.syncState === 'pending' || report.evidenceSyncState === 'pending') {
+            await syncQueuedReport(report, false);
           }
         }
       } catch {
@@ -294,6 +311,7 @@ function AppContent() {
 
   const selectedControl = queue.find((item) => item.id === selectedControlId) ?? null;
   const pendingCount = queue.filter((item) => item.syncState === 'pending').length;
+  const pendingReportCount = reportQueue.filter((item) => item.syncState === 'pending' || item.evidenceSyncState === 'pending').length;
 
   function startControl() {
     savingRef.current = false;
@@ -537,6 +555,129 @@ function AppContent() {
     }
   }
 
+  async function syncQueuedReport(report: QueuedReport, notify = true) {
+    if (!agent) return;
+    let current = report;
+    try {
+      if (current.syncState === 'pending') {
+        const result = await pushAuthorityReport(current);
+        if ((result.status !== 'ACCEPTED' && result.status !== 'DUPLICATE') || !result.report_id) {
+          current = { ...current, syncError: result.reason_code ?? 'Le serveur a refusé le signalement.' };
+          await saveQueuedReport(agent, current);
+          setReportQueue((items) => items.map((item) => item.client_id === current.client_id ? current : item));
+          return;
+        }
+        current = { ...current, report_id: result.report_id, syncState: 'accepted', syncError: undefined };
+        await saveQueuedReport(agent, current);
+        setReportQueue((items) => items.map((item) => item.client_id === current.client_id ? current : item));
+        if (notify) void notifySyncState('Signalement transmis', 'La mairie a reçu le signalement.').catch(() => undefined);
+      }
+      if (current.report_id && current.evidenceSyncState === 'pending') {
+        await uploadAuthorityReportEvidence(current.report_id, current.evidence);
+        await Promise.all(current.evidence.map((file) => FileSystem.deleteAsync(file.uri, { idempotent: true }).catch(() => undefined)));
+        current = { ...current, evidence: [], evidenceSyncState: 'accepted', syncError: undefined };
+        await saveQueuedReport(agent, current);
+        if (notify) void notifySyncState('Preuves envoyées', 'Le signalement et ses preuves privées sont synchronisés.').catch(() => undefined);
+      }
+      setReportQueue((items) => items.map((item) => item.client_id === current.client_id ? current : item));
+    } catch (error) {
+      current = { ...current, syncError: error instanceof Error ? error.message : 'Échec de synchronisation du signalement.' };
+      await saveQueuedReport(agent, current).catch(() => undefined);
+      setReportQueue((items) => items.map((item) => item.client_id === current.client_id ? current : item));
+      if (notify) void notifySyncState('Signalement en attente', current.syncError ?? 'Il sera renvoyé à la prochaine connexion.').catch(() => undefined);
+    }
+  }
+
+  function startReport() {
+    setReportTargetType('VEHICLE');
+    setReportReason('DOCUMENT');
+    setReportDescription('');
+    setReportEvidence([]);
+    navigate('newReport');
+  }
+
+  function removeReportEvidence(uri: string) {
+    setReportEvidence((items) => items.filter((item) => item.uri !== uri));
+    void FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
+  }
+
+  async function pickReportEvidence() {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Accès aux photos requis', 'Autorisez l’accès aux photos pour joindre une preuve au signalement.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: true,
+      selectionLimit: Math.max(1, 3 - reportEvidence.length),
+      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+      quality: 0.72,
+    });
+    if (result.canceled || !result.assets.length) return;
+    const root = FileSystem.documentDirectory;
+    if (!root) throw new Error('Stockage local indisponible.');
+    const folder = `${root}authority-reports/`;
+    await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
+    const copied = await Promise.all(result.assets.slice(0, 3 - reportEvidence.length).map(async (asset) => {
+      const type = asset.mimeType ?? 'image/jpeg';
+      if (type !== 'image/jpeg' && type !== 'image/png') {
+        throw new Error('Choisissez une photo JPEG ou PNG.');
+      }
+      const extension = type === 'image/png' ? 'png' : 'jpg';
+      const name = `${createUuid()}.${extension}`;
+      const uri = `${folder}${name}`;
+      await FileSystem.copyAsync({ from: asset.uri, to: uri });
+      const info = await FileSystem.getInfoAsync(uri);
+      if (!info.exists || (info.size ?? 0) > 5 * 1024 * 1024) {
+        await FileSystem.deleteAsync(uri, { idempotent: true });
+        throw new Error('Chaque preuve doit faire 5 Mo maximum.');
+      }
+      return { uri, name, type };
+    }));
+    setReportEvidence((current) => [...current, ...copied].slice(0, 3));
+  }
+
+  async function submitAuthorityReport() {
+    const target = reportTargetType === 'VEHICLE' ? vehicle : driver;
+    if (!target?.id || target.id.startsWith('pending-') || target.id === 'unknown-driver') {
+      Alert.alert('Cible à vérifier', 'Un QR du registre doit être scanné avant de créer le signalement.');
+      return;
+    }
+    if (!reportDescription.trim()) {
+      Alert.alert('Description requise', 'Décrivez les faits observés.');
+      return;
+    }
+    if (!agent) return;
+    setLoadingLabel('Obtention de la position…');
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!permission.granted) throw new Error('La position est nécessaire pour enregistrer le signalement.');
+      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const created: QueuedReport = {
+        client_id: createUuid(),
+        target_type: reportTargetType,
+        target_id: target.id,
+        reason_code: reportReason,
+        description: reportDescription.trim(),
+        location: { type: 'Point', coordinates: [position.coords.longitude, position.coords.latitude] },
+        inspection_id: null,
+        evidence: reportEvidence,
+        syncState: 'pending',
+        evidenceSyncState: reportEvidence.length ? 'pending' : 'accepted',
+        createdAt: new Date().toISOString(),
+      };
+      await saveQueuedReport(agent, created);
+      setReportQueue((current) => [created, ...current]);
+      navigate('queue');
+      void syncQueuedReport(created);
+    } catch (error) {
+      Alert.alert('Signalement conservé localement', error instanceof Error ? error.message : 'Impossible d’enregistrer le signalement.');
+    } finally {
+      setLoadingLabel(null);
+    }
+  }
+
   function openControl(control: QueuedControl) {
     setSelectedControlId(control.id);
     navigate('controlDetail');
@@ -580,7 +721,7 @@ function AppContent() {
             {screen === 'home' && (
               <HomeScreen
                 isControlAgent={agent.role === 'POLICE'}
-                pendingCount={pendingCount}
+                pendingCount={pendingCount + pendingReportCount}
                 syncSnapshotAt={syncSnapshotAt}
                 onStart={startControl}
                 onOpenQueue={() => navigate('queue')}
@@ -605,6 +746,25 @@ function AppContent() {
                 verification={verification}
                 onRescan={() => navigate('scanVehicle')}
                 onContinue={() => navigate('newControl')}
+                onReport={vehicle.qrToken && driver.qrToken ? startReport : undefined}
+              />
+            )}
+            {screen === 'newReport' && vehicle && driver && (
+              <AuthorityReportScreen
+                targetType={reportTargetType}
+                onTargetType={setReportTargetType}
+                vehicleLabel={vehicle.plate || vehicle.code}
+                driverLabel={driver.displayName}
+                reason={reportReason}
+                onReason={setReportReason}
+                description={reportDescription}
+                onDescription={setReportDescription}
+                evidence={reportEvidence}
+                onPickEvidence={() => void pickReportEvidence().catch((error) => Alert.alert('Photos indisponibles', error instanceof Error ? error.message : 'Réessaie.'))}
+                onRemoveEvidence={removeReportEvidence}
+                onSubmit={() => void submitAuthorityReport()}
+                onBack={() => navigate('result')}
+                busy={loadingLabel !== null}
               />
             )}
             {screen === 'newControl' && (
@@ -620,8 +780,10 @@ function AppContent() {
             {screen === 'queue' && (
               <QueueScreen
                 queue={queue}
+                reports={reportQueue}
                 onOpen={openControl}
                 onSync={syncControl}
+                onSyncReport={(report) => void syncQueuedReport(report)}
                 onStart={startControl}
               />
             )}
@@ -691,7 +853,7 @@ function HomeScreen({ isControlAgent, pendingCount, syncSnapshotAt, onStart, onO
         <View style={styles.divider} />
         <StatusRow label="Habilitation" value={isControlAgent ? 'Agent de contrôle' : 'Non reconnue'} />
         <View style={styles.divider} />
-        <StatusRow label="Envoi des contrôles" value={pendingCount ? `${pendingCount} en attente` : 'À jour'} valueColor={pendingCount ? colors.warningText : colors.success} />
+        <StatusRow label="Envoi terrain" value={pendingCount ? `${pendingCount} élément(s) en attente` : 'À jour'} valueColor={pendingCount ? colors.warningText : colors.success} />
         <View style={styles.divider} />
         <StatusRow label="Registre local" value={syncSnapshotAt ? formatControlDate(syncSnapshotAt) : 'Pas encore synchronisé'} />
       </View>
@@ -700,16 +862,16 @@ function HomeScreen({ isControlAgent, pendingCount, syncSnapshotAt, onStart, onO
         style={({ pressed }) => [styles.queueCallout, pressed && styles.calloutPressed]}
         onPress={onOpenQueue}
         accessibilityRole="button"
-        accessibilityLabel={pendingCount ? `File d'envoi, ${pendingCount} contrôle en attente` : 'File d’envoi, aucun contrôle en attente'}
+        accessibilityLabel={pendingCount ? `File d'envoi, ${pendingCount} élément(s) en attente` : 'File d’envoi, aucun élément en attente'}
       >
         <AppIcon name="cloud-upload-outline" size={22} />
         <View style={styles.queueCopy}>
           <Text style={styles.queueTitle}>File d’envoi</Text>
-          <Text style={styles.queueSubtitle}>{pendingCount ? `${pendingCount} contrôle${pendingCount > 1 ? 's' : ''} en attente` : 'Aucun contrôle en attente'}</Text>
+          <Text style={styles.queueSubtitle}>{pendingCount ? `${pendingCount} élément${pendingCount > 1 ? 's' : ''} en attente` : 'Aucun élément en attente'}</Text>
         </View>
         <AppIcon name="chevron-forward" size={19} tone="secondary" />
       </Pressable>
-      <DemoNotice text="Les contrôles sont conservés en mémoire et ne sont pas envoyés au serveur." />
+      <DemoNotice text="Les contrôles et signalements restent dans la file locale jusqu’à confirmation du serveur." />
     </>
   );
 }
@@ -907,29 +1069,106 @@ function NewControlScreen({
   );
 }
 
+const reportReasonOptions: Array<{ code: ReportReasonCode; label: string }> = [
+  { code: 'DOCUMENT', label: 'Document' },
+  { code: 'IDENTITY', label: 'Identité' },
+  { code: 'ASSOCIATION', label: 'Association véhicule / chauffeur' },
+  { code: 'QR', label: 'QR code' },
+  { code: 'FALSIFICATION', label: 'Falsification' },
+  { code: 'DUPLICATE', label: 'Doublon' },
+  { code: 'OTHER', label: 'Autre' },
+];
+
+function AuthorityReportScreen({
+  targetType,
+  onTargetType,
+  vehicleLabel,
+  driverLabel,
+  reason,
+  onReason,
+  description,
+  onDescription,
+  evidence,
+  onPickEvidence,
+  onRemoveEvidence,
+  onSubmit,
+  onBack,
+  busy,
+}: {
+  targetType: ReportTargetType;
+  onTargetType: (value: ReportTargetType) => void;
+  vehicleLabel: string;
+  driverLabel: string;
+  reason: ReportReasonCode;
+  onReason: (value: ReportReasonCode) => void;
+  description: string;
+  onDescription: (value: string) => void;
+  evidence: QueuedReport['evidence'];
+  onPickEvidence: () => void;
+  onRemoveEvidence: (uri: string) => void;
+  onSubmit: () => void;
+  onBack: () => void;
+  busy: boolean;
+}) {
+  return <>
+    <BackButton label="Résultat précédent" onPress={onBack} />
+    <Text style={styles.pageEyebrow}>Signalement · sécurisé et hors ligne</Text>
+    <Text style={styles.pageTitle}>Décrire un fait observé</Text>
+    <Text style={styles.pageSubtitle}>Le signalement sera transmis à la mairie. Il ne suspend ni ne sanctionne automatiquement la personne visée.</Text>
+    <Text style={styles.sectionTitle}>Cible du signalement</Text>
+    {(['VEHICLE', 'DRIVER'] as const).map((type) => {
+      const selected = targetType === type;
+      return <Pressable key={type} onPress={() => onTargetType(type)} style={[styles.optionRow, selected && styles.optionRowActive]} accessibilityRole="radio" accessibilityState={{ selected }}>
+        <View style={[styles.checkbox, selected && styles.checkboxActive]}>{selected ? <Text style={styles.checkboxTick}>✓</Text> : null}</View>
+        <View style={styles.optionCopy}><Text style={styles.optionTitle}>{type === 'VEHICLE' ? 'Véhicule' : 'Chauffeur'}</Text><Text style={styles.optionDetail}>{type === 'VEHICLE' ? vehicleLabel : driverLabel}</Text></View>
+      </Pressable>;
+    })}
+    <Text style={[styles.sectionTitle, styles.spacedSection]}>Motif</Text>
+    <View style={{ gap: spacing.xs }}>
+      {reportReasonOptions.map((option) => <Pressable key={option.code} onPress={() => onReason(option.code)} style={[styles.secondaryButton, { alignItems: 'flex-start' }, reason === option.code && styles.optionRowActive]} accessibilityRole="radio" accessibilityState={{ selected: reason === option.code }}><Text style={styles.secondaryButtonText}>{option.label}</Text></Pressable>)}
+    </View>
+    <Text style={[styles.sectionTitle, styles.spacedSection]}>Description des faits</Text>
+    <TextInput style={[styles.noteInput, { minHeight: 120, textAlignVertical: 'top' }]} value={description} onChangeText={onDescription} maxLength={2000} multiline placeholder="Décrivez ce que vous avez constaté, sans supposition." accessibilityLabel="Description du signalement" />
+    <Text style={styles.inputCounter}>{description.length}/2000</Text>
+    <Text style={[styles.sectionTitle, styles.spacedSection]}>Preuves privées · 3 fichiers maximum</Text>
+    <Pressable style={styles.secondaryButton} onPress={onPickEvidence} disabled={busy || evidence.length >= 3} accessibilityRole="button"><Text style={styles.secondaryButtonText}>Ajouter des photos ({evidence.length}/3)</Text></Pressable>
+    {evidence.map((file) => <View key={file.uri} style={[styles.queueItem, { flexDirection: 'row', alignItems: 'center', gap: spacing.md }]}>
+      <Image source={{ uri: file.uri }} style={{ width: 64, height: 64, borderRadius: radius.control }} accessibilityLabel="Aperçu de la preuve" />
+      <Text style={[styles.queueItemMeta, { flex: 1 }]} numberOfLines={1}>{file.name}</Text>
+      <Pressable onPress={() => onRemoveEvidence(file.uri)} accessibilityRole="button" accessibilityLabel="Retirer la preuve"><Text style={{ color: colors.error, padding: spacing.sm }}>Retirer</Text></Pressable>
+    </View>)}
+    <Text style={[styles.pageSubtitle, { marginTop: spacing.md }]}>La position GPS sera jointe au signalement. Le brouillon et les photos restent sur cet appareil jusqu’à leur synchronisation.</Text>
+    <Pressable style={[styles.primaryButton, { marginTop: spacing.md }, busy && { opacity: 0.6 }]} onPress={onSubmit} disabled={busy} accessibilityRole="button"><Text style={styles.primaryButtonText}>{busy ? 'Enregistrement…' : 'Enregistrer le signalement'}</Text></Pressable>
+  </>;
+}
+
 function QueueScreen({
   queue,
+  reports,
   onOpen,
   onSync,
+  onSyncReport,
   onStart,
 }: {
   queue: QueuedControl[];
+  reports: QueuedReport[];
   onOpen: (control: QueuedControl) => void;
   onSync: (id: string) => void;
+  onSyncReport: (report: QueuedReport) => void;
   onStart: () => void;
 }) {
-  const pending = queue.filter((item) => item.syncState === 'pending').length;
+  const pending = queue.filter((item) => item.syncState === 'pending').length + reports.filter((item) => item.syncState === 'pending' || item.evidenceSyncState === 'pending').length;
   return (
     <>
       <Text style={styles.pageEyebrow}>File d’envoi</Text>
-      <Text style={styles.pageTitle}>Contrôles en attente</Text>
-      <Text style={styles.pageSubtitle}>Les contrôles en attente restent sur cet appareil et repartent à la reconnexion.</Text>
+      <Text style={styles.pageTitle}>File terrain</Text>
+      <Text style={styles.pageSubtitle}>Les contrôles, signalements et preuves restent sur cet appareil et repartent à la reconnexion.</Text>
       <View style={styles.queueSummary}>
         <View><Text style={styles.summaryNumber}>{pending}</Text><Text style={styles.summaryLabel}>À envoyer</Text></View>
         <View style={styles.summarySeparator} />
-        <View><Text style={styles.summaryNumber}>{queue.filter((item) => item.syncState === 'accepted').length}</Text><Text style={styles.summaryLabel}>Confirmés serveur</Text></View>
+        <View><Text style={styles.summaryNumber}>{queue.filter((item) => item.syncState === 'accepted').length + reports.filter((item) => item.syncState === 'accepted' && item.evidenceSyncState === 'accepted').length}</Text><Text style={styles.summaryLabel}>Confirmés serveur</Text></View>
       </View>
-      {queue.length === 0 ? (
+      {queue.length === 0 && reports.length === 0 ? (
         <View style={styles.emptyCard}>
           <Text style={styles.emptyTitle}>La file est vide</Text>
           <Text style={styles.emptyCopy}>Les prochains contrôles hors ligne apparaîtront ici.</Text>
@@ -954,6 +1193,15 @@ function QueueScreen({
           </View>
         ))
       )}
+      {reports.length > 0 ? <>
+        <Text style={[styles.sectionTitle, styles.spacedSection]}>Signalements</Text>
+        {reports.map((report) => <View key={report.client_id} style={styles.queueItem}>
+          <Text style={styles.queueItemTitle}>{report.target_type === 'VEHICLE' ? 'Véhicule' : 'Chauffeur'} · {report.reason_code}</Text>
+          <Text style={styles.queueItemMeta}>{formatControlDate(report.createdAt)} · {report.evidence.length} preuve(s) locale(s)</Text>
+          <Text style={styles.queueItemMeta}>{report.syncError ?? (report.syncState === 'accepted' && report.evidenceSyncState === 'accepted' ? 'Confirmé par la mairie' : report.report_id ? 'Signalement reçu; envoi des preuves en attente' : 'En attente de synchronisation')}</Text>
+          {report.syncState === 'pending' || report.evidenceSyncState === 'pending' ? <Pressable style={({ pressed }) => [styles.simulateLink, pressed && styles.rowPressed]} onPress={() => onSyncReport(report)} accessibilityRole="button"><Text style={styles.simulateLinkText}>Renvoyer le signalement</Text></Pressable> : null}
+        </View>)}
+      </> : null}
     </>
   );
 }

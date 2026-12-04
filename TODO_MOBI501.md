@@ -2,6 +2,9 @@
 
 Objectif : suivre l'écart entre les API existantes et le cahier des charges final v1.2.
 
+`TODO_PRIORISE.md` est le suivi prioritaire. Cette liste est réalignée avec
+l'intégration F14/F15 présente sur `main`; la recette bout en bout reste à faire.
+
 Légende :
 
 - `[x]` présent et couvert par des tests backend
@@ -20,7 +23,7 @@ Légende :
 - [x] `GET /api/v1/auth/me/`
 - [x] `GET/POST /api/v1/auth/admin/users/`
 - [x] `GET/PATCH/DELETE /api/v1/auth/admin/users/{id}/`
-- [ ] Récupération de mot de passe via API
+- [x] Récupération de mot de passe via API
 
 ### Registre
 
@@ -41,7 +44,7 @@ Légende :
 - [x] `GET /api/v1/inspections/{id}/`
 - [x] `GET /api/v1/sync/pull/`
 - [x] `POST /api/v1/sync/push/` avec idempotence, doublons et conflits
-- [ ] Synchronisation des signalements dans le même flux hors ligne
+- [x] Synchronisation idempotente des signalements dans `sync/push/`
 
 ### Mobilité et analytics
 
@@ -71,41 +74,41 @@ Légende :
 - [x] `POST /api/v1/ai/report/`
 - [x] `GET /api/v1/ai/history/` et détail
 
-## 2. À implémenter — priorité P1
+## 2. Fonctionnalités intégrées — titres officiels et signalements
 
 ### Titres officiels F14
 
-- [ ] Modèles `official_certificates` et `certificate_templates`
-- [ ] Numérotation séquentielle annuelle `CC-AAAA-NNNNNN` / `AE-AAAA-NNNNNN`
-- [ ] Génération PDF asynchrone après validation municipale
-- [ ] Empreinte SHA-256 et stockage privé
-- [ ] QR de vérification sans donnée personnelle
-- [ ] Téléchargement, vérification, révocation et renouvellement
-- [ ] Notifications d'émission, d'échec et d'expiration J-30/J-7/J-1/J
+- [x] Modèles `issued_documents` et `certificate_templates`
+- [x] Numérotation séquentielle annuelle `CC-AAAA-NNNNNN` / `AE-AAAA-NNNNNN`
+- [x] Génération PDF asynchrone après validation municipale
+- [x] Empreinte SHA-256 et stockage privé
+- [x] QR de vérification sans donnée personnelle
+- [x] Téléchargement, vérification, révocation et renouvellement
+- [x] Notifications internes d'émission, d'échec et d'expiration J-30/J-7/J-1/J
 
 ### Signalements F15
 
-- [ ] Modèle `authority_reports`
-- [ ] Motifs officiels : document, identité, association, QR, falsification,
+- [x] Modèle `authority_reports`
+- [x] Motifs officiels : document, identité, association, QR, falsification,
       doublon, autre
-- [ ] Création par un policier depuis un contrôle ou une fiche
-- [ ] Cible : véhicule, chauffeur, propriétaire, document ou association
-- [ ] Description, position et maximum trois preuves privées
-- [ ] Synchronisation hors ligne idempotente
-- [ ] Prise en charge et décision municipale : confirmer/classer
-- [ ] Notification du policier et du titulaire au bon moment
-- [ ] Ne jamais suspendre ou sanctionner automatiquement
+- [x] Création par un policier depuis le résultat d'un contrôle
+- [x] Cible : véhicule, chauffeur, propriétaire, document ou association dans l'API
+- [x] Description, position et maximum trois preuves privées
+- [x] Synchronisation hors ligne idempotente, avec reprise des preuves
+- [x] Prise en charge et décision municipale : confirmer/classer
+- [x] Notifications internes à la mairie, au policier et au titulaire après décision
+- [x] Ne jamais suspendre ou sanctionner automatiquement
 
 ### Mobile policier
 
 - [x] Expo Camera et double scan réel avec vérification QR en ligne/hors ligne
 - [~] Vérifier localement signature, révocation et statut ; le snapshot ne contient pas les dates détaillées des pièces
-- [~] Capturer le point GPS réel du contrôle ; la capture est demandée à l'enregistrement et reste facultative pour la file locale
+- [x] Capturer et persister le point GPS réel du contrôle; le serveur l'exige à la synchronisation
 - [x] Persister la file hors ligne et le snapshot minimal du registre dans SQLite
 - [x] Consommer `sync/pull/` et mettre en cache les clés publiques, révocations et associations
 - [x] Synchroniser `sync/push/` au retour réseau avec reprise idempotente
 - [~] Contrôle réel QR + GPS livré ; l'observation reste locale car absente du contrat `sync/push/`
-- [ ] Ajouter le formulaire et la file hors ligne des signalements
+- [x] Ajouter le formulaire et la file SQLite hors ligne des signalements, avec preuves photo privées
 - [~] Ajouter comptage 5/10/15 minutes, GPS, correction et synchronisation : saisie durée/GPS et envoi serveur disponibles ; correction et hors-ligne à faire
 - [~] Notifications serveur consultables et alertes locales de synchronisation opt-in ; push serveur à faire
 
@@ -114,11 +117,11 @@ Légende :
 - [~] Connexion admin et gestion des comptes administrateurs
 - [ ] Espaces propriétaire et chauffeur
 - [ ] Registre et validation municipale
-- [ ] Gestion des documents et titres officiels
-- [ ] File des signalements et décisions municipales
+- [x] Gestion des documents et titres officiels
+- [~] File des signalements, décisions municipales et consultation authentifiée des preuves; recette d'accès par rôle à faire
 - [~] Observatoire : dashboard admin refondu avec proportions du parc, anomalies et trafic ; panneaux Analytics accessibles via `/analyses` (zone, points heatmap et simulation). Export CSV reste à faire.
-- [ ] Centre de notifications
-- [ ] Assistant IA avec sources et limites visibles
+- [x] Centre de notifications
+- [x] Assistant IA avec sources et limites visibles
 - [x] Vérifier que les comptes `POLICE` restent exclus du dashboard
 
 ## 3. Recette bout-en-bout

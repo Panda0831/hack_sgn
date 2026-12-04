@@ -1747,6 +1747,65 @@ paths:
                 $ref: '#/components/schemas/Error'
           description: ''
   /api/v1/authority-reports/{id}/evidence/:
+    get:
+      operationId: v1_authority_reports_evidence_list
+      description: Liste les métadonnées des preuves privées d’un signalement municipal.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - control
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuthorityReportEvidenceMetadata'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
     post:
       operationId: v1_authority_reports_evidence_create
       description: Ajoute jusqu’à trois preuves privées au signalement du policier.
@@ -1782,6 +1841,71 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthorityReport'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/authority-reports/{id}/evidence/{evidence_id}/:
+    get:
+      operationId: v1_authority_reports_evidence_retrieve
+      description: Diffuse une preuve privée après contrôle du rôle et du signalement.
+      parameters:
+      - in: path
+        name: evidence_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - control
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: string
+                format: binary
           description: ''
         '400':
           content:
@@ -2821,6 +2945,23 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: ''
+  /api/v1/drivers/{id}/qr/image/:
+    get:
+      operationId: v1_drivers_qr_image_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          description: No response body
   /api/v1/drivers/{id}/validate/:
     post:
       operationId: v1_drivers_validate_create
@@ -4272,6 +4413,45 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: ''
+  /api/v1/qr/public/{subject_type}/{token}/:
+    get:
+      operationId: v1_qr_public_retrieve
+      parameters:
+      - in: path
+        name: subject_type
+        schema:
+          type: string
+        required: true
+      - in: path
+        name: token
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/v1/qr/public/drivers/{token}/photo/:
+    get:
+      operationId: v1_qr_public_drivers_photo_retrieve
+      parameters:
+      - in: path
+        name: token
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
   /api/v1/qr/verify/:
     post:
       operationId: v1_qr_verify_create
@@ -5336,6 +5516,23 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: ''
+  /api/v1/vehicles/{id}/qr/image/:
+    get:
+      operationId: v1_vehicles_qr_image_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          description: No response body
   /api/v1/vehicles/{id}/validate/:
     post:
       operationId: v1_vehicles_validate_create
@@ -5427,7 +5624,7 @@ components:
           readOnly: true
         role:
           allOf:
-          - $ref: '#/components/schemas/RoleEc5Enum'
+          - $ref: '#/components/schemas/AccountRoleEnum'
           readOnly: true
       required:
       - email
@@ -5865,6 +6062,20 @@ components:
       description: |-
         * `CONFIRM` - Confirmer
         * `CLASSIFY` - Classer sans suite
+    AuthorityReportEvidenceMetadata:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
     AuthorityReportEvidenceUpload:
       type: object
       description: Refuse les champs non prévus au contrat.
@@ -6593,6 +6804,8 @@ components:
       - ISSUED_DOCUMENT_READY
       - ISSUED_DOCUMENT_REVOKED
       - ISSUED_DOCUMENT_GENERATION_FAILED
+      - AUTHORITY_REPORT_RECEIVED
+      - AUTHORITY_REPORT_UPDATED
       type: string
       description: |-
         * `DOCUMENT_VALIDATED` - Document validé
@@ -6605,6 +6818,8 @@ components:
         * `ISSUED_DOCUMENT_READY` - Document administratif disponible
         * `ISSUED_DOCUMENT_REVOKED` - Document administratif révoqué
         * `ISSUED_DOCUMENT_GENERATION_FAILED` - Échec de génération du document administratif
+        * `AUTHORITY_REPORT_RECEIVED` - Signalement reçu
+        * `AUTHORITY_REPORT_UPDATED` - Signalement mis à jour
     Owner:
       type: object
       properties:

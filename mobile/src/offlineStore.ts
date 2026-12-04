@@ -1,6 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 import type { AgentAccount } from './authService';
-import type { QueuedControl } from './domain';
+import type { QueuedControl, QueuedReport } from './domain';
 import type { SyncSnapshot } from './policeService';
 
 const databasePromise = SQLite.openDatabaseAsync('mobi501-field.db').then(async (database) => {
@@ -18,6 +18,13 @@ const databasePromise = SQLite.openDatabaseAsync('mobi501-field.db').then(async 
       updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS queued_controls_agent_idx ON queued_controls(agent_id);
+    CREATE TABLE IF NOT EXISTS queued_reports (
+      id TEXT PRIMARY KEY NOT NULL,
+      agent_id TEXT NOT NULL,
+      report_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS queued_reports_agent_idx ON queued_reports(agent_id);
   `);
   return database;
 });
@@ -70,6 +77,34 @@ export async function loadQueuedControls(agent: AgentAccount): Promise<QueuedCon
   return rows.flatMap(({ control_json }) => {
     try {
       return [JSON.parse(control_json) as QueuedControl];
+    } catch {
+      return [];
+    }
+  });
+}
+
+export async function saveQueuedReport(agent: AgentAccount, report: QueuedReport) {
+  const database = await databasePromise;
+  await database.runAsync(
+    `INSERT INTO queued_reports (id, agent_id, report_json, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET report_json = excluded.report_json, updated_at = excluded.updated_at`,
+    report.client_id,
+    agent.id,
+    JSON.stringify(report),
+    new Date().toISOString(),
+  );
+}
+
+export async function loadQueuedReports(agent: AgentAccount): Promise<QueuedReport[]> {
+  const database = await databasePromise;
+  const rows = await database.getAllAsync<{ report_json: string }>(
+    'SELECT report_json FROM queued_reports WHERE agent_id = ? ORDER BY updated_at DESC',
+    agent.id,
+  );
+  return rows.flatMap(({ report_json }) => {
+    try {
+      return [JSON.parse(report_json) as QueuedReport];
     } catch {
       return [];
     }

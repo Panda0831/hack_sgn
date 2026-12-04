@@ -14,10 +14,10 @@ résultats sans perte ni doublon.
 
 - [x] Ajouter SQLite pour stocker le snapshot minimal du registre et la file locale.
 - [x] Alimenter le cache avec `sync/pull/` et les clés publiques avant les contrôles.
-- [ ] Vérifier localement la signature QR, la révocation, le statut et les échéances.
-- [ ] Persister contrôles, observations et GPS en attente d'envoi.
+- [~] Vérifier hors ligne la signature, la révocation, le statut et la conformité du snapshot ; les dates détaillées des pièces ne sont pas dans le cache.
+- [~] Persister contrôles, notes et GPS dans SQLite ; la note de contrôle n'est pas encore transmise par `sync/push/`.
 - [x] Reprendre `sync/push/` à la reconnexion avec idempotence, reprise et état visible.
-- [ ] Faire du double scan QR + GPS le parcours normal et reléguer les exemples de démonstration.
+- [x] Faire du double scan QR + GPS le parcours normal de l'agent.
 - [ ] Recetter un contrôle hors ligne de bout en bout, y compris réseau interrompu pendant l'envoi.
 
 ## P1 — Émettre et vérifier les titres officiels F14
@@ -42,11 +42,11 @@ automatique.
 - [x] Créer un signalement policier lié à un contrôle ou à une fiche, pour véhicule,
   chauffeur, propriétaire, document ou association.
 - [x] Enregistrer description et position, avec au plus trois preuves dans un stockage privé.
-- [~] Accepter les signalements de façon idempotente dans `sync/push/`; le formulaire et la file mobile hors ligne restent à intégrer.
+- [x] Accepter les signalements de façon idempotente dans `sync/push/`; formulaire mobile, file SQLite et reprise des preuves intégrés.
 - [x] Ajouter la prise en charge et la décision municipale confirmer/classer.
-- [ ] Notifier le policier et le titulaire au moment approprié.
+- [x] Créer des notifications internes à la mairie, au policier et au titulaire après décision humaine; les notifications push restent à faire.
 - [x] Garder toute décision humaine : aucune suspension ni sanction automatique.
-- [~] Couvrir doublons, pièces privées, permissions et l’API de synchronisation; la recette mobile hors ligne reste à faire.
+- [~] L'API couvre doublons, pièces privées, permissions et synchronisation; la recette mobile hors ligne reste à faire.
 
 ## P3 — Donner aux rôles municipaux et aux usagers leurs écrans web
 
@@ -56,7 +56,7 @@ quotidien.
 - [x] Réserver le web à l’administration; les propriétaires et chauffeurs n’ont pas d’espace web.
 - [x] Ajouter le registre web et la validation municipale des dossiers.
 - [x] Ajouter la gestion des documents et des titres officiels F14.
-- [~] Ajouter la file des signalements et les décisions municipales F15; la consultation des preuves privées reste à faire.
+- [x] Ajouter la file des signalements, les décisions municipales F15 et la consultation authentifiée des preuves privées.
 - [x] Ajouter le centre de notifications web.
 - [x] Ajouter l'assistant IA web avec sources et limites visibles.
 - [x] Ajouter l'export CSV à l'observatoire analytics.

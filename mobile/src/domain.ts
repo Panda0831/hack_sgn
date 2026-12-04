@@ -50,6 +50,27 @@ export type QueuedControl = ControlDraft & {
   syncError?: string;
 };
 
+export type ReportTargetType = 'VEHICLE' | 'DRIVER';
+export type ReportReasonCode = 'DOCUMENT' | 'IDENTITY' | 'ASSOCIATION' | 'QR' | 'FALSIFICATION' | 'DUPLICATE' | 'OTHER';
+
+export type ReportEvidenceFile = { uri: string; name: string; type: string };
+
+export type QueuedReport = {
+  client_id: string;
+  target_type: ReportTargetType;
+  target_id: string;
+  reason_code: ReportReasonCode;
+  description: string;
+  location: { type: 'Point'; coordinates: [number, number] };
+  inspection_id: string | null;
+  evidence: ReportEvidenceFile[];
+  report_id?: string;
+  syncState: 'pending' | 'accepted';
+  evidenceSyncState: 'pending' | 'accepted';
+  syncError?: string;
+  createdAt: string;
+};
+
 export type Screen =
   | 'home'
   | 'traffic'
@@ -59,5 +80,6 @@ export type Screen =
   | 'scanDriver'
   | 'result'
   | 'newControl'
+  | 'newReport'
   | 'queue'
   | 'controlDetail';

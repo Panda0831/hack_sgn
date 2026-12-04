@@ -25,6 +25,7 @@ from apps.control.selectors import (
 from apps.control.serializers import (
     AuthorityReportCreateSerializer,
     AuthorityReportDecisionSerializer,
+    AuthorityReportEvidenceMetadataSerializer,
     AuthorityReportEvidenceUploadSerializer,
     AuthorityReportSerializer,
     AuthorityReportTakeSerializer,
@@ -342,9 +343,22 @@ class AuthorityReportDetailView(generics.RetrieveAPIView):
 
 class AuthorityReportEvidenceView(APIView):
     permission_classes = (ControlPermission,)
-    http_method_names = ["post"]
-    allowed_roles = (UserRole.POLICE,)
+    http_method_names = ["get", "post"]
+    read_roles = MUNICIPAL_ROLES
+    write_roles = (UserRole.POLICE,)
     parser_classes = (MultiPartParser, FormParser)
+
+    @extend_schema(
+        tags=["control"],
+        responses={200: AuthorityReportEvidenceMetadataSerializer(many=True), **ERROR_RESPONSES},
+        description="Liste les métadonnées des preuves privées d’un signalement municipal.",
+    )
+    def get(self, request, pk):
+        evidence = services.list_authority_report_evidence(
+            actor=request.user,
+            report_id=pk,
+        )
+        return Response(AuthorityReportEvidenceMetadataSerializer(evidence, many=True).data)
 
     @extend_schema(
         tags=["control"],
@@ -367,6 +381,32 @@ class AuthorityReportEvidenceView(APIView):
             AuthorityReportSerializer(report).data,
             status=status.HTTP_201_CREATED if created_count else status.HTTP_200_OK,
         )
+
+
+class AuthorityReportEvidenceFileView(APIView):
+    permission_classes = (ControlPermission,)
+    http_method_names = ["get"]
+    allowed_roles = MUNICIPAL_ROLES
+
+    @extend_schema(
+        tags=["control"],
+        responses={200: {"type": "string", "format": "binary"}, **ERROR_RESPONSES},
+        description="Diffuse une preuve privée après contrôle du rôle et du signalement.",
+    )
+    def get(self, request, pk, evidence_id):
+        evidence = services.get_authority_report_evidence(
+            actor=request.user,
+            report_id=pk,
+            evidence_id=evidence_id,
+        )
+        content_type = guess_type(evidence.file.name)[0] or "application/octet-stream"
+        response = FileResponse(evidence.file.open("rb"), content_type=content_type)
+        response["Cache-Control"] = "no-store"
+        response["Referrer-Policy"] = "no-referrer"
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        response["Content-Disposition"] = "inline" if content_type.startswith("image/") else "attachment"
+        return response
 
 
 class AuthorityReportTakeView(APIView):

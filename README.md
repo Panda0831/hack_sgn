@@ -159,10 +159,14 @@ dans [`docs/validation/`](docs/validation/). La configuration CI est dans
 - Les événements métier passent par `transaction.on_commit`, sans outbox
   durable : une indisponibilité du broker au moment de publier peut perdre un
   événement.
-- Le prototype mobile conserve ses contrôles de démonstration en mémoire. La
-  caméra, le cache hors ligne durable/chiffré et la signature appareil ne sont
-  pas encore intégrés ; un contrôle réel doté de QR signés peut être poussé au
-  backend.
+- L'application mobile vérifie les QR signés hors ligne, conserve le snapshot
+  et les contrôles/signalements en attente dans SQLite, puis reprend leur envoi
+  avec les preuves privées. Le cache hors ligne expose un booléen de conformité
+  plutôt que les dates détaillées des pièces; la note d'un contrôle n'est pas
+  encore transmise par `sync/push/`.
+- Les comptages ne sont pas encore modifiables ni mis en file hors ligne. Les
+  notifications sont internes à l'application; SMS et push serveur ne sont pas
+  activés.
 - Les zones de comptage sont des libellés déclarés, pas des polygones de
   quartier. Les agrégats décrivent les observations disponibles et ne prouvent
   ni densité totale du trafic, ni saturation, ni fraude.

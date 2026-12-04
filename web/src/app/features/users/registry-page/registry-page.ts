@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { RouterLink } from '@angular/router';
-import { catchError, forkJoin, finalize, Observable, of } from 'rxjs';
+import { catchError, forkJoin, finalize, map, Observable, of, switchMap } from 'rxjs';
 import { AuthSessionService } from '../../../core/auth/auth-session.service';
 import { RegistryApiService } from '../../../core/admin/registry-api.service';
 import {
@@ -87,9 +87,16 @@ export class RegistryPage {
   protected readonly assignmentStartsAt = signal('');
   protected readonly reportDecision = signal<AuthorityReport | null>(null);
   protected readonly reportDecisionReason = signal('');
+  protected readonly reportEvidenceDialog = signal<AuthorityReport | null>(null);
+  protected readonly reportEvidenceLoading = signal(false);
+  protected readonly reportEvidenceError = signal<string | null>(null);
+  protected readonly reportEvidenceItems = signal<Array<{ id: string; url: string; contentType: string; createdAt: string }>>([]);
   protected readonly canValidate = computed(() => this.session.account?.role === 'ADMIN');
   protected readonly canManage = this.canValidate;
   protected readonly canManageQr = this.canValidate;
+  protected readonly canReviewReports = computed(() =>
+    ['ADMIN', 'MUNICIPAL_AGENT', 'DECISION_MAKER'].includes(this.session.account?.role ?? ''),
+  );
   protected readonly filteredOwners = computed(() =>
     this.filter(
       this.owners(),
@@ -567,7 +574,7 @@ export class RegistryPage {
   }
 
   protected takeReport(report: AuthorityReport): void {
-    if (!this.canManage() || report.status !== 'SUBMITTED') return;
+    if (!this.canReviewReports() || report.status !== 'SUBMITTED') return;
     this.pendingId.set(report.id);
     this.api
       .takeAuthorityReport(report.id)
@@ -582,8 +589,38 @@ export class RegistryPage {
       });
   }
 
+  protected openReportEvidence(report: AuthorityReport): void {
+    this.closeReportEvidence();
+    this.reportEvidenceDialog.set(report);
+    this.reportEvidenceError.set(null);
+    this.reportEvidenceLoading.set(true);
+    this.api.authorityReportEvidence(report.id).pipe(
+      switchMap((evidence) => evidence.length
+        ? forkJoin(evidence.map((item) => this.api.downloadAuthorityReportEvidence(report.id, item.id).pipe(
+          map((blob) => ({
+            id: item.id,
+            url: URL.createObjectURL(blob),
+            contentType: blob.type,
+            createdAt: item.created_at,
+          })),
+        )))
+        : of([])),
+      finalize(() => this.reportEvidenceLoading.set(false)),
+    ).subscribe({
+      next: (items) => this.reportEvidenceItems.set(items),
+      error: (error: unknown) => this.reportEvidenceError.set(this.errorMessage(error, 'Preuves privées indisponibles.')),
+    });
+  }
+
+  protected closeReportEvidence(): void {
+    for (const item of this.reportEvidenceItems()) URL.revokeObjectURL(item.url);
+    this.reportEvidenceItems.set([]);
+    this.reportEvidenceDialog.set(null);
+    this.reportEvidenceError.set(null);
+  }
+
   protected openReportDecision(report: AuthorityReport): void {
-    if (this.canManage() && report.status === 'IN_REVIEW') {
+    if (this.canReviewReports() && report.status === 'IN_REVIEW') {
       this.reportDecision.set(report);
       this.reportDecisionReason.set('');
     }
@@ -601,7 +638,7 @@ export class RegistryPage {
   protected decideReport(decision: 'CONFIRM' | 'CLASSIFY'): void {
     const report = this.reportDecision();
     const reason = this.reportDecisionReason().trim();
-    if (!report || !reason || !this.canManage()) return;
+    if (!report || !reason || !this.canReviewReports()) return;
     this.pendingId.set(report.id);
     this.api
       .decideAuthorityReport(report.id, decision, reason)

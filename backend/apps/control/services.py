@@ -11,7 +11,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
-from apps.accounts.models import UserRole
+from apps.accounts.models import User, UserRole
 from apps.accounts.selectors import get_user_role
 from apps.control import signing
 from apps.control.models import (
@@ -27,11 +27,13 @@ from apps.control.models import (
     ReportTargetType,
     SubjectType,
 )
-from apps.control.selectors import MUNICIPAL_ROLES
+from apps.control.selectors import MUNICIPAL_ROLES, authority_reports_for
 from apps.core.errors import Conflict
 from apps.core.events import publish_event
+from apps.notifications.models import NotificationType
+from apps.notifications.services import create_notification
 from apps.registry.models import Assignment, Document, Driver, Owner, Status, Vehicle
-from apps.registry.services import get_compliance_status, verify_assignment
+from apps.registry.services import get_compliance_status
 from apps.registry.storage import (
     cleanup_failed_upload,
     private_storage,
@@ -529,6 +531,41 @@ def _authority_report_payload_hash(
     ).hexdigest()
 
 
+def _notify_authority_report(report, recipients, *, action, message):
+    for recipient in {user.pk: user for user in recipients if user and user.is_active}.values():
+        create_notification(
+            recipient=recipient,
+            notification_type=(
+                NotificationType.AUTHORITY_REPORT_RECEIVED
+                if action == "submitted"
+                else NotificationType.AUTHORITY_REPORT_UPDATED
+            ),
+            message=message,
+            reference_id=report.pk,
+            deduplication_key=f"authority-report:{report.pk}:{action}:{recipient.pk}",
+        )
+
+
+def _authority_report_holders(report):
+    users = []
+    if report.vehicle_id:
+        users.append(report.vehicle.owner.user)
+    if report.driver_id:
+        users.append(report.driver.user)
+    if report.owner_id:
+        users.append(report.owner.user)
+    if report.document_id:
+        document = report.document
+        if document.vehicle_id:
+            users.append(document.vehicle.owner.user)
+        if document.driver_id:
+            users.append(document.driver.user)
+    if report.assignment_id:
+        assignment = report.assignment
+        users.extend((assignment.vehicle.owner.user, assignment.driver.user))
+    return users
+
+
 @transaction.atomic
 def create_authority_report(
     *, actor, client_id, target_type, target_id, reason_code, description,
@@ -604,6 +641,12 @@ def create_authority_report(
         files=evidence,
         hashes=evidence_hashes,
     )
+    _notify_authority_report(
+        report,
+        User.objects.filter(is_active=True, role__in=MUNICIPAL_ROLES),
+        action="submitted",
+        message="Un nouveau signalement nécessite un examen humain.",
+    )
     return report, "ACCEPTED"
 
 
@@ -613,7 +656,10 @@ def add_authority_report_evidence(*, actor, report_id, files):
     report = AuthorityReport.objects.select_for_update().filter(
         pk=report_id,
         reporter=actor,
-        status=AuthorityReportStatus.SUBMITTED,
+        status__in=(
+            AuthorityReportStatus.SUBMITTED,
+            AuthorityReportStatus.IN_REVIEW,
+        ),
     ).first()
     if report is None:
         raise NotFound()
@@ -626,6 +672,25 @@ def add_authority_report_evidence(*, actor, report_id, files):
         hashes=hashes,
     )
     return report, created_count
+
+
+def list_authority_report_evidence(*, actor, report_id):
+    _require_role(actor, MUNICIPAL_ROLES)
+    report = authority_reports_for(actor).filter(pk=report_id).first()
+    if report is None:
+        raise NotFound()
+    return list(report.evidence.order_by("created_at", "id"))
+
+
+def get_authority_report_evidence(*, actor, report_id, evidence_id):
+    _require_role(actor, MUNICIPAL_ROLES)
+    report = authority_reports_for(actor).filter(pk=report_id).first()
+    if report is None:
+        raise NotFound()
+    evidence = report.evidence.filter(pk=evidence_id).first()
+    if evidence is None:
+        raise NotFound()
+    return evidence
 
 
 @transaction.atomic
@@ -648,6 +713,12 @@ def take_authority_report(*, actor, report_id):
         report=report,
         action=AuthorityReportStatus.IN_REVIEW,
         actor=actor,
+    )
+    _notify_authority_report(
+        report,
+        (report.reporter,),
+        action="taken",
+        message="Votre signalement a été pris en charge par la mairie.",
     )
     return report
 
@@ -692,6 +763,18 @@ def decide_authority_report(*, actor, report_id, decision, reason):
         action=report.status,
         actor=actor,
         reason=reason,
+    )
+    _notify_authority_report(
+        report,
+        (report.reporter,),
+        action="decided-reporter",
+        message="La mairie a statué sur votre signalement.",
+    )
+    _notify_authority_report(
+        report,
+        _authority_report_holders(report),
+        action="decided-holder",
+        message="La mairie a terminé l’examen d’un signalement concernant votre dossier.",
     )
     return report
 

@@ -9,6 +9,7 @@ from rest_framework import serializers
 from apps.control.models import (
     AuthorityReport,
     AuthorityReportDecision,
+    AuthorityReportEvidence,
     Inspection,
     QRCode,
     ReportReason,
@@ -238,6 +239,13 @@ class AuthorityReportEvidenceUploadSerializer(
             report_id=self.context["report_id"],
             **validated_data,
         )
+
+
+class AuthorityReportEvidenceMetadataSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AuthorityReportEvidence
+        fields = ("id", "created_at")
+        read_only_fields = fields
 
 
 class AuthorityReportTakeSerializer(StrictInputMixin, serializers.Serializer):

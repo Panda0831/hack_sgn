@@ -266,6 +266,7 @@
                   }}
                 </td>
                 <td>
+                  @if (canReviewReports()) {
                   <div class="actions">
                     <button type="button" (click)="openDetail('vehicle', vehicle.id)">
                       Détails
@@ -292,6 +293,7 @@
                       </button>
                     }
                   </div>
+                  }
                 </td>
               </tr>
             } @empty {
@@ -467,6 +469,9 @@
                 </td>
                 <td>
                   <div class="actions">
+                    @if (report.evidence_count > 0) {
+                      <button type="button" (click)="openReportEvidence(report)">Voir les preuves</button>
+                    }
                     @if (report.status === 'SUBMITTED') {
                       <button
                         type="button"
@@ -999,6 +1004,33 @@
             Confirmer
           </button>
         </div>
+      </section>
+    </div>
+  }
+
+  @if (reportEvidenceDialog(); as report) {
+    <div class="dialog-backdrop" (click)="closeReportEvidence()">
+      <section class="dialog report-evidence-dialog" role="dialog" aria-modal="true" aria-labelledby="report-evidence-title" (click)="$event.stopPropagation()">
+        <header class="dialog-heading">
+          <div><p>F15 · Preuves privées</p><h2 id="report-evidence-title">Pièces du signalement</h2></div>
+          <button class="close-button" type="button" aria-label="Fermer" (click)="closeReportEvidence()">×</button>
+        </header>
+        <p>{{ reportTargetLabel(report.target_type) }} · {{ reportReasonLabel(report.reason_code) }} · {{ report.target_id }}</p>
+        @if (reportEvidenceLoading()) { <p role="status">Chargement sécurisé des preuves…</p> }
+        @if (reportEvidenceError()) { <p class="error-banner" role="alert">{{ reportEvidenceError() }}</p> }
+        <div class="report-evidence-grid">
+          @for (item of reportEvidenceItems(); track item.id) {
+            <article>
+              @if (item.contentType.startsWith('image/')) {
+                <a [href]="item.url" target="_blank" rel="noreferrer"><img [src]="item.url" alt="Preuve privée du signalement" /></a>
+              } @else {
+                <p>Document joint · {{ date(item.createdAt) }}</p>
+              }
+              <a class="primary-button" [href]="item.url" [download]="'preuve-' + item.id">Ouvrir / télécharger</a>
+            </article>
+          }
+        </div>
+        <p class="registry-note">Ces fichiers sont servis après vérification de votre rôle et ne disposent pas d’URL publique.</p>
       </section>
     </div>
   }

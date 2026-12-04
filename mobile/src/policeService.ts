@@ -1,4 +1,5 @@
 import { requestControlAgentJson } from './authService';
+import type { QueuedReport, ReportEvidenceFile } from './domain';
 
 export type Paginated<T> = {
   count: number;
@@ -90,6 +91,42 @@ export async function getInspection(id: string) {
 
 export async function pullSyncSnapshot() {
   return requestControlAgentJson<SyncSnapshot>('sync/pull/');
+}
+
+export type ReportPushResult = {
+  client_id: string | null;
+  status: 'ACCEPTED' | 'DUPLICATE' | 'CONFLICT' | 'REJECTED';
+  report_id: string | null;
+  reason_code: string | null;
+};
+
+export async function pushAuthorityReport(report: QueuedReport) {
+  const payload = {
+    client_id: report.client_id,
+    target_type: report.target_type,
+    target_id: report.target_id,
+    reason_code: report.reason_code,
+    description: report.description,
+    location: report.location,
+    inspection_id: report.inspection_id,
+  };
+  const response = await requestControlAgentJson<{ report_results: ReportPushResult[] }>(
+    'sync/push/',
+    { method: 'POST', body: JSON.stringify({ reports: [payload] }) },
+  );
+  return response.report_results[0];
+}
+
+export async function uploadAuthorityReportEvidence(reportId: string, files: ReportEvidenceFile[]) {
+  if (!files.length) return;
+  const form = new FormData();
+  for (const file of files) {
+    form.append('files', { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+  }
+  await requestControlAgentJson(`authority-reports/${reportId}/evidence/`, {
+    method: 'POST',
+    body: form,
+  });
 }
 
 export async function createTrafficCount(payload: {

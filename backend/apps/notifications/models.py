@@ -18,6 +18,8 @@ class NotificationType(models.TextChoices):
         "ISSUED_DOCUMENT_GENERATION_FAILED",
         "Échec de génération du document administratif",
     )
+    AUTHORITY_REPORT_RECEIVED = "AUTHORITY_REPORT_RECEIVED", "Signalement reçu"
+    AUTHORITY_REPORT_UPDATED = "AUTHORITY_REPORT_UPDATED", "Signalement mis à jour"
 
 
 class Notification(models.Model):
