@@ -556,6 +556,33 @@
                       <p class="qr-print-brand">Mobi’501 · Registre municipal</p>
                       <strong>{{ data.title }}</strong>
                       <span>{{ data.kind === 'driver' ? 'CHAUFFEUR ENREGISTRÉ' : 'VÉHICULE ENREGISTRÉ' }}</span>
+                      @if (data.kind === 'vehicle') {
+                        <span
+                          class="qr-print-compliance"
+                          [class.qr-print-compliance--valid]="data.isCompliant === true"
+                          [class.qr-print-compliance--invalid]="data.isCompliant === false"
+                          [class.qr-print-compliance--unknown]="data.isCompliant == null"
+                        >
+                          {{
+                            data.isCompliant === true
+                              ? 'CONFORME'
+                              : data.isCompliant === false
+                                ? 'NON CONFORME'
+                                : 'CONFORMITÉ À VÉRIFIER'
+                          }}
+                        </span>
+                        @if (vehicleOperatingAuthorization(); as authorization) {
+                          <small>
+                            Échéance du certificat d’exploitation :
+                            {{ date(authorization.expires_on) }}
+                          </small>
+                        } @else {
+                          <small>
+                            Échéance du certificat d’exploitation :
+                            {{ documentsError() ? 'Indisponible' : 'Non renseignée' }}
+                          </small>
+                        }
+                      }
                       <small>Scannez pour vérifier le statut actuel</small>
                     </div>
                     <img class="qr-print-image" [src]="imageUrl" alt="QR de vérification" />

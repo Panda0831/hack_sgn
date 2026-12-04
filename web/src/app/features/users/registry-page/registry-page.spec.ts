@@ -92,6 +92,15 @@ describe('RegistryPage', () => {
     photo_available: true,
     compliance_reasons: [],
   };
+  const activeOperatingAuthorization: RegistryDocument = {
+    id: 'operating-authorization-1',
+    vehicle_id: activeVehicle.id,
+    driver_id: null,
+    owner_id: null,
+    type: 'OPERATING_AUTHORIZATION',
+    expires_on: '2032-08-15',
+    status: 'ACTIVE',
+  };
   const activeVehicleQr: QRCode = {
     id: 'qr-id',
     subject_id: activeVehicle.id,
@@ -603,6 +612,7 @@ describe('RegistryPage', () => {
 
   it('renders a scannable QR image for an active cyclo-pousse', async () => {
     api.vehicles.mockReturnValueOnce(of([activeVehicle]));
+    api.documents.mockReturnValueOnce(of([activeOperatingAuthorization]));
     const NativeURL = globalThis.URL;
     class URLWithBlobMethods extends NativeURL {}
     Object.defineProperties(URLWithBlobMethods, {
@@ -627,6 +637,11 @@ describe('RegistryPage', () => {
     expect(image).toBeTruthy();
     expect(image.src).toBe('blob:qr-image');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Le jeton reste masqué.');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('CONFORME');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'Échéance du certificat d’exploitation',
+    );
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('2032');
   });
 
   it('moves reports to their standalone view and preserves human decisions', async () => {

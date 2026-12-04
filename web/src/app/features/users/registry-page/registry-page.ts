@@ -39,6 +39,7 @@ interface RegistryDetail {
   fields: Array<{ label: string; value: string }>;
   related: Array<{ title: string; description: string }>;
   status?: RegistryStatus;
+  isCompliant?: boolean | null;
 }
 interface RegistryDocumentDraft {
   id: number;
@@ -75,6 +76,22 @@ export class RegistryPage {
       return this.documents().filter((document) => document.vehicle_id === detail.id);
     }
     return [];
+  });
+  protected readonly vehicleOperatingAuthorization = computed(() => {
+    const detail = this.detail();
+    if (detail?.kind !== 'vehicle') return null;
+    return (
+      this.documents()
+        .filter(
+          (document) =>
+            document.vehicle_id === detail.id &&
+            (document.type === 'OPERATING_AUTHORIZATION' ||
+              document.type === 'OPERATING_PERMIT') &&
+            document.status === 'ACTIVE',
+        )
+        .sort((left, right) => left.expires_on.localeCompare(right.expires_on))
+        .at(-1) ?? null
+    );
   });
   protected readonly assignments = signal<Assignment[]>([]);
   protected readonly reports = signal<AuthorityReport[]>([]);
@@ -1465,6 +1482,7 @@ export class RegistryPage {
         },
       ],
       status: vehicle.status,
+      isCompliant: vehicle.is_compliant,
       related: [
         ...this.assignments()
           .filter((item) => item.vehicle_id === vehicle.id)
