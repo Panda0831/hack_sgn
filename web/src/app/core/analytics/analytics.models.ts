@@ -15,6 +15,16 @@ export interface AnalyticsOverview {
   unknown: number;
 }
 
+export interface AnalyticsDrivers {
+  period: AnalyticsPeriod;
+  limitations: string[];
+  active_drivers: number;
+  assigned_drivers: number;
+  compliant: number;
+  non_compliant: number;
+  unknown: number;
+}
+
 export interface AnalyticsAnomaly {
   id: string;
   type: string;
@@ -58,8 +68,19 @@ export interface AnalyticsHeatmap {
 }
 
 export interface AnalyticsQuotaSimulation {
+  zone?: string | null;
   current_active: number;
   proposed_quota: number;
   difference: number;
   limitations: string[];
+}
+
+export interface AiAgentRun {
+  id: string;
+  agent: string;
+  status: string;
+  answer: string;
+  sources: string[];
+  limitations: string[];
+  created_at: string;
 }

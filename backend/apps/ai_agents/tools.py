@@ -56,6 +56,7 @@ class TrafficToolArguments(StrictToolSerializer):
 
 class QuotaToolArguments(StrictToolSerializer):
     proposed_quota = serializers.IntegerField(min_value=0, max_value=1_000_000)
+    zone = serializers.CharField(required=False, allow_blank=False, max_length=120)
 
 
 @dataclass(frozen=True)
@@ -134,6 +135,7 @@ def _quota_scenario(*, actor, arguments):
     result = analytics_services.simulate_quota(
         actor=actor,
         proposed_quota=arguments["proposed_quota"],
+        zone=arguments.get("zone"),
     )
     return result, result["current_active"]
 
@@ -211,7 +213,8 @@ TOOL_SPECS = {
                     "type": "INTEGER",
                     "minimum": 0,
                     "maximum": 1_000_000,
-                }
+                },
+                "zone": {"type": "STRING", "maxLength": 120},
             },
             "required": ["proposed_quota"],
         },

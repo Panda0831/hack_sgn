@@ -422,6 +422,35 @@ def test_zero_active_quota_simulation_is_a_no_op(client, admin_user):
     assert response.json()["difference"] == 0
 
 
+def test_quota_simulation_filters_by_zone_case_insensitively(
+    client, decision_user, owner, make_vehicle
+):
+    make_vehicle(owner=owner, suffix=31, zone="Centre")
+    make_vehicle(owner=owner, suffix=32, zone="centre")
+    make_vehicle(owner=owner, suffix=33, zone="Nord")
+    make_vehicle(owner=owner, suffix=34, zone="centre", status=Status.SUSPENDED)
+    vehicle_count = Vehicle.objects.count()
+
+    client.force_authenticate(decision_user)
+    scoped = client.post(
+        "/api/v1/analytics/simulation/",
+        {"proposed_quota": 1, "zone": " CENTRE "},
+        format="json",
+    )
+    assert scoped.status_code == 200
+    assert scoped.json()["zone"] == "CENTRE"
+    assert scoped.json()["current_active"] == 2
+    assert scoped.json()["difference"] == -1
+    assert Vehicle.objects.count() == vehicle_count
+
+    blank_zone = client.post(
+        "/api/v1/analytics/simulation/",
+        {"proposed_quota": 1, "zone": "   "},
+        format="json",
+    )
+    assert blank_zone.status_code == 400
+
+
 def test_analytics_permissions_are_municipal_only(
     client, owner_user, police_user, municipal_user
 ):
@@ -448,6 +477,7 @@ def test_analytics_permissions_are_municipal_only(
     "endpoint",
     [
         "/api/v1/analytics/overview/",
+        "/api/v1/analytics/drivers/",
         "/api/v1/analytics/anomalies/",
         "/api/v1/analytics/traffic/",
     ],
@@ -483,6 +513,7 @@ def test_dashboard_endpoints_permissions_by_role(
     "endpoint",
     [
         "/api/v1/analytics/overview/",
+        "/api/v1/analytics/drivers/",
         "/api/v1/analytics/anomalies/",
         "/api/v1/analytics/traffic/",
     ],
@@ -562,3 +593,82 @@ def test_dashboard_endpoints_empty_data_contract_and_types(client, decision_user
         isinstance(traffic_data[key], int) and traffic_data[key] == 0
         for key in ("observations", "tuk_count", "cyclo_count", "observed_minutes")
     )
+
+
+def test_driver_statistics_counts_compliance_assignments_and_zone(
+    client, municipal_user, admin_user, owner, make_vehicle
+):
+    from apps.analytics.conftest import make_user
+    from apps.accounts.models import UserRole
+
+    today = timezone.localdate()
+    now = timezone.now()
+    centre_vehicle = make_vehicle(owner=owner, suffix=41, zone="Centre")
+    nord_vehicle = make_vehicle(owner=owner, suffix=42, zone="Nord")
+
+    driver_ok = Driver.objects.create(
+        user=make_user("analytics-drv-ok@example.test", UserRole.DRIVER),
+        status=Status.ACTIVE,
+    )
+    Document.objects.create(
+        driver=driver_ok,
+        type=DocumentType.DRIVER_LICENSE,
+        expires_on=today + timedelta(days=30),
+        file=f"registry/drv-{uuid4()}.pdf",
+        status=Status.ACTIVE,
+        uploaded_by=admin_user,
+    )
+    Assignment.objects.create(
+        vehicle=centre_vehicle,
+        driver=driver_ok,
+        starts_at=now - timedelta(hours=2),
+        created_by=admin_user,
+    )
+
+    driver_expired = Driver.objects.create(
+        user=make_user("analytics-drv-exp@example.test", UserRole.DRIVER),
+        status=Status.ACTIVE,
+    )
+    Document.objects.create(
+        driver=driver_expired,
+        type=DocumentType.DRIVER_LICENSE,
+        expires_on=today - timedelta(days=1),
+        file=f"registry/drv-{uuid4()}.pdf",
+        status=Status.ACTIVE,
+        uploaded_by=admin_user,
+    )
+    Assignment.objects.create(
+        vehicle=nord_vehicle,
+        driver=driver_expired,
+        starts_at=now - timedelta(hours=3),
+        ends_at=now - timedelta(hours=1),
+        created_by=admin_user,
+    )
+
+    Driver.objects.create(
+        user=make_user("analytics-drv-unk@example.test", UserRole.DRIVER),
+        status=Status.ACTIVE,
+    )
+    Driver.objects.create(
+        user=make_user("analytics-drv-pend@example.test", UserRole.DRIVER),
+        status=Status.PENDING,
+    )
+
+    client.force_authenticate(municipal_user)
+    overall = client.get("/api/v1/analytics/drivers/", _period(today, today))
+    assert overall.status_code == 200
+    assert overall.json()["active_drivers"] == 3
+    assert overall.json()["assigned_drivers"] == 1
+    assert overall.json()["compliant"] == 1
+    assert overall.json()["non_compliant"] == 1
+    assert overall.json()["unknown"] == 1
+
+    centre = client.get(
+        "/api/v1/analytics/drivers/", _period(today, today, zone="centre")
+    )
+    assert centre.status_code == 200
+    assert centre.json()["active_drivers"] == 1
+    assert centre.json()["assigned_drivers"] == 1
+    assert centre.json()["compliant"] == 1
+    assert centre.json()["non_compliant"] == 0
+    assert centre.json()["unknown"] == 0

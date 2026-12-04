@@ -167,7 +167,8 @@ def prepare_agent(*, agent, actor, payload, is_report=False):
         tool_names = ()
         question = "Explique les indices vérifiables concernant cette référence."
     elif agent == AgentName.PULSE:
-        data, sources = _append_source_data(
+        from_date, to_date = _period_dates(payload)
+        traffic, traffic_sources = _append_source_data(
             name="get_traffic_summary",
             arguments={
                 "from_date": payload["from"],
@@ -176,13 +177,63 @@ def prepare_agent(*, agent, actor, payload, is_report=False):
             },
             actor=actor,
         )
-        limitations = list(data.get("limitations", []))
+        overview = analytics_services.get_overview(
+            actor=actor,
+            from_date=from_date,
+            to_date=to_date,
+            zone=payload.get("zone"),
+        )
+        drivers = analytics_services.get_driver_statistics(
+            actor=actor,
+            from_date=from_date,
+            to_date=to_date,
+            zone=payload.get("zone"),
+        )
+        heatmap = analytics_services.get_heatmap(
+            actor=actor,
+            from_date=from_date,
+            to_date=to_date,
+            source="traffic_counts",
+            zone=payload.get("zone"),
+        )
+        hotspot = max(
+            heatmap["features"]["features"],
+            key=lambda feature: feature["properties"]["count"],
+            default=None,
+        )
+        data = {
+            "period": {"from": from_date.isoformat(), "to": to_date.isoformat()},
+            "zone": payload.get("zone"),
+            "traffic": traffic,
+            "fleet": {
+                key: overview[key]
+                for key in ("active_vehicles", "compliant", "non_compliant", "unknown")
+            },
+            "drivers": {
+                key: drivers[key]
+                for key in ("active_drivers", "assigned_drivers", "compliant", "non_compliant", "unknown")
+            },
+            "hotspot": hotspot,
+        }
+        sources = [
+            *traffic_sources,
+            {"tool": "get_vehicle_statistics", "count": overview["active_vehicles"]},
+            {"tool": "get_driver_statistics", "count": drivers["active_drivers"]},
+            {"tool": "get_traffic_heatmap", "count": len(heatmap["features"]["features"])},
+        ]
+        limitations = [
+            *traffic.get("limitations", []),
+            "Le point chaud indique une concentration observée, pas une saturation certaine.",
+        ]
         tool_names = ()
-        question = "Décris les comptages observés et leurs limites."
+        question = "Interprète les faits, le niveau de concentration, le point chaud et les options de vérification à proposer au décideur."
     elif agent == AgentName.ADVISOR:
         data, sources = _append_source_data(
             name="simulate_quota",
-            arguments={"proposed_quota": payload["proposed_quota"]},
+            arguments={
+                "proposed_quota": payload["proposed_quota"],
+                "zone": payload.get("zone"),
+            },
             actor=actor,
         )
         limitations = list(data.get("limitations", []))

@@ -53,6 +53,12 @@ class HeatmapQuerySerializer(DateRangeQuerySerializer):
         fields["source"] = serializers.ChoiceField(
             choices=("inspections", "traffic_counts")
         )
+        fields["zone"] = serializers.CharField(
+            required=False,
+            max_length=120,
+            allow_blank=False,
+            trim_whitespace=True,
+        )
         return fields
 
 
@@ -69,6 +75,12 @@ class TrafficQuerySerializer(OverviewQuerySerializer):
 
 class SimulationSerializer(StrictInputMixin, serializers.Serializer):
     proposed_quota = serializers.IntegerField(min_value=0)
+    zone = serializers.CharField(
+        required=False,
+        max_length=120,
+        allow_blank=False,
+        trim_whitespace=True,
+    )
 
 
 class PeriodSerializer(serializers.Serializer):
@@ -139,7 +151,22 @@ class TrafficSummarySerializer(serializers.Serializer):
 
 
 class SimulationResponseSerializer(serializers.Serializer):
+    zone = serializers.CharField(required=False, allow_null=True)
     current_active = serializers.IntegerField(min_value=0)
     proposed_quota = serializers.IntegerField(min_value=0)
     difference = serializers.IntegerField()
     limitations = serializers.ListField(child=serializers.CharField())
+
+
+class DriversQuerySerializer(OverviewQuerySerializer):
+    pass
+
+
+class DriversSummarySerializer(serializers.Serializer):
+    period = PeriodSerializer()
+    limitations = serializers.ListField(child=serializers.CharField())
+    active_drivers = serializers.IntegerField(min_value=0)
+    assigned_drivers = serializers.IntegerField(min_value=0)
+    compliant = serializers.IntegerField(min_value=0)
+    non_compliant = serializers.IntegerField(min_value=0)
+    unknown = serializers.IntegerField(min_value=0)

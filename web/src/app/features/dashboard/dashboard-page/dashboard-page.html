@@ -112,6 +112,71 @@
     }
   </section>
 
+  <section class="drivers-section" aria-labelledby="drivers-title" [attr.aria-busy]="driversLoading()">
+    <div class="section-heading">
+      <div>
+        <h2 id="drivers-title">Conducteurs enregistrés</h2>
+        <p>Conducteurs actifs créés pendant la période sélectionnée</p>
+      </div>
+      <span class="section-heading__period">{{ activePeriod()?.from }} — {{ activePeriod()?.to }}</span>
+    </div>
+
+    @if (driversLoading()) {
+      <div class="message-state" role="status"><span class="loading-mark" aria-hidden="true"></span>Chargement des statistiques conducteurs…</div>
+    } @else if (driversError()) {
+      <div class="message-state message-state--error" role="alert">
+        <span>{{ driversError() }}</span>
+        <button type="button" (click)="retryPeriod()">Réessayer</button>
+      </div>
+    } @else if (drivers(); as data) {
+      @if (data.active_drivers === 0) {
+        <div class="empty-state drivers-empty-state">
+          <span class="empty-state__symbol" aria-hidden="true">—</span>
+          <strong>Aucun conducteur sur cette période</strong>
+          <p>Les statistiques apparaîtront dès qu’un conducteur actif aura été enregistré.</p>
+        </div>
+      } @else {
+        <div class="kpi-grid drivers-kpi-grid">
+          <article class="kpi kpi--lead kpi--drivers">
+            <div class="kpi__top"><span>Conducteurs actifs</span><span class="kpi__mark" aria-hidden="true">↗</span></div>
+            <strong>{{ formatNumber(data.active_drivers) }}</strong>
+            <p>Actifs, créés sur la période</p>
+          </article>
+          <article class="kpi kpi--created">
+            <span>Affectés</span>
+            <strong>{{ formatNumber(data.assigned_drivers) }}</strong>
+            <p>Avec une affectation active</p>
+          </article>
+          <article class="kpi">
+            <span>Conformes</span>
+            <strong>{{ formatNumber(data.compliant) }}</strong>
+            <p>Licence et documents valides</p>
+          </article>
+          <article class="kpi kpi--non-compliant">
+            <span>Non conformes</span>
+            <strong>{{ formatNumber(data.non_compliant) }}</strong>
+            <p>Documents à régulariser</p>
+          </article>
+          <article class="kpi kpi--unknown">
+            <span>À vérifier</span>
+            <strong>{{ formatNumber(data.unknown) }}</strong>
+            <p>Conformité non déterminée</p>
+          </article>
+        </div>
+        <details class="data-limits">
+          <summary>À propos de ces chiffres</summary>
+          <ul>
+            @for (limitation of data.limitations; track limitation) {
+              <li>{{ limitation }}</li>
+            }
+          </ul>
+        </details>
+      }
+    } @else {
+      <div class="message-state">Aucune statistique conducteur disponible.</div>
+    }
+  </section>
+
   <div class="insights-grid">
     <section class="insight-panel anomalies" aria-labelledby="anomalies-title" [attr.aria-busy]="anomaliesLoading()">
       <div class="panel-heading">
