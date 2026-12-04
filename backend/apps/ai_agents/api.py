@@ -1,0 +1,211 @@
+from django.http import Http404
+from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import generics, status
+from rest_framework import serializers as rest_serializers
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.ai_agents import selectors, services
+from apps.ai_agents.models import AgentName
+from apps.ai_agents.permissions import AIAgentPermission
+from apps.ai_agents.serializers import (
+    AgentRunSerializer,
+    DocumentQuerySerializer,
+    MobilityQuerySerializer,
+    PaginatedAgentRunsSerializer,
+    QuestionSerializer,
+    QuotaSerializer,
+    ReferenceQuerySerializer,
+    ReportSerializer,
+)
+from apps.ai_agents.tasks import generate_report
+from apps.core.api import ErrorSerializer
+from apps.core.pagination import StandardPagination
+
+ERROR_RESPONSES = {
+    400: ErrorSerializer,
+    401: ErrorSerializer,
+    403: ErrorSerializer,
+    404: ErrorSerializer,
+    405: ErrorSerializer,
+    503: ErrorSerializer,
+}
+
+
+def _run_sync(request, *, agent, serializer_class):
+    serializer = serializer_class(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    run = services.run_synchronous_agent(
+        actor=request.user,
+        agent=agent,
+        payload=serializer.validated_data,
+    )
+    return Response(AgentRunSerializer(run).data, status=status.HTTP_200_OK)
+
+
+class AgentChatView(APIView):
+    permission_classes = (AIAgentPermission,)
+    http_method_names = ["post"]
+
+    @extend_schema(
+        tags=["ai_agents"],
+        request=QuestionSerializer,
+        responses={200: AgentRunSerializer, **ERROR_RESPONSES},
+        description="Assistant municipal avec outils agrégés en lecture seule.",
+    )
+    def post(self, request):
+        return _run_sync(
+            request,
+            agent=AgentName.ASSISTANT,
+            serializer_class=QuestionSerializer,
+        )
+
+
+class AgentVerifyView(APIView):
+    permission_classes = (AIAgentPermission,)
+    http_method_names = ["post"]
+
+    @extend_schema(
+        tags=["ai_agents"],
+        request=DocumentQuerySerializer,
+        responses={200: AgentRunSerializer, **ERROR_RESPONSES},
+        description="Analyse les métadonnées Registry sans lire le fichier.",
+    )
+    def post(self, request):
+        return _run_sync(
+            request,
+            agent=AgentName.VERIFY,
+            serializer_class=DocumentQuerySerializer,
+        )
+
+
+class AgentFraudView(APIView):
+    permission_classes = (AIAgentPermission,)
+    http_method_names = ["post"]
+
+    @extend_schema(
+        tags=["ai_agents"],
+        request=ReferenceQuerySerializer,
+        responses={200: AgentRunSerializer, **ERROR_RESPONSES},
+        description="Explique des indices déterministes sans déclarer une fraude.",
+    )
+    def post(self, request):
+        return _run_sync(
+            request,
+            agent=AgentName.FRAUD,
+            serializer_class=ReferenceQuerySerializer,
+        )
+
+
+class AgentMobilityView(APIView):
+    permission_classes = (AIAgentPermission,)
+    http_method_names = ["post"]
+
+    @extend_schema(
+        tags=["ai_agents"],
+        request=inline_serializer(
+            name="MobilityQuery",
+            fields={
+                "from": rest_serializers.DateField(),
+                "to": rest_serializers.DateField(),
+                "zone": rest_serializers.CharField(
+                    required=False,
+                    allow_blank=False,
+                    max_length=120,
+                ),
+            },
+        ),
+        responses={200: AgentRunSerializer, **ERROR_RESPONSES},
+        description="Interprète les comptages observés sur la période et zone.",
+    )
+    def post(self, request):
+        return _run_sync(
+            request,
+            agent=AgentName.PULSE,
+            serializer_class=MobilityQuerySerializer,
+        )
+
+
+class AgentAdviceView(APIView):
+    permission_classes = (AIAgentPermission,)
+    http_method_names = ["post"]
+
+    @extend_schema(
+        tags=["ai_agents"],
+        request=QuotaSerializer,
+        responses={200: AgentRunSerializer, **ERROR_RESPONSES},
+        description="Explique une simulation arithmétique déterministe de quota.",
+    )
+    def post(self, request):
+        return _run_sync(
+            request,
+            agent=AgentName.ADVISOR,
+            serializer_class=QuotaSerializer,
+        )
+
+
+class AgentReportView(APIView):
+    permission_classes = (AIAgentPermission,)
+    http_method_names = ["post"]
+
+    @extend_schema(
+        tags=["ai_agents"],
+        request=inline_serializer(
+            name="Report",
+            fields={
+                "question": rest_serializers.CharField(
+                    min_length=1,
+                    max_length=2000,
+                    trim_whitespace=True,
+                ),
+                "from": rest_serializers.DateField(),
+                "to": rest_serializers.DateField(),
+            },
+        ),
+        responses={202: AgentRunSerializer, **ERROR_RESPONSES},
+        description="Place un rapport Analytics dans la file Celery.",
+    )
+    def post(self, request):
+        serializer = ReportSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        run = services.queue_report(
+            actor=request.user,
+            payload=serializer.validated_data,
+            task=generate_report,
+        )
+        return Response(AgentRunSerializer(run).data, status=status.HTTP_202_ACCEPTED)
+
+
+class AgentHistoryListView(generics.ListAPIView):
+    permission_classes = (IsAuthenticated,)
+    serializer_class = AgentRunSerializer
+    pagination_class = StandardPagination
+    http_method_names = ["get", "head", "options"]
+
+    @extend_schema(
+        tags=["ai_agents"],
+        responses={200: PaginatedAgentRunsSerializer, **ERROR_RESPONSES},
+        description="Historique privé des exécutions créées par l'utilisateur.",
+    )
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    def get_queryset(self):
+        return selectors.runs_for(author=self.request.user)
+
+
+class AgentHistoryDetailView(APIView):
+    permission_classes = (IsAuthenticated,)
+    http_method_names = ["get", "head", "options"]
+
+    @extend_schema(
+        tags=["ai_agents"],
+        responses={200: AgentRunSerializer, **ERROR_RESPONSES},
+        description="Détail d'une exécution appartenant à l'utilisateur courant.",
+    )
+    def get(self, request, pk):
+        run = selectors.run_for(author=request.user, run_id=pk)
+        if run is None:
+            raise Http404
+        return Response(AgentRunSerializer(run).data)

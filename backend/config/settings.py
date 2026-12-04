@@ -179,3 +179,5 @@ CONTROL_SYNC_MAX_ITEMS = int(os.environ.get("CONTROL_SYNC_MAX_ITEMS", "100"))
 CONTROL_INSPECTION_FUTURE_SKEW_SECONDS = int(
     os.environ.get("CONTROL_INSPECTION_FUTURE_SKEW_SECONDS", "300")
 )
+GEMINI_KEY = os.environ.get("GEMINI_KEY", "")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")

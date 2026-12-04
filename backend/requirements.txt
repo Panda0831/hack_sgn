@@ -6,6 +6,7 @@ drf-spectacular[sidecar]==0.30.0
 psycopg[binary]==3.3.9
 celery[redis]==5.7.0
 cryptography==51.0.0
+google-genai==3.7.0
 pytest==9.2.0
 pytest-django==4.14.0
 ruff==0.17.6
