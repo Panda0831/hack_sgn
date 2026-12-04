@@ -1,0 +1,158 @@
+from drf_spectacular.utils import extend_schema
+from rest_framework import status
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.analytics import services
+from apps.analytics.permissions import AnalyticsPermission
+from apps.analytics.serializers import (
+    AnalyticsSummarySerializer,
+    AnomaliesQuerySerializer,
+    AnomalySerializer,
+    HeatmapQuerySerializer,
+    HeatmapSerializer,
+    OverviewQuerySerializer,
+    PaginatedAnomaliesSerializer,
+    SimulationResponseSerializer,
+    SimulationSerializer,
+    TrafficQuerySerializer,
+    TrafficSummarySerializer,
+)
+from apps.core.api import ErrorSerializer
+from apps.core.pagination import StandardPagination
+
+ERROR_RESPONSES = {
+    400: ErrorSerializer,
+    401: ErrorSerializer,
+    403: ErrorSerializer,
+    404: ErrorSerializer,
+    405: ErrorSerializer,
+}
+
+
+def _validated_query(serializer_class, request):
+    serializer = serializer_class(data=request.query_params)
+    serializer.is_valid(raise_exception=True)
+    return serializer.validated_data
+
+
+class AnalyticsOverviewView(APIView):
+    permission_classes = (AnalyticsPermission,)
+    http_method_names = ["get"]
+
+    @extend_schema(
+        tags=["analytics"],
+        parameters=[OverviewQuerySerializer],
+        responses={200: AnalyticsSummarySerializer, **ERROR_RESPONSES},
+        description=(
+            "Compte les véhicules actuellement actifs, créés dans la période, "
+            "et distingue conformité connue et inconnue."
+        ),
+    )
+    def get(self, request):
+        query = _validated_query(OverviewQuerySerializer, request)
+        result = services.get_overview(
+            actor=request.user,
+            from_date=query["from"],
+            to_date=query["to"],
+            zone=query.get("zone"),
+        )
+        return Response(AnalyticsSummarySerializer(result).data)
+
+
+class AnalyticsHeatmapView(APIView):
+    permission_classes = (AnalyticsPermission,)
+    http_method_names = ["get"]
+
+    @extend_schema(
+        tags=["analytics"],
+        parameters=[HeatmapQuerySerializer],
+        responses={200: HeatmapSerializer, **ERROR_RESPONSES},
+        description=(
+            "Génère une collection de points pour une seule source. "
+            "Les inspections et les comptages ne sont jamais fusionnés."
+        ),
+    )
+    def get(self, request):
+        query = _validated_query(HeatmapQuerySerializer, request)
+        result = services.get_heatmap(
+            actor=request.user,
+            from_date=query["from"],
+            to_date=query["to"],
+            source=query["source"],
+        )
+        return Response(HeatmapSerializer(result).data)
+
+
+class AnalyticsAnomaliesView(APIView):
+    permission_classes = (AnalyticsPermission,)
+    http_method_names = ["get"]
+    pagination_class = StandardPagination
+
+    @extend_schema(
+        tags=["analytics"],
+        parameters=[AnomaliesQuerySerializer],
+        responses={200: PaginatedAnomaliesSerializer, **ERROR_RESPONSES},
+        description=(
+            "Liste les anomalies déterministes suspectées, calculées depuis les "
+            "doublons du registre et les chevauchements déclarés."
+        ),
+    )
+    def get(self, request):
+        query = _validated_query(AnomaliesQuerySerializer, request)
+        anomalies = services.get_anomalies(
+            from_date=query["from"],
+            to_date=query["to"],
+        )
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(anomalies, request, view=self)
+        return paginator.get_paginated_response(AnomalySerializer(page, many=True).data)
+
+
+class AnalyticsTrafficView(APIView):
+    permission_classes = (AnalyticsPermission,)
+    http_method_names = ["get"]
+
+    @extend_schema(
+        tags=["analytics"],
+        parameters=[TrafficQuerySerializer],
+        responses={200: TrafficSummarySerializer, **ERROR_RESPONSES},
+        description=(
+            "Agrège uniquement les comptages Mobility Pulse sur la période et "
+            "l'identifiant de zone transmis."
+        ),
+    )
+    def get(self, request):
+        query = _validated_query(TrafficQuerySerializer, request)
+        result = services.get_traffic_summary(
+            from_date=query["from"],
+            to_date=query["to"],
+            zone=query.get("zone"),
+        )
+        return Response(TrafficSummarySerializer(result).data)
+
+
+class AnalyticsSimulationView(APIView):
+    permission_classes = (AnalyticsPermission,)
+    http_method_names = ["post"]
+
+    @extend_schema(
+        tags=["analytics"],
+        request=SimulationSerializer,
+        responses={200: SimulationResponseSerializer, **ERROR_RESPONSES},
+        description=(
+            "Compare arithmétiquement le quota proposé au parc actif, sans "
+            "modifier les données ni produire de recommandation."
+        ),
+    )
+    def post(self, request):
+        serializer = SimulationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = services.simulate_quota(
+            actor=request.user,
+            **serializer.validated_data,
+        )
+        return Response(
+            SimulationResponseSerializer(result).data,
+            status=status.HTTP_200_OK,
+        )

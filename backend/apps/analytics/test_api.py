@@ -1,0 +1,444 @@
+from datetime import UTC, datetime, time, timedelta
+from unittest.mock import patch
+from uuid import uuid4
+
+import pytest
+from django.contrib.gis.geos import Point
+from django.utils import timezone
+
+from apps.control.models import Inspection, InspectionResult
+from apps.mobility.models import Shift, TrafficCount
+from apps.registry.models import (
+    Assignment,
+    Document,
+    DocumentType,
+    Driver,
+    Status,
+    Vehicle,
+)
+
+pytestmark = pytest.mark.django_db
+
+
+def _period(from_date=None, to_date=None, **extra):
+    today = timezone.localdate()
+    return {
+        "from": (from_date or today - timedelta(days=1)).isoformat(),
+        "to": (to_date or today).isoformat(),
+        **extra,
+    }
+
+
+def _date_start(value):
+    return datetime.combine(value, time.min, tzinfo=UTC)
+
+
+def _create_document(vehicle, uploaded_by, document_type):
+    return Document.objects.create(
+        vehicle=vehicle,
+        type=document_type,
+        expires_on=timezone.localdate() + timedelta(days=30),
+        file=f"registry/analytics-{uuid4()}.pdf",
+        status=Status.ACTIVE,
+        uploaded_by=uploaded_by,
+    )
+
+
+def _create_traffic_count(
+    agent,
+    *,
+    started_at,
+    location=(49.4, -18.15),
+    tuk_count=12,
+    cyclo_count=8,
+    duration_minutes=5,
+    zone="centre",
+):
+    return TrafficCount.objects.create(
+        agent=agent,
+        started_at=started_at,
+        location=Point(*location, srid=4326),
+        tuk_count=tuk_count,
+        cyclo_count=cyclo_count,
+        duration_minutes=duration_minutes,
+        zone=zone,
+    )
+
+
+def _create_inspection(agent, *, inspected_at, location=(49.4, -18.15)):
+    return Inspection.objects.create(
+        client_id=uuid4(),
+        agent=agent,
+        inspected_at=inspected_at,
+        location=Point(*location, srid=4326),
+        result=InspectionResult.UNKNOWN,
+        reason_codes=[],
+        payload_hash="a" * 64,
+    )
+
+
+def test_overview_counts_active_compliance_states_and_zone(
+    client,
+    municipal_user,
+    owner,
+    other_owner,
+    owner_user,
+    make_vehicle,
+    vehicle,
+):
+    _create_document(vehicle, owner_user, DocumentType.OPERATING_PERMIT)
+    non_compliant = make_vehicle(owner=other_owner, suffix=2)
+    _create_document(non_compliant, owner_user, DocumentType.INSURANCE)
+    make_vehicle(owner=other_owner, suffix=3, zone="centre")
+    make_vehicle(owner=owner, suffix=4, status=Status.SUSPENDED)
+
+    client.force_authenticate(municipal_user)
+    response = client.get(
+        "/api/v1/analytics/overview/",
+        _period(zone="CENTRE"),
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["active_vehicles"] == 3
+    assert data["compliant"] == 1
+    assert data["non_compliant"] == 1
+    assert data["unknown"] == 1
+    assert data["period"]["from"] == _period()["from"]
+
+    filtered = client.get(
+        "/api/v1/analytics/overview/",
+        _period(zone="centre"),
+    )
+    assert filtered.json()["active_vehicles"] == 3
+
+
+def test_overview_zero_records_and_invalid_period(client, admin_user):
+    client.force_authenticate(admin_user)
+    response = client.get(
+        "/api/v1/analytics/overview/",
+        _period(
+            from_date=timezone.localdate() - timedelta(days=60),
+            to_date=timezone.localdate() - timedelta(days=30),
+        ),
+    )
+    assert response.status_code == 200
+    assert response.json()["active_vehicles"] == 0
+    assert response.json()["compliant"] == 0
+    assert response.json()["non_compliant"] == 0
+    assert response.json()["unknown"] == 0
+
+    response = client.get(
+        "/api/v1/analytics/overview/",
+        _period(
+            from_date=timezone.localdate(),
+            to_date=timezone.localdate() - timedelta(days=1),
+        ),
+    )
+    assert response.status_code == 400
+
+
+def test_heatmap_keeps_inspections_and_counts_separate(
+    client, municipal_user, police_user
+):
+    today = timezone.localdate()
+    moment = _date_start(today) + timedelta(hours=12)
+    _create_traffic_count(
+        police_user,
+        started_at=moment,
+        tuk_count=12,
+        cyclo_count=8,
+    )
+    _create_traffic_count(
+        police_user,
+        started_at=moment + timedelta(minutes=5),
+        tuk_count=2,
+        cyclo_count=3,
+    )
+    _create_traffic_count(
+        police_user,
+        started_at=moment,
+        location=(49.5, -18.16),
+        tuk_count=4,
+        cyclo_count=1,
+    )
+    _create_inspection(police_user, inspected_at=moment)
+    _create_inspection(police_user, inspected_at=moment + timedelta(minutes=1))
+    _create_inspection(
+        police_user,
+        inspected_at=moment,
+        location=(49.5, -18.16),
+    )
+
+    client.force_authenticate(municipal_user)
+    query = _period(today, today)
+    traffic = client.get(
+        "/api/v1/analytics/heatmap/",
+        {**query, "source": "traffic_counts"},
+    )
+    inspections = client.get(
+        "/api/v1/analytics/heatmap/",
+        {**query, "source": "inspections"},
+    )
+
+    assert traffic.status_code == 200
+    assert inspections.status_code == 200
+    traffic_features = traffic.json()["features"]["features"]
+    inspection_features = inspections.json()["features"]["features"]
+    assert traffic_features == [
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [49.4, -18.15],
+            },
+            "properties": {"count": 25},
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [49.5, -18.16],
+            },
+            "properties": {"count": 5},
+        },
+    ]
+    assert [feature["properties"]["count"] for feature in inspection_features] == [
+        2,
+        1,
+    ]
+    assert traffic.json()["source"] == "traffic_counts"
+    assert inspections.json()["source"] == "inspections"
+
+
+def test_heatmap_empty_source_and_invalid_query(client, municipal_user):
+    client.force_authenticate(municipal_user)
+    query = _period()
+    response = client.get(
+        "/api/v1/analytics/heatmap/",
+        {**query, "source": "traffic_counts"},
+    )
+    assert response.status_code == 200
+    assert response.json()["features"]["features"] == []
+
+    response = client.get(
+        "/api/v1/analytics/heatmap/",
+        {**query, "source": "everything"},
+    )
+    assert response.status_code == 400
+
+
+def test_anomalies_are_deterministic_paginated_and_date_filtered(
+    client, municipal_user, owner, other_owner, make_vehicle
+):
+    first = make_vehicle(owner=owner, suffix=11)
+    second = make_vehicle(owner=other_owner, suffix=12)
+    duplicates = {
+        "vehicles": [
+            {
+                "entity_type": "VEHICLE",
+                "key": "TM720",
+                "ids": [str(first.pk), str(second.pk)],
+            }
+        ],
+        "documents": [],
+        "assignments": [],
+        "owners": [],
+        "drivers": [],
+    }
+
+    client.force_authenticate(municipal_user)
+    query = _period(page=1)
+    with patch("apps.analytics.services.find_duplicate_records", return_value=duplicates):
+        response = client.get("/api/v1/analytics/anomalies/", query)
+        repeated = client.get("/api/v1/analytics/anomalies/", query)
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["count"] == 1
+    assert data["next"] is None
+    assert data["results"][0]["type"] == "DUPLICATE_REGISTRATION"
+    assert data["results"][0]["reference_id"] == str(second.pk)
+    assert data["results"][0]["status"] == "SUSPECTED"
+    assert repeated.json()["results"][0]["id"] == data["results"][0]["id"]
+
+    outside_period = _period(
+        from_date=timezone.localdate() + timedelta(days=1),
+        to_date=timezone.localdate() + timedelta(days=2),
+    )
+    with patch("apps.analytics.services.find_duplicate_records", return_value=duplicates):
+        response = client.get("/api/v1/analytics/anomalies/", outside_period)
+    assert response.status_code == 200
+    assert response.json()["count"] == 0
+
+
+def test_overlapping_assignment_and_shift_anomalies(
+    client, municipal_user, owner_user, owner, vehicle, driver_user
+):
+    driver = Driver.objects.create(user=driver_user, status=Status.ACTIVE)
+    first = Assignment.objects.create(
+        vehicle=vehicle,
+        driver=driver,
+        starts_at=timezone.now() - timedelta(hours=2),
+        created_by=owner_user,
+    )
+    second = Assignment.objects.create(
+        vehicle=vehicle,
+        driver=driver,
+        starts_at=timezone.now() - timedelta(hours=1),
+        created_by=owner_user,
+    )
+    Shift.objects.create(
+        assignment=first,
+        created_by=owner_user,
+        started_at=timezone.now() - timedelta(minutes=20),
+        overlap_detected=True,
+    )
+
+    client.force_authenticate(municipal_user)
+    response = client.get(
+        "/api/v1/analytics/anomalies/",
+        _period(page=1),
+    )
+
+    assert response.status_code == 200
+    anomaly_types = {item["type"] for item in response.json()["results"]}
+    assert anomaly_types == {"OVERLAPPING_ASSIGNMENT", "OVERLAPPING_SHIFT"}
+    assert response.json()["count"] == 2
+    assert str(second.pk) in {
+        item["reference_id"] for item in response.json()["results"]
+    }
+
+
+def test_traffic_summary_filters_dates_and_zone_without_extrapolation(
+    client, decision_user, police_user
+):
+    today = timezone.localdate()
+    start = _date_start(today)
+    _create_traffic_count(
+        police_user,
+        started_at=start,
+        tuk_count=4,
+        cyclo_count=3,
+        duration_minutes=5,
+        zone="centre",
+    )
+    _create_traffic_count(
+        police_user,
+        started_at=start + timedelta(hours=1),
+        tuk_count=2,
+        cyclo_count=1,
+        duration_minutes=10,
+        zone="north",
+    )
+    _create_traffic_count(
+        police_user,
+        started_at=start + timedelta(days=1) - timedelta(microseconds=1),
+        tuk_count=1,
+        cyclo_count=1,
+        duration_minutes=10,
+        zone="centre",
+    )
+    _create_traffic_count(
+        police_user,
+        started_at=start + timedelta(days=1),
+        tuk_count=100,
+        cyclo_count=100,
+        zone="centre",
+    )
+    _create_traffic_count(
+        police_user,
+        started_at=start - timedelta(seconds=1),
+        tuk_count=99,
+        cyclo_count=99,
+        zone="centre",
+    )
+
+    client.force_authenticate(decision_user)
+    response = client.get(
+        "/api/v1/analytics/traffic/",
+        _period(today, today, zone="CENTRE"),
+    )
+    assert response.status_code == 200
+    assert response.json()["observations"] == 2
+    assert response.json()["tuk_count"] == 5
+    assert response.json()["cyclo_count"] == 4
+    assert response.json()["observed_minutes"] == 15
+
+
+def test_traffic_summary_empty_period_does_not_divide_by_zero(
+    client, admin_user
+):
+    future = timezone.localdate() + timedelta(days=1)
+    client.force_authenticate(admin_user)
+    response = client.get(
+        "/api/v1/analytics/traffic/",
+        _period(future, future),
+    )
+    assert response.status_code == 200
+    assert response.json()["observations"] == 0
+    assert response.json()["tuk_count"] == 0
+    assert response.json()["cyclo_count"] == 0
+    assert response.json()["observed_minutes"] == 0
+
+
+def test_quota_simulation_handles_zero_and_negative_difference(
+    client, admin_user, owner, make_vehicle
+):
+    make_vehicle(owner=owner, suffix=21)
+    make_vehicle(owner=owner, suffix=22)
+    make_vehicle(owner=owner, suffix=23, status=Status.SUSPENDED)
+    vehicle_count = Vehicle.objects.count()
+
+    client.force_authenticate(admin_user)
+    response = client.post(
+        "/api/v1/analytics/simulation/",
+        {"proposed_quota": 0},
+        format="json",
+    )
+    assert response.status_code == 200
+    assert response.json()["current_active"] == 2
+    assert response.json()["proposed_quota"] == 0
+    assert response.json()["difference"] == -2
+    assert Vehicle.objects.count() == vehicle_count
+
+    response = client.post(
+        "/api/v1/analytics/simulation/",
+        {"proposed_quota": -1},
+        format="json",
+    )
+    assert response.status_code == 400
+
+
+def test_zero_active_quota_simulation_is_a_no_op(client, admin_user):
+    client.force_authenticate(admin_user)
+    response = client.post(
+        "/api/v1/analytics/simulation/",
+        {"proposed_quota": 0},
+        format="json",
+    )
+    assert response.status_code == 200
+    assert response.json()["current_active"] == 0
+    assert response.json()["difference"] == 0
+
+
+def test_analytics_permissions_are_municipal_only(
+    client, owner_user, police_user, municipal_user
+):
+    client.force_authenticate(owner_user)
+    assert (
+        client.get("/api/v1/analytics/overview/", _period()).status_code == 403
+    )
+
+    client.force_authenticate(police_user)
+    assert (
+        client.post(
+            "/api/v1/analytics/simulation/",
+            {"proposed_quota": 1},
+            format="json",
+        ).status_code
+        == 403
+    )
+
+    client.force_authenticate(municipal_user)
+    assert client.get("/api/v1/analytics/overview/").status_code == 400

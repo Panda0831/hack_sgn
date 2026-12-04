@@ -3,6 +3,329 @@ info:
   title: Mobi501
   version: '1.0'
 paths:
+  /api/v1/analytics/anomalies/:
+    get:
+      operationId: v1_analytics_anomalies_retrieve
+      description: Liste les anomalies déterministes suspectées, calculées depuis
+        les doublons du registre et les chevauchements déclarés.
+      parameters:
+      - in: query
+        name: from
+        schema:
+          type: string
+          format: date
+        required: true
+      - in: query
+        name: page
+        schema:
+          type: integer
+          minimum: 1
+      - in: query
+        name: to
+        schema:
+          type: string
+          format: date
+        required: true
+      tags:
+      - analytics
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAnomalies'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/analytics/heatmap/:
+    get:
+      operationId: v1_analytics_heatmap_retrieve
+      description: Génère une collection de points pour une seule source. Les inspections
+        et les comptages ne sont jamais fusionnés.
+      parameters:
+      - in: query
+        name: from
+        schema:
+          type: string
+          format: date
+        required: true
+      - in: query
+        name: source
+        schema:
+          enum:
+          - inspections
+          - traffic_counts
+          type: string
+          minLength: 1
+        description: |-
+          * `inspections` - inspections
+          * `traffic_counts` - traffic_counts
+        required: true
+      - in: query
+        name: to
+        schema:
+          type: string
+          format: date
+        required: true
+      tags:
+      - analytics
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Heatmap'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/analytics/overview/:
+    get:
+      operationId: v1_analytics_overview_retrieve
+      description: Compte les véhicules actuellement actifs, créés dans la période,
+        et distingue conformité connue et inconnue.
+      parameters:
+      - in: query
+        name: from
+        schema:
+          type: string
+          format: date
+        required: true
+      - in: query
+        name: to
+        schema:
+          type: string
+          format: date
+        required: true
+      - in: query
+        name: zone
+        schema:
+          type: string
+          maxLength: 120
+          minLength: 1
+      tags:
+      - analytics
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsSummary'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/analytics/simulation/:
+    post:
+      operationId: v1_analytics_simulation_create
+      description: Compare arithmétiquement le quota proposé au parc actif, sans modifier
+        les données ni produire de recommandation.
+      tags:
+      - analytics
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Simulation'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Simulation'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Simulation'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationResponse'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/analytics/traffic/:
+    get:
+      operationId: v1_analytics_traffic_retrieve
+      description: Agrège uniquement les comptages Mobility Pulse sur la période et
+        l'identifiant de zone transmis.
+      parameters:
+      - in: query
+        name: from
+        schema:
+          type: string
+          format: date
+        required: true
+      - in: query
+        name: to
+        schema:
+          type: string
+          format: date
+        required: true
+      - in: query
+        name: zone
+        schema:
+          type: string
+          maxLength: 120
+          minLength: 1
+      tags:
+      - analytics
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrafficSummary'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
   /api/v1/assignments/:
     get:
       operationId: v1_assignments_list
@@ -1689,6 +2012,198 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: ''
+  /api/v1/shifts/:
+    get:
+      operationId: v1_shifts_list
+      description: Liste les relèves visibles par le chauffeur, le propriétaire concerné
+        ou la mairie.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Un numéro de page de l'ensemble des résultats.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Nombre de résultats à retourner par page.
+        schema:
+          type: integer
+      tags:
+      - mobility
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedShiftList'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/shifts/end/:
+    post:
+      operationId: v1_shifts_end_create
+      description: Termine une relève accessible au chauffeur ou propriétaire concerné.
+      tags:
+      - mobility
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShiftEnd'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ShiftEnd'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ShiftEnd'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shift'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/shifts/start/:
+    post:
+      operationId: v1_shifts_start_create
+      description: Déclare le début facultatif d'un service pour une affectation active.
+        Un chevauchement est signalé, sans bloquer la déclaration.
+      tags:
+      - mobility
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShiftStart'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ShiftStart'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ShiftStart'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shift'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
   /api/v1/sync/pull/:
     get:
       operationId: v1_sync_pull_retrieve
@@ -1798,6 +2313,133 @@ paths:
                 $ref: '#/components/schemas/Error'
           description: ''
         '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/v1/traffic-counts/:
+    get:
+      operationId: v1_traffic_counts_list
+      description: Liste paginée des comptages Mobility Pulse.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Un numéro de page de l'ensemble des résultats.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Nombre de résultats à retourner par page.
+        schema:
+          type: integer
+      tags:
+      - mobility
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTrafficCountList'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+    post:
+      operationId: v1_traffic_counts_create
+      description: Enregistre un comptage géolocalisé pour une durée de 5, 10 ou 15
+        minutes.
+      tags:
+      - mobility
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrafficCountCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TrafficCountCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TrafficCountCreate'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrafficCount'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '409':
           content:
             application/json:
               schema:
@@ -2245,6 +2887,57 @@ components:
         * `POLICE` - Agent de contrôle
         * `DECISION_MAKER` - Décideur municipal
         * `ADMIN` - Administrateur
+    AnalyticsSummary:
+      type: object
+      properties:
+        period:
+          $ref: '#/components/schemas/Period'
+        limitations:
+          type: array
+          items:
+            type: string
+        active_vehicles:
+          type: integer
+          minimum: 0
+        compliant:
+          type: integer
+          minimum: 0
+        non_compliant:
+          type: integer
+          minimum: 0
+        unknown:
+          type: integer
+          minimum: 0
+      required:
+      - active_vehicles
+      - compliant
+      - limitations
+      - non_compliant
+      - period
+      - unknown
+    Anomaly:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        reference_id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/AnomalyStatusEnum'
+      required:
+      - id
+      - reference_id
+      - status
+      - type
+    AnomalyStatusEnum:
+      enum:
+      - SUSPECTED
+      type: string
+      description: '* `SUSPECTED` - SUSPECTED'
     Assignment:
       type: object
       properties:
@@ -2423,6 +3116,16 @@ components:
       - phone
       - status
       - user_id
+    DurationMinutesEnum:
+      enum:
+      - 5
+      - 10
+      - 15
+      type: integer
+      description: |-
+        * `5` - 5 minutes
+        * `10` - 10 minutes
+        * `15` - 15 minutes
     Error:
       type: object
       properties:
@@ -2437,6 +3140,63 @@ components:
       - code
       - details
       - message
+    GeoJSONFeature:
+      type: object
+      properties:
+        type:
+          $ref: '#/components/schemas/GeoJSONFeatureTypeEnum'
+        geometry:
+          $ref: '#/components/schemas/GeoJSONPoint'
+        properties:
+          type: object
+          additionalProperties:
+            type: integer
+      required:
+      - geometry
+      - properties
+      - type
+    GeoJSONFeatureCollection:
+      type: object
+      properties:
+        type:
+          $ref: '#/components/schemas/GeoJSONFeatureCollectionTypeEnum'
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/GeoJSONFeature'
+      required:
+      - features
+      - type
+    GeoJSONFeatureCollectionTypeEnum:
+      enum:
+      - FeatureCollection
+      type: string
+      description: '* `FeatureCollection` - FeatureCollection'
+    GeoJSONFeatureTypeEnum:
+      enum:
+      - Feature
+      type: string
+      description: '* `Feature` - Feature'
+    GeoJSONPoint:
+      type: object
+      properties:
+        type:
+          $ref: '#/components/schemas/GeoJSONPointTypeEnum'
+        coordinates:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 2
+          minItems: 2
+      required:
+      - coordinates
+      - type
+    GeoJSONPointTypeEnum:
+      enum:
+      - Point
+      type: string
+      description: '* `Point` - Point'
     Health:
       type: object
       properties:
@@ -2452,6 +3212,24 @@ components:
       - ok
       type: string
       description: '* `ok` - ok'
+    Heatmap:
+      type: object
+      properties:
+        period:
+          $ref: '#/components/schemas/Period'
+        limitations:
+          type: array
+          items:
+            type: string
+        source:
+          $ref: '#/components/schemas/SourceEnum'
+        features:
+          $ref: '#/components/schemas/GeoJSONFeatureCollection'
+      required:
+      - features
+      - limitations
+      - period
+      - source
     Inspection:
       type: object
       properties:
@@ -2605,6 +3383,26 @@ components:
       - phone
       - status
       - user_id
+    PaginatedAnomalies:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          nullable: true
+        previous:
+          type: string
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Anomaly'
+      required:
+      - count
+      - next
+      - previous
+      - results
     PaginatedAssignmentList:
       type: object
       required:
@@ -2720,6 +3518,52 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Owner'
+    PaginatedShiftList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Shift'
+    PaginatedTrafficCountList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrafficCount'
     PaginatedVehicleList:
       type: object
       required:
@@ -2793,6 +3637,18 @@ components:
           type: string
           writeOnly: true
           maxLength: 120
+    Period:
+      type: object
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+      required:
+      - from
+      - to
     PublicKey:
       type: object
       properties:
@@ -2912,6 +3768,97 @@ components:
         * `ACTIVE` - Actif
         * `REJECTED` - Rejeté
         * `SUSPENDED` - Suspendu
+    Shift:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        assignment_id:
+          type: string
+          format: uuid
+          readOnly: true
+        started_at:
+          type: string
+          format: date-time
+          readOnly: true
+        ended_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        overlap_detected:
+          type: boolean
+          readOnly: true
+      required:
+      - assignment_id
+      - ended_at
+      - id
+      - overlap_detected
+      - started_at
+    ShiftEnd:
+      type: object
+      description: Reject payload keys that are not part of the public API contract.
+      properties:
+        shift_id:
+          type: string
+          format: uuid
+        ended_at:
+          type: string
+          format: date-time
+      required:
+      - ended_at
+      - shift_id
+    ShiftStart:
+      type: object
+      description: Reject payload keys that are not part of the public API contract.
+      properties:
+        assignment_id:
+          type: string
+          format: uuid
+        started_at:
+          type: string
+          format: date-time
+      required:
+      - assignment_id
+      - started_at
+    Simulation:
+      type: object
+      properties:
+        proposed_quota:
+          type: integer
+          minimum: 0
+      required:
+      - proposed_quota
+    SimulationResponse:
+      type: object
+      properties:
+        current_active:
+          type: integer
+          minimum: 0
+        proposed_quota:
+          type: integer
+          minimum: 0
+        difference:
+          type: integer
+        limitations:
+          type: array
+          items:
+            type: string
+      required:
+      - current_active
+      - difference
+      - limitations
+      - proposed_quota
+    SourceEnum:
+      enum:
+      - inspections
+      - traffic_counts
+      type: string
+      description: |-
+        * `inspections` - inspections
+        * `traffic_counts` - traffic_counts
     SubjectTypeEnum:
       enum:
       - VEHICLE
@@ -3086,6 +4033,124 @@ components:
       required:
       - access
       - refresh
+    TrafficCount:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        started_at:
+          type: string
+          format: date-time
+          readOnly: true
+        duration_minutes:
+          allOf:
+          - $ref: '#/components/schemas/DurationMinutesEnum'
+          readOnly: true
+        tuk_count:
+          type: integer
+          readOnly: true
+        cyclo_count:
+          type: integer
+          readOnly: true
+        zone:
+          type: string
+          readOnly: true
+        location:
+          type: object
+          properties:
+            type:
+              type: string
+              enum:
+              - Point
+            coordinates:
+              type: array
+              items:
+                type: number
+              minItems: 2
+              maxItems: 2
+          required:
+          - type
+          - coordinates
+          readOnly: true
+      required:
+      - cyclo_count
+      - duration_minutes
+      - id
+      - location
+      - started_at
+      - tuk_count
+      - zone
+    TrafficCountCreate:
+      type: object
+      description: Reject payload keys that are not part of the public API contract.
+      properties:
+        started_at:
+          type: string
+          format: date-time
+        duration_minutes:
+          $ref: '#/components/schemas/DurationMinutesEnum'
+        tuk_count:
+          type: integer
+          minimum: 0
+        cyclo_count:
+          type: integer
+          minimum: 0
+        zone:
+          type: string
+          default: ''
+          maxLength: 120
+        location:
+          type: object
+          properties:
+            type:
+              type: string
+              enum:
+              - Point
+            coordinates:
+              type: array
+              items:
+                type: number
+              minItems: 2
+              maxItems: 2
+          required:
+          - type
+          - coordinates
+      required:
+      - cyclo_count
+      - duration_minutes
+      - location
+      - started_at
+      - tuk_count
+    TrafficSummary:
+      type: object
+      properties:
+        period:
+          $ref: '#/components/schemas/Period'
+        limitations:
+          type: array
+          items:
+            type: string
+        observations:
+          type: integer
+          minimum: 0
+        tuk_count:
+          type: integer
+          minimum: 0
+        cyclo_count:
+          type: integer
+          minimum: 0
+        observed_minutes:
+          type: integer
+          minimum: 0
+      required:
+      - cyclo_count
+      - limitations
+      - observations
+      - observed_minutes
+      - period
+      - tuk_count
     Validation:
       type: object
       description: Refuse les champs non prévus au contrat.
