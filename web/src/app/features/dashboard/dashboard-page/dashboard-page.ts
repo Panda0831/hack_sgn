@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AnalyticsApiService } from '../../../core/analytics/analytics-api.service';
 import {
@@ -14,7 +15,7 @@ import {
 
 @Component({
   selector: 'app-dashboard-page',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, RouterLink],
   templateUrl: './dashboard-page.html',
 })
 export class DashboardPage {
@@ -89,6 +90,10 @@ export class DashboardPage {
     return new Intl.NumberFormat('fr-FR').format(value);
   }
 
+  protected percentage(value: number, total: number): number {
+    return total === 0 ? 0 : Math.round((value / total) * 100);
+  }
+
   protected retryPeriod(): void {
     const period = this.activePeriod();
     if (!period) return;
@@ -104,9 +109,11 @@ export class DashboardPage {
     this.overviewError.set(null);
     this.api
       .getOverview(period)
-      .pipe(finalize(() => {
-        if (requestId === this.overviewRequestId) this.overviewLoading.set(false);
-      }))
+      .pipe(
+        finalize(() => {
+          if (requestId === this.overviewRequestId) this.overviewLoading.set(false);
+        }),
+      )
       .subscribe({
         next: (result) => {
           if (requestId === this.overviewRequestId) this.overview.set(result);
@@ -150,9 +157,11 @@ export class DashboardPage {
     this.anomaliesError.set(null);
     this.api
       .getAnomalies(period)
-      .pipe(finalize(() => {
-        if (requestId === this.anomaliesRequestId) this.anomaliesLoading.set(false);
-      }))
+      .pipe(
+        finalize(() => {
+          if (requestId === this.anomaliesRequestId) this.anomaliesLoading.set(false);
+        }),
+      )
       .subscribe({
         next: (result) => {
           if (requestId === this.anomaliesRequestId) this.anomalies.set(result);
@@ -173,9 +182,11 @@ export class DashboardPage {
     this.trafficError.set(null);
     this.api
       .getTraffic(period)
-      .pipe(finalize(() => {
-        if (requestId === this.trafficRequestId) this.trafficLoading.set(false);
-      }))
+      .pipe(
+        finalize(() => {
+          if (requestId === this.trafficRequestId) this.trafficLoading.set(false);
+        }),
+      )
       .subscribe({
         next: (result) => {
           if (requestId === this.trafficRequestId) this.traffic.set(result);

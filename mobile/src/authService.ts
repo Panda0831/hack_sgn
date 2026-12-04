@@ -1,7 +1,31 @@
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 
 const sessionKey = 'mobi501.agent.jwt';
 const apiBaseUrl = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+
+async function getStoredSession() {
+  if (Platform.OS === 'web') {
+    return globalThis.localStorage?.getItem(sessionKey) ?? null;
+  }
+  return SecureStore.getItemAsync(sessionKey);
+}
+
+async function setStoredSession(value: string) {
+  if (Platform.OS === 'web') {
+    globalThis.localStorage?.setItem(sessionKey, value);
+    return;
+  }
+  await SecureStore.setItemAsync(sessionKey, value);
+}
+
+async function deleteStoredSession() {
+  if (Platform.OS === 'web') {
+    globalThis.localStorage?.removeItem(sessionKey);
+    return;
+  }
+  await SecureStore.deleteItemAsync(sessionKey);
+}
 
 export type AgentAccount = {
   id: string;
@@ -99,7 +123,7 @@ export async function loginControlAgent(email: string, password: string) {
       body: JSON.stringify({ email: email.trim(), password }),
     });
     const account = requireControlAgent(await fetchAccount(tokens.access));
-    await SecureStore.setItemAsync(sessionKey, JSON.stringify(tokens));
+    await setStoredSession(JSON.stringify(tokens));
     return account;
   } catch (error) {
     throw new Error(explainAuthError(error, 'login'));
@@ -114,7 +138,7 @@ async function refreshTokenPair(refresh: string) {
 }
 
 export async function restoreControlAgentSession(): Promise<AgentAccount | null> {
-  const savedTokens = await SecureStore.getItemAsync(sessionKey);
+  const savedTokens = await getStoredSession();
   if (!savedTokens) return null;
 
   let tokens: TokenPair;
@@ -122,7 +146,7 @@ export async function restoreControlAgentSession(): Promise<AgentAccount | null>
     tokens = JSON.parse(savedTokens) as TokenPair;
     if (!tokens.access || !tokens.refresh) throw new Error('Jetons incomplets');
   } catch {
-    await SecureStore.deleteItemAsync(sessionKey);
+    await deleteStoredSession();
     return null;
   }
 
@@ -131,7 +155,7 @@ export async function restoreControlAgentSession(): Promise<AgentAccount | null>
   } catch (error) {
     if (!(error instanceof AuthRequestError) || error.status !== 401) {
       if (error instanceof AuthRequestError && error.status === 403) {
-        await SecureStore.deleteItemAsync(sessionKey);
+        await deleteStoredSession();
       }
       throw new Error(explainAuthError(error, 'restore'));
     }
@@ -140,28 +164,28 @@ export async function restoreControlAgentSession(): Promise<AgentAccount | null>
   try {
     const renewedTokens = await refreshTokenPair(tokens.refresh);
     const account = requireControlAgent(await fetchAccount(renewedTokens.access));
-    await SecureStore.setItemAsync(sessionKey, JSON.stringify(renewedTokens));
+    await setStoredSession(JSON.stringify(renewedTokens));
     return account;
   } catch (error) {
     if (error instanceof AuthRequestError && (error.status === 400 || error.status === 401 || error.status === 403)) {
-      await SecureStore.deleteItemAsync(sessionKey);
+      await deleteStoredSession();
     }
     throw new Error(explainAuthError(error, 'restore'));
   }
 }
 
 export async function logoutControlAgent() {
-  await SecureStore.deleteItemAsync(sessionKey);
+  await deleteStoredSession();
 }
 
 export async function requestControlAgentJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const savedTokens = await SecureStore.getItemAsync(sessionKey);
+  const savedTokens = await getStoredSession();
   if (!savedTokens) throw new AuthRequestError('Session absente.', 401);
   let tokens: TokenPair;
   try {
     tokens = JSON.parse(savedTokens) as TokenPair;
   } catch {
-    await SecureStore.deleteItemAsync(sessionKey);
+    await deleteStoredSession();
     throw new AuthRequestError('Session invalide.', 401);
   }
 
@@ -173,7 +197,7 @@ export async function requestControlAgentJson<T>(path: string, init: RequestInit
   } catch (error) {
     if (!(error instanceof AuthRequestError) || error.status !== 401) throw error;
     const renewed = await refreshTokenPair(tokens.refresh);
-    await SecureStore.setItemAsync(sessionKey, JSON.stringify(renewed));
+    await setStoredSession(JSON.stringify(renewed));
     return requestJson<T>(path, {
       ...init,
       headers: { ...init.headers, Authorization: `Bearer ${renewed.access}` },

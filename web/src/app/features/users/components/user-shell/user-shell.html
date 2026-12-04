@@ -1,13 +1,42 @@
-<div class="admin-shell" [class.admin-shell--expanded]="sidebarExpanded()" [class.admin-shell--mobile-open]="mobileMenuOpen()">
-  @if (mobileMenuOpen()) { <button class="mobile-backdrop" type="button" aria-label="Fermer le menu" (click)="closeMobileMenu()"></button> }
-  <aside id="admin-sidebar" class="sidebar" [class.sidebar--expanded]="sidebarExpanded()" aria-label="Navigation principale" (pointerenter)="setSidebarHover($event, true)" (pointerleave)="setSidebarHover($event, false)">
+<div
+  class="admin-shell"
+  [class.admin-shell--expanded]="sidebarExpanded()"
+  [class.admin-shell--mobile-open]="mobileMenuOpen()"
+>
+  @if (mobileMenuOpen()) {
+    <button
+      class="mobile-backdrop"
+      type="button"
+      aria-label="Fermer le menu"
+      (click)="closeMobileMenu()"
+    ></button>
+  }
+  <aside
+    id="admin-sidebar"
+    class="sidebar"
+    [class.sidebar--expanded]="sidebarExpanded()"
+    aria-label="Navigation principale"
+    (pointerenter)="setSidebarHover($event, true)"
+    (pointerleave)="setSidebarHover($event, false)"
+  >
     <a class="brand" routerLink="/dashboard" aria-label="Mobi’501" (click)="closeMobileMenu()">
       <img class="brand__logo" src="mobi501-logo.jpeg" alt="" />
       <span class="brand__name">Mobi’501</span>
     </a>
     <nav class="rail" aria-label="Sections">
       <p class="nav-heading">Tableaux de bord</p>
-      <a class="nav-item" routerLink="/dashboard" routerLinkActive="active" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Vue générale</span></a>
+      <a
+        class="nav-item"
+        routerLink="/dashboard"
+        routerLinkActive="active"
+        ariaCurrentWhenActive="page"
+        ><svg viewBox="0 0 24 24">
+          <rect x="3" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" />
+          <rect x="14" y="14" width="7" height="7" rx="1" /></svg
+        ><span>Vue générale</span></a
+      >
       <a
         class="nav-item"
         routerLink="/analyses"
@@ -18,21 +47,48 @@
         <svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M7 15l3-4 3 2 4-6" /></svg>
         <span>Analyses</span>
       </a>
-      <a class="nav-item nav-item--disabled" aria-disabled="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.5-4 2.3-6 5.5-6s5 2 5.5 6M16 11c2.2 0 4 1.8 4 4"/></svg><span>Mobilité</span></a>
+      <a class="nav-item nav-item--disabled" aria-disabled="true"
+        ><svg viewBox="0 0 24 24">
+          <circle cx="9" cy="8" r="3" />
+          <path d="M3.5 19c.5-4 2.3-6 5.5-6s5 2 5.5 6M16 11c2.2 0 4 1.8 4 4" /></svg
+        ><span>Mobilité</span></a
+      >
 
       <p class="nav-heading nav-heading--spaced">Applications</p>
-      <button class="nav-group" type="button" [class.nav-group--open]="userMenuOpen()" [attr.aria-expanded]="userMenuOpen()" (click)="toggleUserMenu()">
-        <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.5-4 2.3-6 5.5-6s5 2 5.5 6M16 11c2.2 0 4 1.8 4 4m-3-8a2.5 2.5 0 0 1 0 5"/></svg>
+      <button
+        class="nav-group"
+        type="button"
+        [class.nav-group--open]="userMenuOpen()"
+        [attr.aria-expanded]="userMenuOpen()"
+        (click)="toggleUserMenu()"
+      >
+        <svg viewBox="0 0 24 24">
+          <circle cx="9" cy="8" r="3" />
+          <path
+            d="M3.5 19c.5-4 2.3-6 5.5-6s5 2 5.5 6M16 11c2.2 0 4 1.8 4 4m-3-8a2.5 2.5 0 0 1 0 5"
+          />
+        </svg>
         <span>Gestion des utilisateurs</span>
-        <svg class="nav-group__chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>
+        <svg class="nav-group__chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></svg>
       </button>
       @if (userMenuOpen()) {
         <div class="nav-submenu">
-          <a class="nav-subitem" routerLink="/utilisateurs" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="active" (click)="closeMobileMenu()">
+          <a
+            class="nav-subitem"
+            routerLink="/utilisateurs"
+            [routerLinkActiveOptions]="{ exact: true }"
+            routerLinkActive="active"
+            (click)="closeMobileMenu()"
+          >
             <span class="nav-subitem__dot"></span><span>Liste des utilisateurs</span>
           </a>
           @if (selectedUserId(); as selectedId) {
-            <a class="nav-subitem" [routerLink]="['/utilisateurs', selectedId]" routerLinkActive="active" (click)="closeMobileMenu()">
+            <a
+              class="nav-subitem"
+              [routerLink]="['/utilisateurs', selectedId]"
+              routerLinkActive="active"
+              (click)="closeMobileMenu()"
+            >
               <span class="nav-subitem__dot"></span><span>Détail utilisateur</span>
             </a>
           }
@@ -42,27 +98,60 @@
         </div>
       }
 
-      <a class="nav-item nav-item--disabled" aria-disabled="true"><svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M7 15l3-4 3 2 4-6"/></svg><span>Rapports</span><svg class="nav-item__arrow" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></a>
-      <a class="nav-item nav-item--disabled" aria-disabled="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg><span>Projets</span><svg class="nav-item__arrow" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></a>
-      <a class="nav-item nav-item--disabled" aria-disabled="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v12H9l-5 4V5Z"/></svg><span>Communication</span><svg class="nav-item__arrow" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></a>
-
-      <p class="nav-heading nav-heading--spaced">Pages</p>
-      <a class="nav-item nav-item--disabled" aria-disabled="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8"/></svg><span>Facturation</span><svg class="nav-item__arrow" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></a>
-      <a class="nav-item nav-item--disabled" aria-disabled="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4.2 1.8c-1.1 1-1.7 1.3-1.7 2.7M12 17h.01"/></svg><span>Assistance</span><svg class="nav-item__arrow" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></a>
+      <a class="nav-item nav-item--disabled" aria-disabled="true"
+        ><svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M7 15l3-4 3 2 4-6" /></svg
+        ><span>Rapports</span
+        ><svg class="nav-item__arrow" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></svg
+      ></a>
+      <a class="nav-item nav-item--disabled" aria-disabled="true"
+        ><svg viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M9.5 9a2.5 2.5 0 1 1 4.2 1.8c-1.1 1-1.7 1.3-1.7 2.7M12 17h.01" /></svg
+        ><span>Assistance</span
+        ><svg class="nav-item__arrow" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></svg
+      ></a>
     </nav>
     <button class="rail-icon rail-icon--bottom" type="button" (click)="logout()">
-      <svg viewBox="0 0 24 24"><path d="M10 5H5v14h5m4-4 4-3-4-3m4 3H9"/></svg><span>Déconnexion</span>
+      <svg viewBox="0 0 24 24"><path d="M10 5H5v14h5m4-4 4-3-4-3m4 3H9" /></svg
+      ><span>Déconnexion</span>
     </button>
   </aside>
 
   <div class="workspace">
     <header class="topbar">
-      <button class="topbar__menu" type="button" [class.topbar__menu--open]="sidebarExpanded() || mobileMenuOpen()" [attr.aria-expanded]="sidebarExpanded() || mobileMenuOpen()" aria-controls="admin-sidebar" aria-label="Basculer le menu" (click)="toggleMenu()"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-      <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input [value]="searchTerm()" (input)="setSearch($event)" aria-label="Rechercher un administrateur" placeholder="Rechercher un administrateur..." /></label>
+      <button
+        class="topbar__menu"
+        type="button"
+        [class.topbar__menu--open]="sidebarExpanded() || mobileMenuOpen()"
+        [attr.aria-expanded]="sidebarExpanded() || mobileMenuOpen()"
+        aria-controls="admin-sidebar"
+        aria-label="Basculer le menu"
+        (click)="toggleMenu()"
+      >
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+      </button>
+      <label class="search"
+        ><svg viewBox="0 0 24 24">
+          <circle cx="11" cy="11" r="6" />
+          <path d="m16 16 4 4" /></svg
+        ><input
+          [value]="searchTerm()"
+          (input)="setSearch($event)"
+          aria-label="Rechercher un administrateur"
+          placeholder="Rechercher un administrateur..."
+      /></label>
       <div class="topbar__actions">
-        <button type="button" aria-label="Notifications"><svg viewBox="0 0 24 24"><path d="M6 17h12l-1.5-2v-4.5a4.5 4.5 0 0 0-9 0V15L6 17Zm5 3h2"/></svg><span></span></button>
-        <button type="button" aria-label="Messages"><svg viewBox="0 0 24 24"><path d="M4 5h16v12H9l-5 4V5Z"/></svg></button>
-        <div class="avatar" title="{{ account?.email }}">{{ account?.first_name?.[0] || account?.email?.[0] || 'A' }}</div>
+        <button type="button" aria-label="Notifications">
+          <svg viewBox="0 0 24 24">
+            <path d="M6 17h12l-1.5-2v-4.5a4.5 4.5 0 0 0-9 0V15L6 17Zm5 3h2" /></svg
+          ><span></span>
+        </button>
+        <button type="button" aria-label="Messages">
+          <svg viewBox="0 0 24 24"><path d="M4 5h16v12H9l-5 4V5Z" /></svg>
+        </button>
+        <div class="avatar" title="{{ account?.email }}">
+          {{ account?.first_name?.[0] || account?.email?.[0] || 'A' }}
+        </div>
       </div>
     </header>
     <router-outlet />

@@ -53,6 +53,9 @@ export type QueuedControl = ControlDraft & {
 
 export type Screen =
   | 'home'
+  | 'traffic'
+  | 'notifications'
+  | 'inspectionHistory'
   | 'scanVehicle'
   | 'scanDriver'
   | 'result'

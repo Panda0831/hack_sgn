@@ -116,7 +116,7 @@ Légende :
 - [ ] Registre et validation municipale
 - [ ] Gestion des documents et titres officiels
 - [ ] File des signalements et décisions municipales
-- [~] Observatoire : panneau Angular admin accessible via `/analyses` (indicateurs, filtre zone, points heatmap et simulation). Anomalies dans une page dédiée et export CSV restent à faire.
+- [~] Observatoire : dashboard admin refondu avec proportions du parc, anomalies et trafic ; panneaux Analytics accessibles via `/analyses` (zone, points heatmap et simulation). Export CSV reste à faire.
 - [ ] Centre de notifications
 - [ ] Assistant IA avec sources et limites visibles
 - [x] Vérifier que les comptes `POLICE` restent exclus du dashboard
