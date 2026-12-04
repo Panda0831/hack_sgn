@@ -2,7 +2,20 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { RouterLink } from '@angular/router';
-import { catchError, forkJoin, finalize, map, Observable, of, switchMap } from 'rxjs';
+
+import {
+  catchError,
+  concatMap,
+  forkJoin,
+  finalize,
+  firstValueFrom,
+  from,
+  map,
+  Observable,
+  of,
+  switchMap,
+  tap,
+} from 'rxjs';
 import { AuthSessionService } from '../../../core/auth/auth-session.service';
 import { RegistryApiService } from '../../../core/admin/registry-api.service';
 import {
@@ -13,17 +26,26 @@ import {
   OwnerProfile,
   QRCode,
   RegistryDocument,
+  RegistryStatus,
   Vehicle,
 } from '../../../core/admin/registry-api.models';
 
-type RegistryTab = 'owners' | 'drivers' | 'vehicles' | 'documents' | 'assignments' | 'reports';
-type DetailKind = 'owner' | 'driver' | 'vehicle' | 'document' | 'assignment';
+type RegistryTab = 'owners' | 'drivers' | 'vehicles' | 'assignments' | 'reports';
+type DetailKind = 'owner' | 'driver' | 'vehicle' | 'assignment';
 interface RegistryDetail {
   kind: DetailKind;
   id: string;
   title: string;
   fields: Array<{ label: string; value: string }>;
   related: Array<{ title: string; description: string }>;
+  status?: RegistryStatus;
+}
+interface RegistryDocumentDraft {
+  id: number;
+  type: DocumentType;
+  expiresOn: string;
+  file: File | null;
+  uploaded: boolean;
 }
 
 @Component({
@@ -44,11 +66,22 @@ export class RegistryPage {
   protected readonly drivers = signal<DriverProfile[]>([]);
   protected readonly vehicles = signal<Vehicle[]>([]);
   protected readonly documents = signal<RegistryDocument[]>([]);
+  protected readonly detailDocuments = computed(() => {
+    const detail = this.detail();
+    if (detail?.kind === 'driver') {
+      return this.documents().filter((document) => document.driver_id === detail.id);
+    }
+    if (detail?.kind === 'vehicle') {
+      return this.documents().filter((document) => document.vehicle_id === detail.id);
+    }
+    return [];
+  });
   protected readonly assignments = signal<Assignment[]>([]);
   protected readonly reports = signal<AuthorityReport[]>([]);
   protected readonly loading = signal(true);
   protected readonly pendingId = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
+  protected readonly documentsError = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
   protected readonly searchTerm = signal('');
   protected readonly statusFilter = signal('');
@@ -61,8 +94,9 @@ export class RegistryPage {
   protected readonly qrImageLoading = signal(false);
   protected readonly qrLoading = signal(false);
   protected readonly qrError = signal<string | null>(null);
+  protected readonly badgeGenerating = signal(false);
+  protected readonly badgeError = signal<string | null>(null);
   protected readonly assignmentFormOpen = signal(false);
-  protected readonly uploadFormOpen = signal(false);
   protected readonly ownerFormOpen = signal(false);
   protected readonly driverFormOpen = signal(false);
   protected readonly vehicleFormOpen = signal(false);
@@ -72,16 +106,44 @@ export class RegistryPage {
   protected readonly personAddress = signal('');
   protected readonly personPhone = signal('');
   protected readonly personPhoto = signal<File | null>(null);
+  protected readonly driverDocuments = signal<RegistryDocumentDraft[]>([
+    { id: 1, type: 'IDENTITY_CARD', expiresOn: '', file: null, uploaded: false },
+  ]);
+  protected readonly driverDocumentsValid = computed(
+    () =>
+      this.driverDocuments().length > 0 &&
+      this.driverDocuments().every((document) => !!document.expiresOn && !!document.file),
+  );
+  protected readonly createdDriverId = signal<string | null>(null);
+  protected readonly vehicleDocuments = signal<RegistryDocumentDraft[]>([
+    { id: 1, type: 'REGISTRATION_CARD', expiresOn: '', file: null, uploaded: false },
+  ]);
+  protected readonly vehicleCreatedId = signal<string | null>(null);
   protected readonly vehicleRegistration = signal('');
   protected readonly vehicleType = signal<'TUK_TUK' | 'CYCLO_POUSSE'>('TUK_TUK');
+  protected readonly vehicleOwnerMode = signal<'existing' | 'new'>('existing');
   protected readonly vehicleOwnerId = signal('');
+  protected readonly vehicleOwnerCreatedId = signal<string | null>(null);
+  protected readonly vehicleOwnerFirstName = signal('');
+  protected readonly vehicleOwnerLastName = signal('');
+  protected readonly vehicleOwnerCin = signal('');
+  protected readonly vehicleOwnerAddress = signal('');
+  protected readonly vehicleOwnerPhone = signal('');
+  protected readonly vehicleOwnerPhoto = signal<File | null>(null);
   protected readonly vehicleZone = signal('');
   protected readonly vehiclePhoto = signal<File | null>(null);
-  protected readonly selectedFile = signal<File | null>(null);
-  protected readonly uploadTargetType = signal<'vehicle' | 'driver' | 'owner'>('vehicle');
-  protected readonly uploadTargetId = signal('');
-  protected readonly uploadType = signal<DocumentType>('OPERATING_AUTHORIZATION');
-  protected readonly uploadExpiry = signal('');
+  protected readonly vehicleOwnerValid = computed(() =>
+    this.vehicleOwnerMode() === 'existing'
+      ? !!this.vehicleOwnerId()
+      : !!(
+          this.vehicleOwnerFirstName().trim() &&
+          this.vehicleOwnerLastName().trim() &&
+          this.vehicleOwnerCin().trim() &&
+          this.vehicleOwnerAddress().trim() &&
+          this.vehicleOwnerPhone().trim() &&
+          this.vehicleOwnerPhoto()
+        ),
+  );
   protected readonly assignmentVehicleId = signal('');
   protected readonly assignmentDriverId = signal('');
   protected readonly assignmentStartsAt = signal('');
@@ -115,13 +177,6 @@ export class RegistryPage {
       (vehicle) => `${vehicle.registration_number} ${vehicle.type} ${vehicle.id}`,
     ),
   );
-  protected readonly filteredDocuments = computed(() =>
-    this.filter(
-      this.documents(),
-      (document) =>
-        `${document.type} ${document.vehicle_id ?? ''} ${document.driver_id ?? ''} ${document.id}`,
-    ),
-  );
   protected readonly filteredAssignments = computed(() =>
     this.filter(
       this.assignments(),
@@ -131,7 +186,6 @@ export class RegistryPage {
   protected readonly visibleOwners = computed(() => this.paginate(this.filteredOwners()));
   protected readonly visibleDrivers = computed(() => this.paginate(this.filteredDrivers()));
   protected readonly visibleVehicles = computed(() => this.paginate(this.filteredVehicles()));
-  protected readonly visibleDocuments = computed(() => this.paginate(this.filteredDocuments()));
   protected readonly visibleAssignments = computed(() => this.paginate(this.filteredAssignments()));
   protected readonly filteredReports = computed(() =>
     this.filter(
@@ -160,35 +214,40 @@ export class RegistryPage {
     { value: 'OPERATING_AUTHORIZATION', label: 'Autorisation d’exploitation' },
     { value: 'OTHER', label: 'Autre' },
   ];
-  protected readonly uploadDocumentTypes = computed(() => {
-    if (this.uploadTargetType() === 'vehicle') {
-      const selectedVehicle = this.vehicles().find((vehicle) => vehicle.id === this.uploadTargetId());
-      const requiredTypes: DocumentType[] =
-        selectedVehicle?.type === 'CYCLO_POUSSE'
-          ? ['VIGNETTE']
-          : [
-              'REGISTRATION_CARD',
-              'PATENTE',
-              'PURPLE_CARD',
-              'INSPECTION',
-              'CONFORMITY',
-              'INSURANCE',
-              'PROVISIONAL_LICENSE_1',
-              'PROVISIONAL_LICENSE_2',
-              'OPERATING_AUTHORIZATION',
-            ];
-      return this.documentTypes.filter(
-        (type) => requiredTypes.includes(type.value) || type.value === 'OTHER',
-      );
-    }
-
+  protected readonly driverDocumentTypes = this.documentTypes.filter((type) =>
+    ['IDENTITY_CARD', 'CAPACITY_CERTIFICATE', 'DRIVER_LICENSE', 'OTHER'].includes(type.value),
+  );
+  protected readonly vehicleDocumentTypes = computed(() => {
     const requiredTypes: DocumentType[] =
-      this.uploadTargetType() === 'driver'
-        ? ['IDENTITY_CARD', 'CAPACITY_CERTIFICATE', 'DRIVER_LICENSE', 'OTHER']
-        : ['IDENTITY_CARD', 'OTHER'];
-    return this.documentTypes.filter((type) => requiredTypes.includes(type.value));
+      this.vehicleType() === 'CYCLO_POUSSE'
+        ? ['VIGNETTE']
+        : [
+            'REGISTRATION_CARD',
+            'PATENTE',
+            'PURPLE_CARD',
+            'INSPECTION',
+            'CONFORMITY',
+            'INSURANCE',
+            'PROVISIONAL_LICENSE_1',
+            'PROVISIONAL_LICENSE_2',
+            'OPERATING_AUTHORIZATION',
+          ];
+    return this.documentTypes.filter(
+      (type) => requiredTypes.includes(type.value) || type.value === 'OTHER',
+    );
   });
-
+  protected readonly vehicleDocumentsValid = computed(
+    () =>
+      this.vehicleDocuments().length > 0 &&
+      this.vehicleDocuments().every(
+        (document) =>
+          !!document.expiresOn &&
+          !!document.file &&
+          this.vehicleDocumentTypes().some((type) => type.value === document.type),
+      ),
+  );
+  private nextDriverDocumentId = 2;
+  private nextVehicleDocumentId = 2;
   constructor() {
     if (this.reportsOnly) this.activeTab.set('reports');
     this.load();
@@ -223,11 +282,19 @@ export class RegistryPage {
   protected load(): void {
     this.loading.set(true);
     this.error.set(null);
+    this.documentsError.set(null);
     forkJoin({
       owners: this.api.owners(),
       drivers: this.api.drivers(),
       vehicles: this.api.vehicles(),
-      documents: this.api.documents(),
+      documents: this.api.documents().pipe(
+        catchError(() => {
+          this.documentsError.set(
+            'Impossible de charger les documents. Le registre reste accessible ; réessayez avant d’approuver un chauffeur.',
+          );
+          return of([] as RegistryDocument[]);
+        }),
+      ),
       assignments: this.api.assignments(),
       reports: this.api.authorityReports(),
     })
@@ -259,10 +326,52 @@ export class RegistryPage {
     if (!this.canValidate()) return;
     const reason = decision === 'REJECT' ? window.prompt('Motif du refus')?.trim() : '';
     if (decision === 'REJECT' && !reason) return;
-    if (!this.confirmValidation(decision, 'ce chauffeur')) return;
-    this.run(driver.id, this.api.validateDriver(driver.id, decision, reason), () => {
-      if (decision === 'APPROVE') this.loadDetail('driver', driver.id);
-    });
+    const pendingDocuments =
+      decision === 'APPROVE'
+        ? this.documents().filter(
+            (document) => document.driver_id === driver.id && document.status === 'PENDING',
+          )
+        : [];
+    if (decision === 'APPROVE' && this.documentsError()) {
+      this.error.set('Impossible d’approuver le chauffeur : les documents du dossier sont indisponibles.');
+      return;
+    }
+
+    const confirmed =
+      decision === 'APPROVE' && pendingDocuments.length
+        ? window.confirm(
+            `Approuver ce chauffeur et valider automatiquement ses ${pendingDocuments.length} document(s) en attente ?`,
+          )
+        : this.confirmValidation(decision, 'ce chauffeur');
+    if (!confirmed) return;
+
+    let request: Observable<unknown> = of(null);
+    for (const document of pendingDocuments) {
+      request = request.pipe(
+        concatMap(() =>
+          this.api.validateDocument(document.id, 'APPROVE').pipe(
+            tap((validated) =>
+              this.documents.update((documents) =>
+                documents.map((item) => (item.id === validated.id ? validated : item)),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    request = request.pipe(
+      concatMap(() => this.api.validateDriver(driver.id, decision, reason)),
+    );
+    this.run(
+      driver.id,
+      request,
+      () => {
+        if (decision === 'APPROVE') this.loadDetail('driver', driver.id);
+      },
+      pendingDocuments.length
+        ? 'Le chauffeur et ses documents ont été approuvés.'
+        : 'La validation a été enregistrée.',
+    );
   }
 
   protected validateVehicle(vehicle: Vehicle, decision: 'APPROVE' | 'REJECT'): void {
@@ -281,6 +390,16 @@ export class RegistryPage {
     if (decision === 'REJECT' && !reason) return;
     if (!this.confirmValidation(decision, 'ce document')) return;
     this.run(document.id, this.api.validateDocument(document.id, decision, reason));
+  }
+
+  protected validateDetailProfile(detail: RegistryDetail): void {
+    if (detail.kind === 'driver') {
+      const driver = this.drivers().find((item) => item.id === detail.id);
+      if (driver) this.validateDriver(driver, 'APPROVE');
+    } else if (detail.kind === 'vehicle') {
+      const vehicle = this.vehicles().find((item) => item.id === detail.id);
+      if (vehicle) this.validateVehicle(vehicle, 'APPROVE');
+    }
   }
 
   protected revokeActiveQr(): void {
@@ -308,6 +427,107 @@ export class RegistryPage {
     document.body.classList.add('printing-qr');
     window.addEventListener('afterprint', () => document.body.classList.remove('printing-qr'), { once: true });
     window.print();
+  }
+
+  protected async downloadDriverBadge(driverId: string): Promise<void> {
+    const driver = this.drivers().find((item) => item.id === driverId);
+    const qr = this.activeQr();
+    if (
+      !driver ||
+      driver.status !== 'ACTIVE' ||
+      !qr ||
+      qr.subject_type !== 'DRIVER' ||
+      !this.canManage()
+    )
+      return;
+
+    const certificate = this.documents()
+      .filter(
+        (document) =>
+          document.driver_id === driverId &&
+          document.type === 'CAPACITY_CERTIFICATE' &&
+          document.status === 'ACTIVE',
+      )
+      .sort((left, right) => left.expires_on.localeCompare(right.expires_on))
+      .at(-1);
+    if (!certificate) {
+      this.badgeError.set('Validez un certificat de capacité avant de créer le badge.');
+      return;
+    }
+
+    this.badgeGenerating.set(true);
+    this.badgeError.set(null);
+    try {
+      const [qrBlob, photoBlob] = await Promise.all([
+        firstValueFrom(this.api.driverQrImage(driverId)),
+        firstValueFrom(this.api.publicDriverQrPhoto(qr.token)),
+      ]);
+      const [qrImage, photoImage] = await Promise.all([
+        this.imageBlobToPngDataUrl(qrBlob),
+        this.imageBlobToPngDataUrl(photoBlob),
+      ]);
+      const { jsPDF } = await import('jspdf');
+      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [90, 56] });
+      pdf.setFillColor(250, 248, 242);
+      pdf.roundedRect(1, 1, 88, 54, 2, 2, 'F');
+      pdf.setDrawColor(23, 61, 54);
+      pdf.roundedRect(1, 1, 88, 54, 2, 2, 'S');
+      pdf.setTextColor(23, 61, 54);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(10);
+      pdf.text('MOBI’501 · TOAMASINA', 5, 8);
+      pdf.setFontSize(7);
+      pdf.text('BADGE CHAUFFEUR', 85, 8, { align: 'right' });
+      pdf.addImage(photoImage, 'PNG', 5, 13, 20, 26);
+      pdf.setTextColor(37, 45, 42);
+      pdf.setFontSize(9);
+      pdf.text(pdf.splitTextToSize(this.fullName(driver.first_name, driver.last_name), 32), 29, 17);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(7);
+      pdf.text(`CIN : ${driver.cin || 'Non renseigné'}`, 29, 27);
+      pdf.text(`Téléphone : ${driver.phone || 'Non renseigné'}`, 29, 33);
+      pdf.text(`Certificat de capacité : ${this.date(certificate.expires_on)}`, 29, 39);
+      pdf.text(`Statut : ${this.statusLabel(driver.status)}`, 29, 45);
+      pdf.addImage(qrImage, 'PNG', 62, 13, 22, 22);
+      pdf.setFontSize(5.5);
+      pdf.text('Conformité vérifiée en temps réel au contrôle.', 5, 51);
+      pdf.save(`mobi501-badge-chauffeur-${driver.id}.pdf`);
+    } catch (error: unknown) {
+      this.badgeError.set(
+        this.errorMessage(error, 'Génération du badge impossible. Vérifiez le QR et la photo du chauffeur.'),
+      );
+    } finally {
+      this.badgeGenerating.set(false);
+    }
+  }
+
+  private imageBlobToPngDataUrl(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(blob);
+      const image = new Image();
+      image.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = image.naturalWidth;
+          canvas.height = image.naturalHeight;
+          const context = canvas.getContext('2d');
+          if (!context || !canvas.width || !canvas.height) {
+            reject(new Error('Image de badge invalide.'));
+            return;
+          }
+          context.drawImage(image, 0, 0);
+          resolve(canvas.toDataURL('image/png'));
+        } catch (error: unknown) {
+          reject(error);
+        }
+      };
+      image.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('Image de badge illisible.'));
+      };
+      image.src = objectUrl;
+    });
   }
 
   protected fullName(firstName: string, lastName: string, fallback = 'Sans nom'): string {
@@ -390,12 +610,22 @@ export class RegistryPage {
   protected closePersonForms(): void {
     this.ownerFormOpen.set(false);
     this.driverFormOpen.set(false);
+    if (this.createdDriverId()) return;
+    this.resetPersonForm();
+  }
+
+  private resetPersonForm(): void {
     this.personFirstName.set('');
     this.personLastName.set('');
     this.personCin.set('');
     this.personAddress.set('');
     this.personPhone.set('');
     this.personPhoto.set(null);
+    this.driverDocuments.set([
+      { id: 1, type: 'IDENTITY_CARD', expiresOn: '', file: null, uploaded: false },
+    ]);
+    this.nextDriverDocumentId = 2;
+    this.createdDriverId.set(null);
   }
 
   protected openDriverForm(): void {
@@ -404,6 +634,49 @@ export class RegistryPage {
 
   protected setPersonPhoto(event: Event): void {
     this.personPhoto.set((event.target as HTMLInputElement).files?.[0] ?? null);
+  }
+
+  protected addDriverDocument(): void {
+    this.driverDocuments.update((documents) => [
+      ...documents,
+      {
+        id: this.nextDriverDocumentId++,
+        type: 'IDENTITY_CARD',
+        expiresOn: '',
+        file: null,
+        uploaded: false,
+      },
+    ]);
+  }
+
+  protected removeDriverDocument(id: number): void {
+    this.driverDocuments.update((documents) =>
+      documents.length > 1
+        ? documents.filter((document) => document.id !== id || document.uploaded)
+        : documents,
+    );
+  }
+
+  protected setDriverDocumentType(id: number, event: Event): void {
+    const type = (event.target as HTMLSelectElement).value as DocumentType;
+    if (!this.driverDocumentTypes.some((item) => item.value === type)) return;
+    this.driverDocuments.update((documents) =>
+      documents.map((document) => (document.id === id ? { ...document, type } : document)),
+    );
+  }
+
+  protected setDriverDocumentExpiry(id: number, event: Event): void {
+    const expiresOn = (event.target as HTMLInputElement).value;
+    this.driverDocuments.update((documents) =>
+      documents.map((document) => (document.id === id ? { ...document, expiresOn } : document)),
+    );
+  }
+
+  protected setDriverDocumentFile(id: number, event: Event): void {
+    const file = (event.target as HTMLInputElement).files?.[0] ?? null;
+    this.driverDocuments.update((documents) =>
+      documents.map((document) => (document.id === id ? { ...document, file } : document)),
+    );
   }
 
   protected createPerson(kind: 'owner' | 'driver'): void {
@@ -426,37 +699,180 @@ export class RegistryPage {
       phone: this.personPhone().trim(),
       photo,
     };
+
+    if (kind === 'owner') {
+      this.error.set(null);
+      this.pendingId.set('new-owner');
+      this.api
+        .createOwner(payload)
+        .pipe(finalize(() => this.pendingId.set(null)))
+        .subscribe({
+          next: () => {
+            this.closePersonForms();
+            this.load();
+            this.notice.set('Le propriétaire a été enregistré.');
+          },
+          error: (error: unknown) =>
+            this.error.set(this.errorMessage(error, 'Enregistrement impossible.')),
+        });
+      return;
+    }
+
+    if (!this.driverDocumentsValid()) return;
+    this.error.set(null);
     this.pendingId.set(`new-${kind}`);
-    const request =
-      kind === 'owner' ? this.api.createOwner(payload) : this.api.createDriver(payload);
-    request.pipe(finalize(() => this.pendingId.set(null))).subscribe({
-      next: () => {
-        this.closePersonForms();
-        this.notice.set(
-          kind === 'owner' ? 'Le propriétaire a été enregistré.' : 'Le chauffeur a été enregistré.',
-        );
-        this.load();
-      },
-      error: (error: unknown) =>
-        this.error.set(this.errorMessage(error, 'Enregistrement impossible.')),
-    });
+    const existingDriverId = this.createdDriverId();
+    const driverRequest = existingDriverId
+      ? of({ id: existingDriverId })
+      : this.api.createDriver(payload).pipe(tap((driver) => this.createdDriverId.set(driver.id)));
+    driverRequest
+      .pipe(
+        switchMap((driver) =>
+          from(this.driverDocuments().filter((document) => !document.uploaded)).pipe(
+            concatMap((document) =>
+              this.api
+                .createDocument({
+                  driver_id: driver.id,
+                  type: document.type,
+                  expires_on: document.expiresOn,
+                  file: document.file!,
+                })
+                .pipe(
+                  tap(() =>
+                    this.driverDocuments.update((documents) =>
+                      documents.map((item) =>
+                        item.id === document.id ? { ...item, uploaded: true } : item,
+                      ),
+                    ),
+                  ),
+                ),
+            ),
+          ),
+        ),
+        finalize(() => this.pendingId.set(null)),
+      )
+      .subscribe({
+        complete: () => {
+          this.createdDriverId.set(null);
+          this.closePersonForms();
+          this.load();
+          this.notice.set('Le chauffeur et ses documents ont été enregistrés.');
+        },
+        error: (error: unknown) =>
+          this.error.set(
+            this.createdDriverId()
+              ? this.errorMessage(
+                  error,
+                  'Le chauffeur est créé. Certains documents restent à envoyer ; réessayez sans recréer le profil.',
+                )
+              : this.errorMessage(error, 'Enregistrement du chauffeur impossible.'),
+          ),
+      });
   }
 
   protected openVehicleForm(): void {
+    if (!this.vehicleOwnerCreatedId() && !this.vehicleCreatedId()) {
+      this.vehicleOwnerMode.set(this.owners().length ? 'existing' : 'new');
+    }
     this.vehicleFormOpen.set(true);
   }
 
   protected closeVehicleForm(): void {
     this.vehicleFormOpen.set(false);
+    if (this.vehicleOwnerCreatedId() || this.vehicleCreatedId()) return;
     this.vehicleRegistration.set('');
     this.vehicleType.set('TUK_TUK');
+    this.vehicleOwnerMode.set('existing');
     this.vehicleOwnerId.set('');
+    this.vehicleOwnerFirstName.set('');
+    this.vehicleOwnerLastName.set('');
+    this.vehicleOwnerCin.set('');
+    this.vehicleOwnerAddress.set('');
+    this.vehicleOwnerPhone.set('');
+    this.vehicleOwnerPhoto.set(null);
     this.vehicleZone.set('');
     this.vehiclePhoto.set(null);
+    this.vehicleDocuments.set([
+      { id: 1, type: 'REGISTRATION_CARD', expiresOn: '', file: null, uploaded: false },
+    ]);
+    this.nextVehicleDocumentId = 2;
   }
 
   protected setVehiclePhoto(event: Event): void {
     this.vehiclePhoto.set((event.target as HTMLInputElement).files?.[0] ?? null);
+  }
+
+  protected setVehicleOwnerMode(event: Event): void {
+    if (this.vehicleOwnerCreatedId()) return;
+    this.vehicleOwnerMode.set((event.target as HTMLSelectElement).value as 'existing' | 'new');
+    this.vehicleOwnerId.set('');
+  }
+
+  protected setVehicleOwnerFirstName(event: Event): void {
+    this.vehicleOwnerFirstName.set((event.target as HTMLInputElement).value);
+  }
+
+  protected setVehicleOwnerLastName(event: Event): void {
+    this.vehicleOwnerLastName.set((event.target as HTMLInputElement).value);
+  }
+
+  protected setVehicleOwnerCin(event: Event): void {
+    this.vehicleOwnerCin.set((event.target as HTMLInputElement).value);
+  }
+
+  protected setVehicleOwnerAddress(event: Event): void {
+    this.vehicleOwnerAddress.set((event.target as HTMLInputElement).value);
+  }
+
+  protected setVehicleOwnerPhone(event: Event): void {
+    this.vehicleOwnerPhone.set((event.target as HTMLInputElement).value);
+  }
+
+  protected setVehicleOwnerPhoto(event: Event): void {
+    this.vehicleOwnerPhoto.set((event.target as HTMLInputElement).files?.[0] ?? null);
+  }
+
+  protected addVehicleDocument(): void {
+    this.vehicleDocuments.update((documents) => [
+      ...documents,
+      {
+        id: this.nextVehicleDocumentId++,
+        type: this.vehicleDocumentTypes()[0].value,
+        expiresOn: '',
+        file: null,
+        uploaded: false,
+      },
+    ]);
+  }
+
+  protected removeVehicleDocument(id: number): void {
+    this.vehicleDocuments.update((documents) =>
+      documents.length > 1
+        ? documents.filter((document) => document.id !== id || document.uploaded)
+        : documents,
+    );
+  }
+
+  protected setVehicleDocumentType(id: number, event: Event): void {
+    const type = (event.target as HTMLSelectElement).value as DocumentType;
+    if (!this.vehicleDocumentTypes().some((item) => item.value === type)) return;
+    this.vehicleDocuments.update((documents) =>
+      documents.map((document) => (document.id === id ? { ...document, type } : document)),
+    );
+  }
+
+  protected setVehicleDocumentExpiry(id: number, event: Event): void {
+    const expiresOn = (event.target as HTMLInputElement).value;
+    this.vehicleDocuments.update((documents) =>
+      documents.map((document) => (document.id === id ? { ...document, expiresOn } : document)),
+    );
+  }
+
+  protected setVehicleDocumentFile(id: number, event: Event): void {
+    const file = (event.target as HTMLInputElement).files?.[0] ?? null;
+    this.vehicleDocuments.update((documents) =>
+      documents.map((document) => (document.id === id ? { ...document, file } : document)),
+    );
   }
 
   protected setVehicleRegistration(event: Event): void {
@@ -464,7 +880,16 @@ export class RegistryPage {
   }
 
   protected setVehicleType(event: Event): void {
-    this.vehicleType.set((event.target as HTMLSelectElement).value as 'TUK_TUK' | 'CYCLO_POUSSE');
+    const type = (event.target as HTMLSelectElement).value as Vehicle['type'];
+    this.vehicleType.set(type);
+    const allowedTypes = this.vehicleDocumentTypes();
+    this.vehicleDocuments.update((documents) =>
+      documents.map((document) =>
+        allowedTypes.some((item) => item.value === document.type)
+          ? document
+          : { ...document, type: allowedTypes[0].value },
+      ),
+    );
   }
 
   protected setVehicleOwner(event: Event): void {
@@ -476,26 +901,96 @@ export class RegistryPage {
   }
 
   protected createVehicle(): void {
-    if (!this.canManage() || !this.vehicleRegistration().trim() || !this.vehicleOwnerId()) return;
+    if (
+      !this.canManage() ||
+      !this.vehicleRegistration().trim() ||
+      !this.vehicleOwnerValid() ||
+      !this.vehicleDocumentsValid()
+    )
+      return;
+    const existingVehicleId = this.vehicleCreatedId();
+    const vehicleRequest = existingVehicleId
+      ? of({ id: existingVehicleId })
+      : this.createVehicleRecord();
+    this.error.set(null);
     this.pendingId.set('new-vehicle');
-    this.api
-      .createVehicle({
-        registration_number: this.vehicleRegistration().trim(),
-        type: this.vehicleType(),
-        owner_id: this.vehicleOwnerId(),
-        declared_zone: this.vehicleZone().trim(),
-        photo: this.vehiclePhoto() ?? undefined,
-      })
+    vehicleRequest
+      .pipe(
+        switchMap((vehicle) =>
+          from(this.vehicleDocuments().filter((document) => !document.uploaded)).pipe(
+            concatMap((document) =>
+              this.api
+                .createDocument({
+                  vehicle_id: vehicle.id,
+                  type: document.type,
+                  expires_on: document.expiresOn,
+                  file: document.file!,
+                })
+                .pipe(
+                  tap(() =>
+                    this.vehicleDocuments.update((documents) =>
+                      documents.map((item) =>
+                        item.id === document.id ? { ...item, uploaded: true } : item,
+                      ),
+                    ),
+                  ),
+                ),
+            ),
+          ),
+        ),
+      )
       .pipe(finalize(() => this.pendingId.set(null)))
       .subscribe({
-        next: () => {
+        complete: () => {
+          this.vehicleOwnerCreatedId.set(null);
+          this.vehicleCreatedId.set(null);
           this.closeVehicleForm();
-          this.notice.set('Le véhicule a été enregistré.');
+          this.notice.set('Le véhicule et ses documents ont été enregistrés.');
           this.load();
         },
         error: (error: unknown) =>
-          this.error.set(this.errorMessage(error, 'Enregistrement du véhicule impossible.')),
+          this.error.set(
+            this.errorMessage(
+              error,
+              this.vehicleCreatedId()
+                ? 'Le véhicule est créé. Certains documents restent à envoyer ; réessayez sans recréer le véhicule.'
+                : this.vehicleOwnerCreatedId()
+                  ? 'Le propriétaire est créé, mais le véhicule n’a pas été enregistré. Réessayez sans recréer le propriétaire.'
+                  : 'Enregistrement du véhicule impossible.',
+            ),
+          ),
       });
+  }
+
+  private createVehicleRecord(): Observable<Vehicle> {
+    const ownerId = this.vehicleOwnerCreatedId();
+    const ownerRequest = ownerId
+      ? of({ id: ownerId })
+      : this.vehicleOwnerMode() === 'existing'
+        ? of({ id: this.vehicleOwnerId() })
+        : this.api
+            .createOwner({
+              first_name: this.vehicleOwnerFirstName().trim(),
+              last_name: this.vehicleOwnerLastName().trim(),
+              cin: this.vehicleOwnerCin().trim(),
+              address: this.vehicleOwnerAddress().trim(),
+              phone: this.vehicleOwnerPhone().trim(),
+              photo: this.vehicleOwnerPhoto()!,
+            })
+            .pipe(tap((owner) => this.vehicleOwnerCreatedId.set(owner.id)));
+    return ownerRequest.pipe(
+      switchMap((owner) =>
+        this.api
+          .createVehicle({
+            registration_number: this.vehicleRegistration().trim(),
+            type: this.vehicleType(),
+            owner_id: owner.id,
+            declared_zone: this.vehicleZone().trim(),
+            photo: this.vehiclePhoto() ?? undefined,
+          })
+          .pipe(tap((vehicle) => this.vehicleCreatedId.set(vehicle.id))),
+      ),
+    );
   }
 
   protected openAssignmentForm(): void {
@@ -708,94 +1203,8 @@ export class RegistryPage {
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
-  protected openUploadForm(): void {
-    this.uploadFormOpen.set(true);
-  }
-
-  protected closeUploadForm(): void {
-    this.uploadFormOpen.set(false);
-    this.selectedFile.set(null);
-    this.uploadTargetId.set('');
-    this.uploadExpiry.set('');
-  }
-
-  protected setSelectedFile(event: Event): void {
-    this.selectedFile.set((event.target as HTMLInputElement).files?.[0] ?? null);
-  }
-
-  protected submitDocument(): void {
-    if (
-      !this.canManage() ||
-      !this.uploadTargetId() ||
-      !this.uploadExpiry() ||
-      !this.selectedFile() ||
-      !this.uploadDocumentTypes().some((type) => type.value === this.uploadType())
-    )
-      return;
-    const target =
-      this.uploadTargetType() === 'vehicle'
-        ? { vehicle_id: this.uploadTargetId() }
-        : this.uploadTargetType() === 'driver'
-          ? { driver_id: this.uploadTargetId() }
-          : { owner_id: this.uploadTargetId() };
-    this.pendingId.set('new-document');
-    this.api
-      .createDocument({
-        ...target,
-        type: this.uploadType(),
-        expires_on: this.uploadExpiry(),
-        file: this.selectedFile()!,
-      })
-      .pipe(finalize(() => this.pendingId.set(null)))
-      .subscribe({
-        next: () => {
-          this.closeUploadForm();
-          this.notice.set('Le document a été ajouté.');
-          this.load();
-        },
-        error: (error: unknown) =>
-          this.error.set(this.errorMessage(error, 'Ajout du document impossible.')),
-      });
-  }
-
-  protected targetTypeLabel(document: RegistryDocument): string {
-    return document.vehicle_id ? 'Véhicule' : document.driver_id ? 'Chauffeur' : 'Propriétaire';
-  }
-
-  protected targetId(document: RegistryDocument): string {
-    return document.vehicle_id ?? document.driver_id ?? document.owner_id ?? '—';
-  }
-
-  protected registryDocument(id: string): RegistryDocument | undefined {
-    return this.documents().find((document) => document.id === id);
-  }
-
   protected documentLabel(type: DocumentType): string {
     return this.documentTypes.find((item) => item.value === type)?.label ?? type;
-  }
-
-  protected setUploadTargetType(event: Event): void {
-    this.uploadTargetType.set(
-      (event.target as HTMLSelectElement).value as 'vehicle' | 'driver' | 'owner',
-    );
-    this.uploadTargetId.set('');
-    this.uploadType.set(this.uploadDocumentTypes()[0]?.value ?? 'OTHER');
-  }
-
-  protected setUploadTargetId(event: Event): void {
-    this.uploadTargetId.set((event.target as HTMLSelectElement).value);
-    this.uploadType.set(this.uploadDocumentTypes()[0]?.value ?? 'OTHER');
-  }
-
-  protected setUploadType(event: Event): void {
-    const type = (event.target as HTMLSelectElement).value as DocumentType;
-    if (this.uploadDocumentTypes().some((item) => item.value === type)) {
-      this.uploadType.set(type);
-    }
-  }
-
-  protected setUploadExpiry(event: Event): void {
-    this.uploadExpiry.set((event.target as HTMLInputElement).value);
   }
 
   protected setAssignmentVehicle(event: Event): void {
@@ -810,12 +1219,17 @@ export class RegistryPage {
     this.assignmentStartsAt.set((event.target as HTMLInputElement).value);
   }
 
-  private run(id: string, request: Observable<unknown>, onSuccess?: () => void): void {
+  private run(
+    id: string,
+    request: Observable<unknown>,
+    onSuccess?: () => void,
+    successMessage = 'La validation a été enregistrée.',
+  ): void {
     this.pendingId.set(id);
     request.subscribe({
       next: () => {
         this.pendingId.set(null);
-        this.notice.set('La validation a été enregistrée.');
+        this.notice.set(successMessage);
         this.load();
         onSuccess?.();
       },
@@ -859,8 +1273,6 @@ export class RegistryPage {
         return this.filteredDrivers().length;
       case 'vehicles':
         return this.filteredVehicles().length;
-      case 'documents':
-        return this.filteredDocuments().length;
       case 'assignments':
         return this.filteredAssignments().length;
       case 'reports':
@@ -871,6 +1283,7 @@ export class RegistryPage {
   private loadDetail(kind: DetailKind, id: string): void {
     this.qrRequestId++;
     this.detail.set(null);
+    this.badgeError.set(null);
     this.activeQr.set(null);
     this.clearQrImage();
     this.qrError.set(null);
@@ -885,9 +1298,6 @@ export class RegistryPage {
       case 'vehicle':
         this.loadDetailRequest(this.api.vehicle(id), (record) => this.makeVehicleDetail(record));
         this.loadQr('vehicle', id);
-        break;
-      case 'document':
-        this.loadDetailRequest(this.api.document(id), (record) => this.makeDocumentDetail(record));
         break;
       case 'assignment':
         this.loadDetailRequest(this.api.assignment(id), (record) =>
@@ -1017,6 +1427,7 @@ export class RegistryPage {
         { label: 'Téléphone', value: driver.phone || '—' },
         { label: 'Identifiant', value: driver.id },
       ],
+      status: driver.status,
       related: [
         ...assignments.map((item) => {
           const vehicle = this.vehicles().find((entry) => entry.id === item.vehicle_id);
@@ -1025,12 +1436,6 @@ export class RegistryPage {
             description: `Affectation · ${this.date(item.starts_at)} — ${item.ends_at ? this.date(item.ends_at) : 'en cours'}`,
           };
         }),
-        ...this.documents()
-          .filter((document) => document.driver_id === driver.id)
-          .map((document) => ({
-            title: this.documentLabel(document.type),
-            description: `Document · échéance ${this.date(document.expires_on)}`,
-          })),
       ],
     };
   }
@@ -1059,6 +1464,7 @@ export class RegistryPage {
           value: owner ? this.fullName(owner.first_name, owner.last_name) : vehicle.owner_id,
         },
       ],
+      status: vehicle.status,
       related: [
         ...this.assignments()
           .filter((item) => item.vehicle_id === vehicle.id)
@@ -1069,29 +1475,7 @@ export class RegistryPage {
               description: `Affectation · ${this.date(item.starts_at)} — ${item.ends_at ? this.date(item.ends_at) : 'en cours'}`,
             };
           }),
-        ...this.documents()
-          .filter((document) => document.vehicle_id === vehicle.id)
-          .map((document) => ({
-            title: this.documentLabel(document.type),
-            description: `Document · ${this.statusLabel(document.status)} · échéance ${this.date(document.expires_on)}`,
-          })),
       ],
-    };
-  }
-
-  private makeDocumentDetail(document: RegistryDocument): RegistryDetail {
-    return {
-      kind: 'document',
-      id: document.id,
-      title: this.documentLabel(document.type),
-      fields: [
-        { label: 'Statut', value: this.statusLabel(document.status) },
-        { label: 'Cible', value: this.targetTypeLabel(document) },
-        { label: 'Identifiant cible', value: this.targetId(document) },
-        { label: 'Échéance', value: this.date(document.expires_on) },
-        { label: 'Fichier', value: 'Justificatif privé accessible aux administrateurs' },
-      ],
-      related: [],
     };
   }
 
@@ -1119,6 +1503,9 @@ export class RegistryPage {
     if (!(error instanceof HttpErrorResponse)) return fallback;
     if (error.status === 403) return 'Cette opération n’est pas autorisée pour votre compte.';
     if (error.status === 409) return 'Cette opération entre en conflit avec l’état actuel.';
+    if (error.status === 503) {
+      return 'Un service requis est temporairement indisponible. Réessayez dans quelques instants.';
+    }
     const body = error.error;
     if (typeof body === 'object' && body !== null) {
       const message = (body as Record<string, unknown>)['message'];

@@ -149,6 +149,13 @@ export class RegistryApiService {
     return this.http.get(`${API}/drivers/${id}/qr/image/`, { responseType: 'blob' });
   }
 
+  publicDriverQrPhoto(token: string): Observable<Blob> {
+    return this.http.get(
+      `${API}/qr/public/drivers/${encodeURIComponent(token)}/photo/`,
+      { responseType: 'blob' },
+    );
+  }
+
   verifyPublicQr(type: 'driver' | 'vehicle', token: string): Observable<PublicQRVerification> {
     return this.http.get<PublicQRVerification>(
       `${API}/qr/public/${type}/${encodeURIComponent(token)}/`,

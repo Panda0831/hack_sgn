@@ -10,7 +10,7 @@
       <p>
         {{ reportsOnly
           ? 'Traitez les signalements transmis par les agents de contrôle.'
-          : 'Consultez les dossiers, les documents et les affectations du registre.' }}
+          : 'Consultez les profils, les véhicules et les affectations du registre.' }}
       </p>
     </div>
   </header>
@@ -18,6 +18,12 @@
   @if (error()) {
     <div class="error-banner" role="alert">
       <span>{{ error() }}</span><button type="button" (click)="load()">Réessayer</button>
+    </div>
+  }
+  @if (documentsError()) {
+    <div class="error-banner" role="alert">
+      <span>Les documents ne sont pas disponibles. Le registre reste accessible, mais l’approbation d’un chauffeur est temporairement bloquée.</span>
+      <button type="button" (click)="load()">Réessayer</button>
     </div>
   }
   @if (notice()) {
@@ -34,13 +40,6 @@
     </button>
     <button type="button" [class.active]="activeTab() === 'vehicles'" (click)="setTab('vehicles')">
       Véhicules <span>{{ vehicles().length }}</span>
-    </button>
-    <button
-      type="button"
-      [class.active]="activeTab() === 'documents'"
-      (click)="setTab('documents')"
-    >
-      Documents <span>{{ documents().length }}</span>
     </button>
     <button
       type="button"
@@ -101,11 +100,6 @@
       @if (canManage() && activeTab() === 'assignments') {
         <button class="primary-button" type="button" (click)="openAssignmentForm()">
           Nouvelle affectation
-        </button>
-      }
-      @if (canManage() && activeTab() === 'documents') {
-        <button class="primary-button" type="button" (click)="openUploadForm()">
-          Ajouter un document
         </button>
       }
     </div>
@@ -306,77 +300,6 @@
           </tbody>
         </table>
       </div>
-    } @else if (activeTab() === 'documents') {
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Document</th>
-              <th>Cible</th>
-              <th>Échéance</th>
-              <th>Statut</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (document of visibleDocuments(); track document.id) {
-              <tr>
-                <td>
-                  <strong>{{ documentLabel(document.type) }}</strong><small>{{
-                    document.id
-                  }}</small>
-                </td>
-                <td>
-                  {{ targetTypeLabel(document) }}<small>{{ targetId(document) }}</small>
-                </td>
-                <td>{{ date(document.expires_on) }}</td>
-                <td>
-                  <span class="status" [class.pending]="document.status === 'PENDING'">{{
-                    statusLabel(document.status)
-                  }}</span>
-                </td>
-                <td>
-                  <div class="actions">
-                    <button type="button" (click)="openDetail('document', document.id)">
-                      Détails
-                    </button>
-                    <button
-                      type="button"
-                      (click)="downloadRegistryDocument(document)"
-                      [disabled]="pendingId() === 'document-file-' + document.id"
-                    >
-                      Télécharger
-                    </button>
-                    @if (canValidate() && document.status === 'PENDING') {
-                      <button
-                        type="button"
-                        (click)="validateDocument(document, 'APPROVE')"
-                        [disabled]="pendingId() === document.id"
-                      >
-                        Approuver
-                      </button>
-                      <button
-                        class="danger"
-                        type="button"
-                        (click)="validateDocument(document, 'REJECT')"
-                        [disabled]="pendingId() === document.id"
-                      >
-                        Refuser
-                      </button>
-                    }
-                  </div>
-                </td>
-              </tr>
-            } @empty {
-              <tr>
-                <td colspan="5">
-                  <div class="empty">Aucun document ne correspond à ces critères.</div>
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
     } @else if (activeTab() === 'assignments') {
       <div class="table-wrap">
         <table>
@@ -548,17 +471,61 @@
               </div>
             }
           </dl>
-          @if (data.kind === 'document' && canManage()) {
-            @if (registryDocument(data.id); as registryFile) {
-              <button
-                class="primary-button"
-                type="button"
-                (click)="downloadRegistryDocument(registryFile)"
-                [disabled]="pendingId() === 'document-file-' + registryFile.id"
-              >
-                Télécharger le justificatif privé
-              </button>
-            }
+          @if (data.kind === 'driver' || data.kind === 'vehicle') {
+            <section class="related-list">
+              <h3>Documents du dossier</h3>
+              @if (data.kind === 'driver') {
+                <p class="dialog-message">
+                  Les documents en attente seront validés automatiquement avec l’approbation du chauffeur.
+                </p>
+              }
+              @for (document of detailDocuments(); track document.id) {
+                <article>
+                  <strong>{{ documentLabel(document.type) }}</strong>
+                  <span>
+                    {{ statusLabel(document.status) }} · échéance {{ date(document.expires_on) }}
+                  </span>
+                  <div class="actions">
+                    <button
+                      type="button"
+                      (click)="downloadRegistryDocument(document)"
+                      [disabled]="pendingId() === 'document-file-' + document.id"
+                    >
+                      Télécharger
+                    </button>
+                    @if (canValidate() && document.status === 'PENDING' && data.kind !== 'driver') {
+                      <button
+                        type="button"
+                        (click)="validateDocument(document, 'APPROVE')"
+                        [disabled]="pendingId() === document.id"
+                      >
+                        Valider
+                      </button>
+                      <button
+                        class="danger"
+                        type="button"
+                        (click)="validateDocument(document, 'REJECT')"
+                        [disabled]="pendingId() === document.id"
+                      >
+                        Refuser
+                      </button>
+                    }
+                  </div>
+                </article>
+              } @empty {
+                <p class="dialog-message">Aucun document associé à ce dossier.</p>
+              }
+              @if (canValidate() && data.status === 'PENDING') {
+                <button
+                  class="primary-button"
+                  type="button"
+                  [disabled]="pendingId() === data.id"
+                  (click)="validateDetailProfile(data)"
+                >
+                  {{ data.kind === 'driver' ? 'Approuver le chauffeur et ses documents' : 'Approuver le véhicule' }}
+                </button>
+              }
+            </section>
           }
           @if (data.related.length) {
             <section class="related-list">
@@ -595,8 +562,19 @@
                   </article>
                   @if (data.kind === 'driver') {
                     <p class="dialog-message" role="status">
-                      QR chauffeur disponible. Le PDF de badge n’est pas encore exposé par l’API.
+                      Dans l’application mobile, scannez d’abord le QR du véhicule, puis celui du chauffeur.
                     </p>
+                    <button
+                      class="primary-button"
+                      type="button"
+                      [disabled]="badgeGenerating()"
+                      (click)="downloadDriverBadge(data.id)"
+                    >
+                      {{ badgeGenerating() ? 'Préparation du badge…' : 'Télécharger le badge PDF' }}
+                    </button>
+                    @if (badgeError()) {
+                      <p class="dialog-error" role="alert">{{ badgeError() }}</p>
+                    }
                   } @else {
                     <button class="primary-button" type="button" (click)="printQr()">
                       Imprimer l’autocollant véhicule
@@ -686,36 +664,133 @@
         </header>
         <form class="dialog-form" (submit)="$event.preventDefault(); createPerson('driver')">
           <label
-            >Prénom<input required [value]="personFirstName()" (input)="setPersonFirstName($event)"
+            >Prénom<input
+              required
+              [disabled]="!!createdDriverId()"
+              [value]="personFirstName()"
+              (input)="setPersonFirstName($event)"
           /></label>
           <label
-            >Nom<input required [value]="personLastName()" (input)="setPersonLastName($event)"
+            >Nom<input
+              required
+              [disabled]="!!createdDriverId()"
+              [value]="personLastName()"
+              (input)="setPersonLastName($event)"
           /></label>
-          <label>CIN<input required [value]="personCin()" (input)="setPersonCin($event)" /></label>
           <label
-            >Adresse<input required [value]="personAddress()" (input)="setPersonAddress($event)"
+            >CIN<input
+              required
+              [disabled]="!!createdDriverId()"
+              [value]="personCin()"
+              (input)="setPersonCin($event)"
           /></label>
           <label
-            >Téléphone<input required [value]="personPhone()" (input)="setPersonPhone($event)"
+            >Adresse<input
+              required
+              [disabled]="!!createdDriverId()"
+              [value]="personAddress()"
+              (input)="setPersonAddress($event)"
+          /></label>
+          <label
+            >Téléphone<input
+              required
+              [disabled]="!!createdDriverId()"
+              [value]="personPhone()"
+              (input)="setPersonPhone($event)"
           /></label>
           <label
             >Photo d’identification<input
               type="file"
               accept="image/*"
               required
+              [disabled]="!!createdDriverId()"
               (change)="setPersonPhoto($event)"
           /></label>
           <p class="registry-note">
             Cette API crée le dossier administratif uniquement. La création d’un compte de connexion n’est pas disponible.
           </p>
+          <p class="registry-note">
+            Ajoutez un ou plusieurs documents. Leur enregistrement suit la création du profil.
+          </p>
+          @if (createdDriverId()) {
+            <p class="registry-note" role="status">
+              Le profil est créé. Les documents déjà enregistrés sont conservés ; seuls les autres seront réessayés.
+            </p>
+          }
+          <div class="document-draft-list">
+            @for (document of driverDocuments(); track document.id; let index = $index) {
+              <section class="document-draft-entry">
+                <div class="document-draft-heading">
+                  <strong>Document {{ index + 1 }}</strong>
+                  @if (document.uploaded) {
+                    <span>Enregistré</span>
+                  }
+                </div>
+                <label
+                  >Type de document<select
+                    required
+                    [disabled]="document.uploaded || pendingId() === 'new-driver'"
+                    [value]="document.type"
+                    (change)="setDriverDocumentType(document.id, $event)"
+                  >
+                    @for (type of driverDocumentTypes; track type.value) {
+                      <option [value]="type.value">{{ type.label }}</option>
+                    }
+                  </select></label
+                >
+                <label
+                  >Date d’expiration<input
+                    type="date"
+                    required
+                    [disabled]="document.uploaded || pendingId() === 'new-driver'"
+                    [value]="document.expiresOn"
+                    (input)="setDriverDocumentExpiry(document.id, $event)"
+                /></label>
+                <label
+                  >Fichier<input
+                    type="file"
+                    accept="application/pdf,image/*"
+                    required
+                    [disabled]="document.uploaded || pendingId() === 'new-driver'"
+                    (change)="setDriverDocumentFile(document.id, $event)"
+                /></label>
+                @if (driverDocuments().length > 1) {
+                  <button
+                    class="danger-button"
+                    type="button"
+                    [disabled]="document.uploaded || pendingId() === 'new-driver'"
+                    (click)="removeDriverDocument(document.id)"
+                  >
+                    Retirer ce document
+                  </button>
+                }
+              </section>
+            }
+          </div>
+          <button
+            class="primary-button"
+            type="button"
+            [disabled]="pendingId() === 'new-driver'"
+            (click)="addDriverDocument()"
+          >
+            Ajouter un autre document
+          </button>
           <div class="dialog-actions">
             <button type="button" (click)="closePersonForms()">Annuler</button>
             <button
               class="primary-button"
               type="submit"
-              [disabled]="pendingId() === 'new-driver' || !personPhoto()"
+              [disabled]="
+                pendingId() === 'new-driver' ||
+                !personPhoto() ||
+                !driverDocumentsValid()
+              "
             >
-              Enregistrer
+              {{
+                createdDriverId()
+                  ? 'Enregistrer les documents manquants'
+                  : 'Créer le chauffeur et ajouter les documents'
+              }}
             </button>
           </div>
         </form>
@@ -737,40 +812,221 @@
           <label
             >Immatriculation<input
               required
+              [disabled]="!!vehicleCreatedId() || pendingId() === 'new-vehicle'"
               [value]="vehicleRegistration()"
               (input)="setVehicleRegistration($event)"
           /></label>
           <label
             >Type
-            <select [value]="vehicleType()" (change)="setVehicleType($event)">
+            <select
+              [disabled]="!!vehicleCreatedId() || pendingId() === 'new-vehicle'"
+              [value]="vehicleType()"
+              (change)="setVehicleType($event)"
+            >
               <option value="TUK_TUK">Tuk-tuk</option>
               <option value="CYCLO_POUSSE">Cyclo-pousse</option>
             </select>
           </label>
           <label
-            >Propriétaire
-            <select required [value]="vehicleOwnerId()" (change)="setVehicleOwner($event)">
-              <option value="">Sélectionner</option>
-              @for (owner of owners(); track owner.id) {
-                <option [value]="owner.id">
-                  {{ fullName(owner.first_name, owner.last_name) }}
-                </option>
-              }
-            </select>
-          </label>
+            >Propriétaire<select
+              [value]="vehicleOwnerMode()"
+              [disabled]="
+                !!vehicleOwnerCreatedId() ||
+                !!vehicleCreatedId() ||
+                pendingId() === 'new-vehicle'
+              "
+              (change)="setVehicleOwnerMode($event)"
+            >
+              <option value="existing">Choisir un propriétaire existant</option>
+              <option value="new">Créer un propriétaire</option>
+            </select></label
+          >
+          @if (vehicleOwnerMode() === 'existing') {
+            <label
+              >Propriétaire existant<select
+                required
+                [disabled]="
+                  !!vehicleOwnerCreatedId() ||
+                  !!vehicleCreatedId() ||
+                  pendingId() === 'new-vehicle'
+                "
+                [value]="vehicleOwnerId()"
+                (change)="setVehicleOwner($event)"
+              >
+                <option value="">Sélectionner</option>
+                @for (owner of owners(); track owner.id) {
+                  <option [value]="owner.id">
+                    {{ fullName(owner.first_name, owner.last_name) }}
+                  </option>
+                }
+              </select></label
+            >
+          } @else {
+            @if (vehicleOwnerCreatedId()) {
+              <p class="registry-note" role="status">
+                Le propriétaire est créé. Vous pouvez réessayer la création du véhicule sans le recréer.
+              </p>
+            }
+            <label
+              >Prénom du propriétaire<input
+                required
+                [disabled]="
+                  !!vehicleOwnerCreatedId() ||
+                  !!vehicleCreatedId() ||
+                  pendingId() === 'new-vehicle'
+                "
+                [value]="vehicleOwnerFirstName()"
+                (input)="setVehicleOwnerFirstName($event)"
+            /></label>
+            <label
+              >Nom du propriétaire<input
+                required
+                [disabled]="
+                  !!vehicleOwnerCreatedId() ||
+                  !!vehicleCreatedId() ||
+                  pendingId() === 'new-vehicle'
+                "
+                [value]="vehicleOwnerLastName()"
+                (input)="setVehicleOwnerLastName($event)"
+            /></label>
+            <label
+              >CIN du propriétaire<input
+                required
+                [disabled]="
+                  !!vehicleOwnerCreatedId() ||
+                  !!vehicleCreatedId() ||
+                  pendingId() === 'new-vehicle'
+                "
+                [value]="vehicleOwnerCin()"
+                (input)="setVehicleOwnerCin($event)"
+            /></label>
+            <label
+              >Adresse du propriétaire<input
+                required
+                [disabled]="
+                  !!vehicleOwnerCreatedId() ||
+                  !!vehicleCreatedId() ||
+                  pendingId() === 'new-vehicle'
+                "
+                [value]="vehicleOwnerAddress()"
+                (input)="setVehicleOwnerAddress($event)"
+            /></label>
+            <label
+              >Téléphone du propriétaire<input
+                required
+                [disabled]="!!vehicleOwnerCreatedId() || !!vehicleCreatedId()"
+                [value]="vehicleOwnerPhone()"
+                (input)="setVehicleOwnerPhone($event)"
+            /></label>
+            <label
+              >Photo d’identification du propriétaire<input
+                type="file"
+                accept="image/*"
+                required
+                [disabled]="
+                  !!vehicleOwnerCreatedId() ||
+                  !!vehicleCreatedId() ||
+                  pendingId() === 'new-vehicle'
+                "
+                (change)="setVehicleOwnerPhoto($event)"
+            /></label>
+          }
+          @if (vehicleCreatedId()) {
+            <p class="registry-note" role="status">
+              Le véhicule est créé. Les documents déjà envoyés sont conservés ; seuls les autres seront réessayés.
+            </p>
+          }
           <label
-            >Zone d’exploitation<input [value]="vehicleZone()" (input)="setVehicleZone($event)"
+            >Zone d’exploitation<input
+              [disabled]="!!vehicleCreatedId() || pendingId() === 'new-vehicle'"
+              [value]="vehicleZone()"
+              (input)="setVehicleZone($event)"
           /></label>
           <label
             >Photo du véhicule<input
               type="file"
               accept="image/*"
+              [disabled]="!!vehicleCreatedId() || pendingId() === 'new-vehicle'"
               (change)="setVehiclePhoto($event)"
           /></label>
+          <p class="registry-note">
+            Les types de documents proposés suivent la catégorie du véhicule. Ajoutez un ou plusieurs documents à son dossier.
+          </p>
+          <div class="document-draft-list">
+            @for (document of vehicleDocuments(); track document.id; let index = $index) {
+              <section class="document-draft-entry">
+                <div class="document-draft-heading">
+                  <strong>Document {{ index + 1 }}</strong>
+                  @if (document.uploaded) {
+                    <span>Enregistré</span>
+                  }
+                </div>
+                <label
+                  >Type de document<select
+                    required
+                    [disabled]="document.uploaded || pendingId() === 'new-vehicle'"
+                    [value]="document.type"
+                    (change)="setVehicleDocumentType(document.id, $event)"
+                  >
+                    @for (type of vehicleDocumentTypes(); track type.value) {
+                      <option [value]="type.value">{{ type.label }}</option>
+                    }
+                  </select></label
+                >
+                <label
+                  >Date d’expiration<input
+                    type="date"
+                    required
+                    [disabled]="document.uploaded || pendingId() === 'new-vehicle'"
+                    [value]="document.expiresOn"
+                    (input)="setVehicleDocumentExpiry(document.id, $event)"
+                /></label>
+                <label
+                  >Fichier<input
+                    type="file"
+                    accept="application/pdf,image/*"
+                    required
+                    [disabled]="document.uploaded || pendingId() === 'new-vehicle'"
+                    (change)="setVehicleDocumentFile(document.id, $event)"
+                /></label>
+                @if (vehicleDocuments().length > 1) {
+                  <button
+                    class="danger-button"
+                    type="button"
+                    [disabled]="document.uploaded || pendingId() === 'new-vehicle'"
+                    (click)="removeVehicleDocument(document.id)"
+                  >
+                    Retirer ce document
+                  </button>
+                }
+              </section>
+            }
+          </div>
+          <button
+            class="primary-button"
+            type="button"
+            [disabled]="pendingId() === 'new-vehicle'"
+            (click)="addVehicleDocument()"
+          >
+            Ajouter un autre document
+          </button>
           <div class="dialog-actions">
             <button type="button" (click)="closeVehicleForm()">Annuler</button>
-            <button class="primary-button" type="submit" [disabled]="pendingId() === 'new-vehicle'">
-              Enregistrer
+            <button
+              class="primary-button"
+              type="submit"
+              [disabled]="
+                pendingId() === 'new-vehicle' ||
+                !vehicleRegistration().trim() ||
+                !vehicleOwnerValid() ||
+                !vehicleDocumentsValid()
+              "
+            >
+              {{
+                vehicleCreatedId()
+                  ? 'Envoyer les documents manquants'
+                  : 'Créer le véhicule et ajouter les documents'
+              }}
             </button>
           </div>
         </form>
@@ -848,99 +1104,6 @@
               [disabled]="pendingId() === 'new-assignment'"
             >
               Créer l’affectation
-            </button>
-          </div>
-        </form>
-      </section>
-    </div>
-  }
-
-  @if (uploadFormOpen()) {
-    <div class="dialog-backdrop" (click)="closeUploadForm()">
-      <section
-        class="dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="document-dialog-title"
-        (click)="$event.stopPropagation()"
-      >
-        <header class="dialog-heading">
-          <div>
-            <p>Registre</p>
-            <h2 id="document-dialog-title">Ajouter un document</h2>
-          </div>
-          <button
-            class="close-button"
-            type="button"
-            aria-label="Fermer"
-            (click)="closeUploadForm()"
-          >
-            ×
-          </button>
-        </header>
-        <form class="dialog-form" (submit)="$event.preventDefault(); submitDocument()">
-          <label
-            >Type de cible<select
-              [value]="uploadTargetType()"
-              (change)="setUploadTargetType($event)"
-            >
-              <option value="vehicle">Véhicule</option>
-              <option value="driver">Chauffeur</option>
-              <option value="owner">Propriétaire</option>
-            </select></label
-          >
-          <label
-            >Cible
-            <select required [value]="uploadTargetId()" (change)="setUploadTargetId($event)">
-              <option value="">Sélectionner</option>
-              @if (uploadTargetType() === 'vehicle') {
-                @for (vehicle of vehicles(); track vehicle.id) {
-                  <option [value]="vehicle.id">{{ vehicle.registration_number }}</option>
-                }
-              } @else {
-                @if (uploadTargetType() === 'driver') {
-                  @for (driver of drivers(); track driver.id) {
-                    <option [value]="driver.id">
-                      {{ fullName(driver.first_name, driver.last_name) }}
-                    </option>
-                  }
-                } @else {
-                  @for (owner of owners(); track owner.id) {
-                    <option [value]="owner.id">
-                      {{ fullName(owner.first_name, owner.last_name) }}
-                    </option>
-                  }
-                }
-              }
-            </select>
-          </label>
-          <label
-            >Type de document<select [value]="uploadType()" (change)="setUploadType($event)">
-              @for (type of uploadDocumentTypes(); track type.value) {
-                <option [value]="type.value">{{ type.label }}</option>
-              }
-            </select></label
-          >
-          <p class="registry-note">
-            Les justificatifs proposés suivent les règles de conformité actuellement exposées par le backend.
-            Certificat de capacité et autorisation d’exploitation : téléversement uniquement.
-          </p>
-          <label
-            >Date d’expiration<input
-              type="date"
-              required
-              [value]="uploadExpiry()"
-              (input)="setUploadExpiry($event)"
-          /></label>
-          <label>Fichier<input type="file" required (change)="setSelectedFile($event)" /></label>
-          <div class="dialog-actions">
-            <button type="button" (click)="closeUploadForm()">Annuler</button
-            ><button
-              class="primary-button"
-              type="submit"
-              [disabled]="pendingId() === 'new-document' || !selectedFile()"
-            >
-              Ajouter au registre
             </button>
           </div>
         </form>
