@@ -78,10 +78,17 @@ describe('AnalyticsPanels', () => {
     expect(api.getHeatmap).toHaveBeenCalledWith(period, 'traffic_counts');
 
     const content = fixture.nativeElement.textContent as string;
+    const zoneCard = fixture.nativeElement.querySelector('.zone-analysis-card') as HTMLElement;
     expect(content).toContain('12 véhicules actifs');
     expect(content).toContain('Points de heatmap');
     expect(content).toContain('20 observations');
     expect(content).toContain('49.4000° long.');
+    expect(zoneCard.querySelector('#analytics-panels-title')?.textContent).toContain(
+      'Analyse par zone',
+    );
+    expect(zoneCard.querySelector('.analytics-filters')).toBeTruthy();
+    expect(zoneCard.querySelector('.zone-map[aria-hidden="true"]')).toBeTruthy();
+    expect(zoneCard.querySelector('.zone-map__trace[pathLength="100"]')).toBeTruthy();
   });
 
   it('applies the selected zone and heatmap source, then simulates a quota', () => {
