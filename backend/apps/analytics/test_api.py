@@ -34,7 +34,7 @@ def _date_start(value):
 
 
 def _create_document(vehicle, uploaded_by, document_type):
-    return Document.objects.create(
+    document = Document.objects.create(
         vehicle=vehicle,
         type=document_type,
         expires_on=timezone.localdate() + timedelta(days=30),
@@ -42,6 +42,26 @@ def _create_document(vehicle, uploaded_by, document_type):
         status=Status.ACTIVE,
         uploaded_by=uploaded_by,
     )
+    if document_type == DocumentType.OPERATING_PERMIT:
+        for required_type in (
+            DocumentType.REGISTRATION_CARD,
+            DocumentType.PATENTE,
+            DocumentType.PURPLE_CARD,
+            DocumentType.INSPECTION,
+            DocumentType.CONFORMITY,
+            DocumentType.INSURANCE,
+            DocumentType.PROVISIONAL_LICENSE_1,
+            DocumentType.PROVISIONAL_LICENSE_2,
+        ):
+            Document.objects.create(
+                vehicle=vehicle,
+                type=required_type,
+                expires_on=timezone.localdate() + timedelta(days=30),
+                file=f"registry/analytics-{uuid4()}.pdf",
+                status=Status.ACTIVE,
+                uploaded_by=uploaded_by,
+            )
+    return document
 
 
 def _create_traffic_count(
@@ -598,8 +618,8 @@ def test_dashboard_endpoints_empty_data_contract_and_types(client, decision_user
 def test_driver_statistics_counts_compliance_assignments_and_zone(
     client, municipal_user, admin_user, owner, make_vehicle
 ):
-    from apps.analytics.conftest import make_user
     from apps.accounts.models import UserRole
+    from apps.analytics.conftest import make_user
 
     today = timezone.localdate()
     now = timezone.now()

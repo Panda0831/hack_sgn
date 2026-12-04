@@ -20,8 +20,6 @@ export class WorkspaceAccessDeniedError extends Error {
   }
 }
 
-const MUNICIPAL_WORKSPACE_ROLES = new Set(['ADMIN', 'MUNICIPAL_AGENT', 'DECISION_MAKER']);
-
 @Injectable({ providedIn: 'root' })
 export class AuthApiService {
   private readonly http = inject(HttpClient);
@@ -39,26 +37,27 @@ export class AuthApiService {
 
   authenticateMunicipalWorkspace(credentials: LoginCredentials): Observable<Account> {
     return this.authenticate(credentials, (account) => {
-      if (!MUNICIPAL_WORKSPACE_ROLES.has(account.role)) {
+      if (account.role !== 'ADMIN') {
         throw new WorkspaceAccessDeniedError();
       }
     });
   }
 
-  private authenticate(credentials: LoginCredentials, authorize: (account: Account) => void): Observable<Account> {
-    return this.http
-      .post<TokenPair>(`${AUTH_API}/login/`, credentials)
-      .pipe(
-        tap((tokens) => this.session.setTokens(tokens)),
-        switchMap(() => this.http.get<Account>(`${AUTH_API}/me/`)),
-        tap((account) => {
-          authorize(account);
-          this.session.setAccount(account);
-        }),
-        catchError((error: unknown) => {
-          this.session.clear();
-          return throwError(() => error);
-        }),
-      );
+  private authenticate(
+    credentials: LoginCredentials,
+    authorize: (account: Account) => void,
+  ): Observable<Account> {
+    return this.http.post<TokenPair>(`${AUTH_API}/login/`, credentials).pipe(
+      tap((tokens) => this.session.setTokens(tokens)),
+      switchMap(() => this.http.get<Account>(`${AUTH_API}/me/`)),
+      tap((account) => {
+        authorize(account);
+        this.session.setAccount(account);
+      }),
+      catchError((error: unknown) => {
+        this.session.clear();
+        return throwError(() => error);
+      }),
+    );
   }
 }

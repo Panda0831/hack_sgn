@@ -122,3 +122,73 @@ input:focus-visible {
     animation: none;
   }
 }
+
+/* QR print assets are global so the registry dialog can print at badge/sticker size. */
+.qr-print-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 250px);
+  align-items: center;
+  gap: 12px;
+  width: min(100%, 600px);
+  min-height: 270px;
+  box-sizing: border-box;
+  padding: 14px;
+  border: 1px solid #d7ded4;
+  border-radius: 12px;
+  color: #173d36;
+  background: #fff;
+}
+.qr-print-card--sticker { grid-template-columns: minmax(0, 1fr) minmax(220px, 250px); width: min(100%, 600px); min-height: 270px; border: 2px solid #173d36; border-radius: 6px; }
+.qr-print-copy { display: grid; gap: 5px; }
+.qr-print-copy p,
+.qr-print-copy small { margin: 0; }
+.qr-print-brand { color: #64766a; font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+.qr-print-copy strong { font-size: 16px; overflow-wrap: anywhere; }
+.qr-print-copy span { color: #355d4b; font-size: 9px; font-weight: 800; letter-spacing: .08em; }
+.qr-print-copy small { color: #78847a; font-size: 8px; line-height: 1.35; }
+.qr-print-image { width: 100%; aspect-ratio: 1; image-rendering: pixelated; }
+.qr-print-photo { grid-column: 1; grid-row: 2; width: 48px; height: 48px; border-radius: 50%; object-fit: cover; }
+.qr-print-card:not(.qr-print-card--sticker) .qr-print-copy { grid-column: 1; grid-row: 1; }
+.qr-print-card:not(.qr-print-card--sticker) .qr-print-image { grid-column: 2; grid-row: 1 / span 2; }
+.qr-print-card--sticker .qr-print-image { grid-column: 2; grid-row: 1; }
+
+@page badge { size: 85.6mm 54mm; margin: 0; }
+@page sticker { size: 90mm 90mm; margin: 0; }
+
+@media screen and (max-width: 600px) {
+  .qr-print-card,
+  .qr-print-card--sticker { grid-template-columns: minmax(0, 1fr); width: 100%; min-height: 0; }
+  .qr-print-card:not(.qr-print-card--sticker) .qr-print-copy,
+  .qr-print-card:not(.qr-print-card--sticker) .qr-print-image,
+  .qr-print-card--sticker .qr-print-image { grid-column: 1; grid-row: auto; }
+  .qr-print-image { width: min(100%, 280px); justify-self: center; }
+}
+
+@media print {
+  body.printing-qr * { visibility: hidden !important; }
+  body.printing-qr .qr-print-card,
+  body.printing-qr .qr-print-card * { visibility: visible !important; }
+  body.printing-qr .qr-print-card {
+    position: fixed !important;
+    inset: 0 auto auto 0 !important;
+    width: 85.6mm !important;
+    height: 54mm !important;
+    min-height: 0 !important;
+    padding: 4mm !important;
+    grid-template-columns: 1fr 32mm !important;
+    border-radius: 2mm !important;
+    page: badge;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  body.printing-qr .qr-print-card--sticker {
+    width: 90mm !important;
+    height: 90mm !important;
+    page: sticker;
+    grid-template-columns: 1fr 45mm !important;
+  }
+  body.printing-qr .qr-print-card:not(.qr-print-card--sticker) .qr-print-copy { grid-column: 1 !important; grid-row: 1 !important; }
+  body.printing-qr .qr-print-card:not(.qr-print-card--sticker) .qr-print-image { grid-column: 2 !important; grid-row: 1 / span 2 !important; width: 100% !important; }
+  body.printing-qr .qr-print-card--sticker .qr-print-image { grid-column: 2 !important; grid-row: 1 !important; width: 100% !important; }
+  body.printing-qr .qr-print-photo { grid-column: 1 !important; grid-row: 2 !important; }
+}

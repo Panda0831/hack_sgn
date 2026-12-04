@@ -13,10 +13,16 @@ import { AiApiService, AgentRun } from '../../../core/admin/ai-api.service';
 export class AssistancePage {
   private readonly api = inject(AiApiService);
   protected readonly chatForm = new FormGroup({
-    question: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(2000)] }),
+    question: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.maxLength(2000)],
+    }),
   });
   protected readonly adviceForm = new FormGroup({
-    quota: new FormControl(15, { nonNullable: true, validators: [Validators.required, Validators.min(0)] }),
+    quota: new FormControl(15, {
+      nonNullable: true,
+      validators: [Validators.required, Validators.min(0)],
+    }),
   });
   protected readonly runs = signal<AgentRun[]>([]);
   protected readonly current = signal<AgentRun | null>(null);
@@ -30,10 +36,13 @@ export class AssistancePage {
 
   protected loadHistory(): void {
     this.loading.set(true);
-    this.api.history().pipe(finalize(() => this.loading.set(false))).subscribe({
-      next: (page) => this.runs.set(page.results),
-      error: () => this.error.set('Impossible de charger l’historique des analyses.'),
-    });
+    this.api
+      .history()
+      .pipe(finalize(() => this.loading.set(false)))
+      .subscribe({
+        next: (page) => this.runs.set(page.results),
+        error: () => this.error.set('Impossible de charger l’historique des analyses.'),
+      });
   }
 
   protected ask(): void {
@@ -50,7 +59,18 @@ export class AssistancePage {
   }
 
   protected date(value: string): string {
-    return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+    return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(
+      new Date(value),
+    );
+  }
+
+  protected sourceLabel(source: unknown): string {
+    if (typeof source === 'string') return source;
+    try {
+      return JSON.stringify(source) ?? 'Source non détaillée';
+    } catch {
+      return 'Source non détaillée';
+    }
   }
 
   private run(request: ReturnType<AiApiService['chat']>): void {
@@ -62,7 +82,8 @@ export class AssistancePage {
         this.chatForm.reset({ question: '' });
         this.loadHistory();
       },
-      error: () => this.error.set('L’analyse IA est indisponible. Aucun résultat n’a été enregistré.'),
+      error: () =>
+        this.error.set('L’analyse IA est indisponible. Aucun résultat n’a été enregistré.'),
     });
   }
 }

@@ -67,7 +67,7 @@ def test_service_validation_requires_role(vehicle, owner_user):
     assert not ValidationAudit.objects.exists()
 
 
-def test_driver_can_only_shorten_assignment(client, driver_user, driver, vehicle, owner_user):
+def test_assignment_updates_are_municipal_only(client, driver_user, driver, vehicle, owner_user):
     now = timezone.now()
     assignment = Assignment.objects.create(
         vehicle=vehicle, driver=driver, starts_at=now-timedelta(days=3),
@@ -75,9 +75,8 @@ def test_driver_can_only_shorten_assignment(client, driver_user, driver, vehicle
     )
     client.force_authenticate(driver_user)
     url = f"/api/v1/assignments/{assignment.pk}/"
-    for end in (None, now.isoformat(), (now+timedelta(days=1)).isoformat()):
+    for end in (None, now.isoformat(), (now+timedelta(days=1)).isoformat(), (now-timedelta(days=2)).isoformat()):
         assert client.patch(url, {"ends_at": end}, format="json").status_code == 403
-    assert client.patch(url, {"ends_at": (now-timedelta(days=2)).isoformat()}, format="json").status_code == 200
 
 
 @pytest.mark.django_db(transaction=True)
@@ -105,7 +104,7 @@ def test_plate_uniqueness_under_concurrency(owner, owner_user, monkeypatch):
 
 
 def test_core_events_commit_rollback_and_failed_receiver(
-    vehicle, owner_user, driver, django_capture_on_commit_callbacks
+    vehicle, owner_user, agent_user, driver, django_capture_on_commit_callbacks
 ):
     received = []
 
@@ -120,7 +119,7 @@ def test_core_events_commit_rollback_and_failed_receiver(
     try:
         with django_capture_on_commit_callbacks(execute=True):
             services.create_assignment(
-                actor=owner_user, vehicle_id=vehicle.pk,
+                actor=agent_user, vehicle_id=vehicle.pk,
                 driver_id=driver.pk, starts_at=timezone.now(),
             )
             assert received == []
@@ -129,7 +128,7 @@ def test_core_events_commit_rollback_and_failed_receiver(
         with django_capture_on_commit_callbacks(execute=True):
             with pytest.raises(ValueError), transaction.atomic():
                 services.create_assignment(
-                    actor=owner_user, vehicle_id=vehicle.pk,
+                    actor=agent_user, vehicle_id=vehicle.pk,
                     driver_id=driver.pk, starts_at=timezone.now(),
                 )
                 raise ValueError()
@@ -194,29 +193,35 @@ def test_edit_profile(client, owner_user, driver_user, other_owner, profile_kind
     assert client.patch(url, fields, format="json").status_code in (403, 404)
 
 
-def test_assignment_id_interface(vehicle, driver, owner_user):
+def test_assignment_id_interface(compliant_vehicle, compliant_driver, owner_user):
     Assignment.objects.create(
-        vehicle=vehicle, driver=driver, starts_at=timezone.now()-timedelta(hours=1),
+        vehicle=compliant_vehicle,
+        driver=compliant_driver,
+        starts_at=timezone.now()-timedelta(hours=1),
         created_by=owner_user,
     )
-    assert services.verify_assignment(vehicle_id=vehicle.pk, driver_id=driver.pk) == {
+    assert services.verify_assignment(
+        vehicle_id=compliant_vehicle.pk, driver_id=compliant_driver.pk
+    ) == {
         "status": "VALID", "reason_code": "ASSIGNMENT_ACTIVE",
     }
-    assert services.verify_assignment(vehicle_id=uuid4(), driver_id=driver.pk) == {
+    assert services.verify_assignment(
+        vehicle_id=uuid4(), driver_id=compliant_driver.pk
+    ) == {
         "status": "UNKNOWN", "reason_code": "RECORD_NOT_FOUND",
     }
 
 
-def test_failed_upload_removes_file(vehicle, owner_user, private_media):
+def test_failed_upload_removes_file(vehicle, agent_user, private_media):
     expiry = timezone.now().date() + timedelta(days=10)
     services.create_document(
-        actor=owner_user, vehicle_id=vehicle.pk, type="OPERATING_PERMIT",
+        actor=agent_user, vehicle_id=vehicle.pk, type="OPERATING_PERMIT",
         expires_on=expiry, file=pdf_upload(),
     )
     before = set(private_media.rglob("*"))
     with pytest.raises(Conflict):
         services.create_document(
-            actor=owner_user, vehicle_id=vehicle.pk, type="OPERATING_PERMIT",
+            actor=agent_user, vehicle_id=vehicle.pk, type="OPERATING_PERMIT",
             expires_on=expiry, file=pdf_upload(),
         )
     assert set(private_media.rglob("*")) == before

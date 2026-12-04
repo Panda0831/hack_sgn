@@ -5,6 +5,7 @@ import { authTokenInterceptor } from './core/auth/auth-token.interceptor';
 import { routes } from './app.routes';
 import { App } from './app';
 import { AnalyticsPanels } from './features/dashboard/analytics-panels/analytics-panels';
+import { adminGuard } from './core/auth/admin.guard';
 
 describe('App', () => {
   beforeEach(async () => {
@@ -27,7 +28,7 @@ describe('App', () => {
     const adminShell = routes.find((route) => route.path === '');
     const analysesRoute = adminShell?.children?.find((route) => route.path === 'analyses');
 
-    expect(adminShell?.canActivate?.length).toBeGreaterThan(0);
+    expect(adminShell?.canActivate).toEqual([adminGuard]);
     expect(analysesRoute?.title).toBe('Analyses | Mobi’501');
     expect(analysesRoute?.loadComponent).toBeDefined();
     if (!analysesRoute?.loadComponent) {

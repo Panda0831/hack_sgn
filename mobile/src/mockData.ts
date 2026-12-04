@@ -25,21 +25,18 @@ export const mockVerificationByVerdict: Record<ScanVerification['result'], ScanV
     source: 'demo',
     checkedAt: '2026-12-04T07:55:00Z',
     reasonCodes: [],
-    assignmentStatus: 'VALID',
   },
   NON_COMPLIANT: {
     result: 'NON_COMPLIANT',
     source: 'demo',
     checkedAt: '2026-12-04T07:55:00Z',
-    reasonCodes: ['VEHICLE_NOT_COMPLIANT', 'ASSIGNMENT_EXPIRED'],
-    assignmentStatus: 'INVALID',
+    reasonCodes: ['VEHICLE_NOT_COMPLIANT'],
   },
   UNKNOWN: {
     result: 'UNKNOWN',
     source: 'demo',
     checkedAt: '2026-12-04T07:55:00Z',
     reasonCodes: ['COMPLIANCE_UNKNOWN'],
-    assignmentStatus: 'UNKNOWN',
   },
 };
 

@@ -5,16 +5,18 @@ Il réordonne les tâches encore ouvertes selon leur valeur opérationnelle et l
 dépendances. Les tâches déjà réalisées ne sont pas recopiées. Les éléments marqués
 partiels dans le suivi général sont détaillés ici en travaux restants.
 
+Légende : `[x]` terminé, `[~]` partiel avec le reste précisé, `[ ]` à faire.
+
 ## P0 — Rendre le contrôle policier fiable hors ligne
 
 Objectif : permettre un contrôle terrain même sans réseau et synchroniser les
 résultats sans perte ni doublon.
 
-- [ ] Ajouter SQLite pour stocker le snapshot minimal du registre et la file locale.
-- [ ] Alimenter le cache avec `sync/pull/` et les clés publiques avant les contrôles.
+- [x] Ajouter SQLite pour stocker le snapshot minimal du registre et la file locale.
+- [x] Alimenter le cache avec `sync/pull/` et les clés publiques avant les contrôles.
 - [ ] Vérifier localement la signature QR, la révocation, le statut et les échéances.
 - [ ] Persister contrôles, observations et GPS en attente d'envoi.
-- [ ] Reprendre `sync/push/` à la reconnexion avec idempotence, reprise et état visible.
+- [x] Reprendre `sync/push/` à la reconnexion avec idempotence, reprise et état visible.
 - [ ] Faire du double scan QR + GPS le parcours normal et reléguer les exemples de démonstration.
 - [ ] Recetter un contrôle hors ligne de bout en bout, y compris réseau interrompu pendant l'envoi.
 
@@ -22,43 +24,43 @@ résultats sans perte ni doublon.
 
 Objectif : produire des titres municipaux vérifiables, traçables et révocables.
 
-- [ ] Créer les modèles de certificats officiels et de modèles de certificats.
-- [ ] Ajouter la numérotation séquentielle annuelle `CC-AAAA-NNNNNN` / `AE-AAAA-NNNNNN`.
-- [ ] Générer le PDF de manière asynchrone après validation municipale.
-- [ ] Stocker le PDF en privé et enregistrer son empreinte SHA-256.
-- [ ] Ajouter un QR de vérification qui ne révèle aucune donnée personnelle.
-- [ ] Exposer téléchargement, vérification, révocation et renouvellement avec contrôle des rôles.
-- [ ] Notifier l'émission, l'échec de génération et les échéances J-30/J-7/J-1/J.
-- [ ] Vérifier numérotation concurrente, accès privé, révocation et renouvellement par tests.
+- [x] Créer les modèles de certificats officiels et de modèles de certificats.
+- [x] Ajouter la numérotation séquentielle annuelle `CC-AAAA-NNNNNN` / `AE-AAAA-NNNNNN`.
+- [x] Générer le PDF de manière asynchrone après validation municipale.
+- [x] Stocker le PDF en privé et enregistrer son empreinte SHA-256.
+- [x] Ajouter un QR de vérification qui ne révèle aucune donnée personnelle.
+- [x] Exposer téléchargement, vérification, révocation et renouvellement avec contrôle des rôles.
+- [x] Notifier l'émission, l'échec de génération et les échéances J-30/J-7/J-1/J.
+- [x] Couvrir numérotation concurrente, accès privé, révocation et renouvellement dans les tests.
 
 ## P2 — Traiter les signalements F15
 
 Objectif : permettre le signalement et le traitement municipal sans sanction
 automatique.
 
-- [ ] Créer le modèle `authority_reports` et les motifs officiels.
-- [ ] Créer un signalement policier lié à un contrôle ou à une fiche, pour véhicule,
+- [x] Créer le modèle `authority_reports` et les motifs officiels.
+- [x] Créer un signalement policier lié à un contrôle ou à une fiche, pour véhicule,
   chauffeur, propriétaire, document ou association.
-- [ ] Enregistrer description et position, avec au plus trois preuves dans un stockage privé.
-- [ ] Synchroniser les signalements hors ligne avec idempotence et reprise contrôlée.
-- [ ] Ajouter la prise en charge et la décision municipale confirmer/classer.
+- [x] Enregistrer description et position, avec au plus trois preuves dans un stockage privé.
+- [~] Accepter les signalements de façon idempotente dans `sync/push/`; le formulaire et la file mobile hors ligne restent à intégrer.
+- [x] Ajouter la prise en charge et la décision municipale confirmer/classer.
 - [ ] Notifier le policier et le titulaire au moment approprié.
-- [ ] Garder toute décision humaine : aucune suspension ni sanction automatique.
-- [ ] Recetter doublons, pièces privées, permissions et synchronisation hors ligne.
+- [x] Garder toute décision humaine : aucune suspension ni sanction automatique.
+- [~] Couvrir doublons, pièces privées, permissions et l’API de synchronisation; la recette mobile hors ligne reste à faire.
 
 ## P3 — Donner aux rôles municipaux et aux usagers leurs écrans web
 
-Objectif : compléter le dashboard admin par les parcours nécessaires au traitement
+Objectif : compléter les parcours de l’administration web pour le traitement
 quotidien.
 
-- [ ] Ajouter l'espace propriétaire et l'espace chauffeur avec leurs permissions.
-- [ ] Ajouter le registre web et la validation municipale des dossiers.
-- [ ] Ajouter la gestion des documents et des titres officiels F14.
-- [ ] Ajouter la file des signalements et les décisions municipales F15.
-- [ ] Ajouter le centre de notifications web.
-- [ ] Ajouter l'assistant IA web avec sources et limites visibles.
-- [ ] Ajouter l'export CSV à l'observatoire analytics.
-- [ ] Vérifier que chaque écran et action respecte les rôles et permissions.
+- [x] Réserver le web à l’administration; les propriétaires et chauffeurs n’ont pas d’espace web.
+- [x] Ajouter le registre web et la validation municipale des dossiers.
+- [x] Ajouter la gestion des documents et des titres officiels F14.
+- [~] Ajouter la file des signalements et les décisions municipales F15; la consultation des preuves privées reste à faire.
+- [x] Ajouter le centre de notifications web.
+- [x] Ajouter l'assistant IA web avec sources et limites visibles.
+- [x] Ajouter l'export CSV à l'observatoire analytics.
+- [x] Vérifier les rôles et permissions des routes et actions web.
 
 ## P4 — Compléter mobilité et notifications
 
@@ -74,10 +76,10 @@ les appareils.
 
 ## P5 — Fermer les écarts API restants
 
-- [ ] Ajouter la récupération de mot de passe via API.
+- [x] Ajouter la récupération de mot de passe via API.
 - [ ] Exposer l'historique complet des associations et relèves au mobile et au web.
-- [ ] Inclure les signalements dans le flux de synchronisation hors ligne commun.
-- [ ] Vérifier schéma OpenAPI, permissions et documentation pour chaque nouvel endpoint.
+- [x] Inclure la réception des signalements dans `sync/push/` avec idempotence.
+- [x] Vérifier schéma OpenAPI, permissions et documentation pour les nouveaux endpoints intégrés.
 
 ## P6 — Recette intégrée et suivi
 

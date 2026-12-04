@@ -132,14 +132,66 @@ def pending_driver(driver_user):
 
 
 @pytest.fixture
-def operating_permit(vehicle, owner_user):
-    return Document.objects.create(
+def operating_permit(vehicle, owner_user, driver):
+    permit = Document.objects.create(
         vehicle=vehicle,
         type=DocumentType.OPERATING_PERMIT,
         expires_on=timezone.localdate() + timedelta(days=30),
         file="registry/documents/control-permit.pdf",
         status=Status.ACTIVE,
         uploaded_by=owner_user,
+    )
+    required_vehicle_documents = (
+        DocumentType.REGISTRATION_CARD,
+        DocumentType.PATENTE,
+        DocumentType.PURPLE_CARD,
+        DocumentType.INSPECTION,
+        DocumentType.CONFORMITY,
+        DocumentType.INSURANCE,
+        DocumentType.PROVISIONAL_LICENSE_1,
+        DocumentType.PROVISIONAL_LICENSE_2,
+        DocumentType.OPERATING_AUTHORIZATION,
+    )
+    for document_type in required_vehicle_documents:
+        Document.objects.create(
+            vehicle=vehicle,
+            type=document_type,
+            expires_on=timezone.localdate() + timedelta(days=30),
+            file=f"registry/documents/control-{document_type.lower()}.pdf",
+            status=Status.ACTIVE,
+            uploaded_by=owner_user,
+        )
+    for document_type in (DocumentType.IDENTITY_CARD, DocumentType.CAPACITY_CERTIFICATE):
+        Document.objects.create(
+            driver=driver,
+            type=document_type,
+            expires_on=timezone.localdate() + timedelta(days=30),
+            file=f"registry/documents/control-driver-{document_type.lower()}.pdf",
+            status=Status.ACTIVE,
+            uploaded_by=owner_user,
+        )
+    return permit
+@pytest.fixture
+def driver_identity(driver, driver_user):
+    return Document.objects.create(
+        driver=driver,
+        type=DocumentType.IDENTITY_CARD,
+        expires_on=timezone.localdate() + timedelta(days=30),
+        file="registry/documents/control-driver-identity.pdf",
+        status=Status.ACTIVE,
+        uploaded_by=driver_user,
+    )
+
+
+@pytest.fixture
+def driver_capacity(driver, driver_user):
+    return Document.objects.create(
+        driver=driver,
+        type=DocumentType.CAPACITY_CERTIFICATE,
+        expires_on=timezone.localdate() + timedelta(days=30),
+        file="registry/documents/control-driver-capacity.pdf",
+        status=Status.ACTIVE,
+        uploaded_by=driver_user,
     )
 
 

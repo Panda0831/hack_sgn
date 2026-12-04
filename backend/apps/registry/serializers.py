@@ -1,5 +1,7 @@
 from rest_framework import serializers
 
+from apps.accounts.models import UserRole
+from apps.accounts.selectors import get_user_role
 from apps.registry.models import (
     Assignment,
     Decision,
@@ -19,11 +21,10 @@ from apps.registry.services import (
     create_municipal_profile,
     create_vehicle,
     get_compliance_status,
-    get_vehicle_compliance_reasons,
     get_driver_compliance_reasons,
+    get_vehicle_compliance_reasons,
     issue_issued_document,
-    register_driver,
-    register_owner,
+    renew_issued_document,
     revoke_issued_document,
     update_assignment,
     update_document,
@@ -45,6 +46,14 @@ class StrictInputMixin:
         return super().to_internal_value(data)
 
 
+class RegistryHistoryEntrySerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    decision = serializers.CharField()
+    reason = serializers.CharField()
+    actor_id = serializers.UUIDField()
+    created_at = serializers.DateTimeField()
+
+
 class OwnerSerializer(serializers.ModelSerializer):
     user_id = serializers.UUIDField(read_only=True, allow_null=True)
     photo_available = serializers.SerializerMethodField()
@@ -57,7 +66,7 @@ class OwnerSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
 
-    def get_photo_available(self, obj):
+    def get_photo_available(self, obj) -> bool:
         return bool(obj.photo.name)
 
 
@@ -75,13 +84,13 @@ class DriverSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
 
-    def get_photo_available(self, obj):
+    def get_photo_available(self, obj) -> bool:
         return bool(obj.photo.name)
 
     def get_is_compliant(self, obj) -> bool:
         return not get_driver_compliance_reasons(obj)
 
-    def get_compliance_reasons(self, obj):
+    def get_compliance_reasons(self, obj) -> list[str]:
         return get_driver_compliance_reasons(obj)
 
 
@@ -109,10 +118,10 @@ class VehicleSerializer(serializers.ModelSerializer):
     def get_is_compliant(self, obj) -> bool | None:
         return get_compliance_status(obj)
 
-    def get_photo_available(self, obj):
+    def get_photo_available(self, obj) -> bool:
         return bool(obj.photo.name)
 
-    def get_compliance_reasons(self, obj):
+    def get_compliance_reasons(self, obj) -> list[str]:
         return get_vehicle_compliance_reasons(obj)
 
 
@@ -137,34 +146,45 @@ class AssignmentSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-class OwnerCreateSerializer(StrictInputMixin, serializers.Serializer):
-    first_name = serializers.CharField(max_length=150)
-    last_name = serializers.CharField(max_length=150)
-    cin = serializers.CharField(max_length=32)
-    address = serializers.CharField(max_length=255)
-    phone = serializers.RegexField(r"^\+?[0-9 ()-]{3,32}$", max_length=32)
-    photo = serializers.FileField()
+class ProfileCreateSerializer(StrictInputMixin, serializers.Serializer):
+    first_name = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
+    last_name = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
+    cin = serializers.CharField(max_length=32, required=False, allow_blank=True, default="")
+    address = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+    phone = serializers.RegexField(
+        r"^\+?[0-9 ()-]{3,32}$", max_length=32, required=False, allow_blank=True, default=""
+    )
+    photo = serializers.FileField(required=False)
     user_id = serializers.UUIDField(required=False)
+    profile_type = None
+
+    def validate(self, attrs):
+        if get_user_role(self.context["request"].user) in (
+            UserRole.MUNICIPAL_AGENT,
+            UserRole.ADMIN,
+        ):
+            required = ("first_name", "last_name", "cin", "address", "phone", "photo")
+            missing = [field for field in required if field not in attrs or not attrs[field]]
+            if missing:
+                raise serializers.ValidationError(
+                    {field: ["Ce champ est obligatoire pour une création municipale."] for field in missing}
+                )
+        return attrs
 
     def create(self, validated_data):
         return create_municipal_profile(
-            actor=self.context["request"].user, profile_type="OWNER", **validated_data
+            actor=self.context["request"].user,
+            profile_type=self.profile_type,
+            **validated_data,
         )
 
 
-class DriverCreateSerializer(StrictInputMixin, serializers.Serializer):
-    first_name = serializers.CharField(max_length=150)
-    last_name = serializers.CharField(max_length=150)
-    cin = serializers.CharField(max_length=32)
-    address = serializers.CharField(max_length=255)
-    phone = serializers.RegexField(r"^\+?[0-9 ()-]{3,32}$", max_length=32)
-    photo = serializers.FileField()
-    user_id = serializers.UUIDField(required=False)
+class OwnerCreateSerializer(ProfileCreateSerializer):
+    profile_type = "OWNER"
 
-    def create(self, validated_data):
-        return create_municipal_profile(
-            actor=self.context["request"].user, profile_type="DRIVER", **validated_data
-        )
+
+class DriverCreateSerializer(ProfileCreateSerializer):
+    profile_type = "DRIVER"
 
 
 class ProfileUpdateSerializer(StrictInputMixin, serializers.Serializer):
@@ -184,7 +204,7 @@ class ProfileUpdateSerializer(StrictInputMixin, serializers.Serializer):
 class VehicleCreateSerializer(StrictInputMixin, serializers.Serializer):
     registration_number = serializers.CharField(max_length=32, trim_whitespace=True)
     type = serializers.ChoiceField(choices=VehicleType)
-    owner_id = serializers.UUIDField(required=True)
+    owner_id = serializers.UUIDField(required=False)
     photo = serializers.FileField(required=False)
     declared_zone = serializers.CharField(
         max_length=120,
@@ -196,6 +216,15 @@ class VehicleCreateSerializer(StrictInputMixin, serializers.Serializer):
 
     def create(self, validated_data):
         return create_vehicle(actor=self.context["request"].user, **validated_data)
+
+    def validate(self, attrs):
+        if (
+            get_user_role(self.context["request"].user)
+            in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN)
+            and "owner_id" not in attrs
+        ):
+            raise serializers.ValidationError({"owner_id": ["Ce champ est obligatoire."]})
+        return attrs
 
 
 class VehicleUpdateSerializer(StrictInputMixin, serializers.Serializer):
@@ -370,6 +399,15 @@ class RevokeIssuedDocumentSerializer(StrictInputMixin, serializers.Serializer):
             actor=self.context["request"].user,
             document_id=self.context["document_id"],
             **validated_data,
+        )
+
+
+class RenewIssuedDocumentSerializer(StrictInputMixin, serializers.Serializer):
+    def create(self, validated_data):
+        return renew_issued_document(
+            actor=self.context["request"].user,
+            document_id=self.context["document_id"],
+            idempotency_key=self.context["idempotency_key"],
         )
 
 

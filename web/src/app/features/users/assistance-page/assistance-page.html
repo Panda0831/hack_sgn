@@ -1,13 +1,31 @@
 <main class="assistance-page">
   <header class="page-header">
-    <div><p>Administration</p><nav aria-label="Fil d’Ariane"><a routerLink="/dashboard">Administration</a><span>/</span><strong>Assistance IA</strong></nav><h1>Assistance Mobi’501</h1></div>
+    <div>
+      <p>Administration</p>
+      <nav aria-label="Fil d’Ariane">
+        <a routerLink="/dashboard">Administration</a><span>/</span><strong>Assistance IA</strong>
+      </nav>
+      <h1>Assistance Mobi’501</h1>
+    </div>
   </header>
-  @if (error()) { <div class="error-banner" role="alert">{{ error() }}</div> }
+  @if (error()) {
+    <div class="error-banner" role="alert">{{ error() }}</div>
+  }
   <div class="grid">
     <section class="panel">
-      <header><p>Assistant municipal</p><h2>Analyser une question</h2></header>
+      <header>
+        <p>Assistant municipal</p>
+        <h2>Analyser une question</h2>
+      </header>
       <form [formGroup]="chatForm" (ngSubmit)="ask()">
-        <label>Question<textarea formControlName="question" rows="5" maxlength="2000" placeholder="Ex. Quels points de circulation méritent une surveillance ?"></textarea></label>
+        <label
+          >Question<textarea
+            formControlName="question"
+            rows="5"
+            maxlength="2000"
+            placeholder="Ex. Quels points de circulation méritent une surveillance ?"
+          ></textarea>
+        </label>
         <button type="submit" [disabled]="pending()">Analyser</button>
       </form>
       <form [formGroup]="adviceForm" (ngSubmit)="advise()" class="quota-form">
@@ -15,15 +33,84 @@
         <button type="submit" [disabled]="pending()">Comparer</button>
       </form>
       @if (current(); as run) {
-        <article class="answer"><header><strong>{{ run.agent }}</strong><span>{{ run.status }}</span></header><p>{{ run.answer || 'Analyse en cours.' }}</p>@for (limit of run.limitations; track limit) { <small>{{ limit }}</small> }</article>
+        <article class="answer">
+          <header>
+            <strong>{{ run.agent }}</strong
+            ><span>{{ run.status }}</span>
+          </header>
+          <p>{{ run.answer || 'Analyse en cours.' }}</p>
+          <section>
+            <strong>Sources</strong>
+            @if (run.sources.length) {
+              <ul>
+                @for (source of run.sources; track $index) {
+                  <li>{{ sourceLabel(source) }}</li>
+                }
+              </ul>
+            } @else {
+              <small>Aucune source détaillée n’a été fournie.</small>
+            }
+          </section>
+          <section>
+            <strong>Limites</strong>
+            @if (run.limitations.length) {
+              @for (limit of run.limitations; track limit) {
+                <small>{{ limit }}</small>
+              }
+            } @else {
+              <small>Aucune limite n’a été précisée par le fournisseur.</small>
+            }
+          </section>
+        </article>
       }
     </section>
     <section class="panel history">
-      <header><p>Historique privé</p><h2>Dernières analyses</h2></header>
-      @if (loading()) { <div class="loading">Chargement…</div> }
+      <header>
+        <p>Historique privé</p>
+        <h2>Dernières analyses</h2>
+      </header>
+      @if (loading()) {
+        <div class="loading">Chargement…</div>
+      }
       @for (run of runs(); track run.id) {
-        <article><header><strong>{{ run.agent }}</strong><time>{{ date(run.created_at) }}</time></header><p>{{ run.answer || 'Aucune réponse disponible.' }}</p><span>{{ run.status }}</span></article>
-      } @empty { @if (!loading()) { <div class="empty">Aucune analyse enregistrée.</div> } }
+        <article>
+          <header>
+            <strong>{{ run.agent }}</strong
+            ><time>{{ date(run.created_at) }}</time>
+          </header>
+          <p>{{ run.answer || 'Aucune réponse disponible.' }}</p>
+          <span>{{ run.status }}</span>
+          <details>
+            <summary>Sources et limites</summary>
+            <section>
+              <strong>Sources</strong>
+              @if (run.sources.length) {
+                <ul>
+                  @for (source of run.sources; track $index) {
+                    <li>{{ sourceLabel(source) }}</li>
+                  }
+                </ul>
+              } @else {
+                <small>Aucune source détaillée n’a été fournie.</small>
+              }
+            </section>
+            <section>
+              <strong>Limites</strong>
+              @if (run.limitations.length) {
+                @for (limit of run.limitations; track limit) {
+                  <small>{{ limit }}</small>
+                }
+              } @else {
+                <small>Aucune limite n’a été précisée par le fournisseur.</small>
+              }
+            </section>
+          </details>
+        </article>
+      } @empty {
+        @if (!loading()) {
+          <div class="empty">Aucune analyse enregistrée.</div>
+        }
+      }
     </section>
   </div>
 </main>

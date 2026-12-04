@@ -101,11 +101,19 @@ pas un filtre heatmap, car le contrat de cet endpoint ne propose pas `zone`.
 `proposed_quota`, `difference` (`proposed_quota - current_active`) et les
 limitations. Il s'agit d'une comparaison arithmétique qui ne modifie pas le parc.
 
+Le bouton d’export d’Analytics télécharge un CSV UTF-8 avec BOM, séparateur
+point-virgule, les indicateurs effectivement chargés et les points heatmap
+([latitude, longitude] dans leurs colonnes dédiées), avec la période et la zone
+actives. Les anciennes réponses sont effacées au changement de filtre pour éviter
+d’exporter des chiffres d’une période précédente. Les cellules textuelles
+commençant par un préfixe de formule sont neutralisées avant l’ouverture dans un
+tableur.
+
 Réponse `GET /api/v1/analytics/overview/?from=2026-12-01&to=2026-12-04` (`200`) :
 
 ```json
 {
-  "period": {"from": "2026-12-01", "to": "2026-12-04"},
+  "period": { "from": "2026-12-01", "to": "2026-12-04" },
   "limitations": [
     "Statuts calculés à la date de la requête.",
     "La période filtre la date de création des véhicules, pas un état historique.",
@@ -152,7 +160,7 @@ Réponse `GET /api/v1/analytics/traffic/?from=2026-12-01&to=2026-12-04` (`200`) 
 
 ```json
 {
-  "period": {"from": "2026-12-01", "to": "2026-12-04"},
+  "period": { "from": "2026-12-01", "to": "2026-12-04" },
   "limitations": [
     "Observations partielles.",
     "Totaux limités aux minutes observées ; aucune extrapolation n'est calculée.",
@@ -200,16 +208,16 @@ dans `apps.analytics.api`, `serializers.py` et `permissions.py`.
 Environnement : Docker Compose et PostgreSQL/PostGIS ; image backend reconstruite
 après les modifications. Résultats finaux :
 
-| Vérification | Résultat |
-|---|---|
-| `python manage.py check` | Réussi |
-| `python manage.py makemigrations --check --dry-run` | Réussi, aucune dérive |
-| `python manage.py migrate` | Réussi, aucune migration en attente |
-| `pytest` | 140 tests backend réussis |
-| `pytest apps/analytics/test_api.py apps/mobility/test_api.py -q` | 34 tests réussis, avec assertion de non-mutation |
-| `ruff check .` | Réussi |
+| Vérification                                                                | Résultat                                            |
+| --------------------------------------------------------------------------- | --------------------------------------------------- |
+| `python manage.py check`                                                    | Réussi                                              |
+| `python manage.py makemigrations --check --dry-run`                         | Réussi, aucune dérive                               |
+| `python manage.py migrate`                                                  | Réussi, aucune migration en attente                 |
+| `pytest`                                                                    | 140 tests backend réussis                           |
+| `pytest apps/analytics/test_api.py apps/mobility/test_api.py -q`            | 34 tests réussis, avec assertion de non-mutation    |
+| `ruff check .`                                                              | Réussi                                              |
 | `python manage.py spectacular --file /tmp/analytics-schema.yaml --validate` | Réussi ; artifact partagé comparé au schéma runtime |
-| `GET /api/v1/health/` | `status=ok`, `database=ok` |
+| `GET /api/v1/health/`                                                       | `status=ok`, `database=ok`                          |
 
 Les tests Analytics couvrent les calculs exacts, données vides, bornes de dates,
 zones, coordonnées, types de source séparés, pagination, permissions, quotas

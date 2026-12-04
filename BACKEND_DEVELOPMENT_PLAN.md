@@ -10,16 +10,16 @@ Stack : Django REST Framework, JWT, PostgreSQL/PostGIS, GeoDjango, Redis, Celery
 
 ## 2. Modules et branches
 
-| Module | Branche initiale | Responsabilité | Dépendances directes |
-|---|---|---|---|
-| core | `feature/core` | Configuration, Docker, conventions, contrats, erreurs, CI | Aucune |
-| accounts | `feature/accounts` | Utilisateurs, JWT, rôles, permissions | core |
-| registry | `feature/registry` | Propriétaires, chauffeurs, véhicules, documents, associations et validation | accounts |
-| control | `feature/control` | QR signés, inspections, vérification et synchronisation | accounts, registry |
-| mobility | `feature/mobility` | Smart Relève, Mobility Pulse, comptages géolocalisés | accounts, registry |
-| analytics | `feature/analytics` | Statistiques, cartes, anomalies, scénarios de quotas | registry, control, mobility |
-| notifications | `feature/notifications` | Alertes internes, rappels et historique | accounts, registry |
-| ai_agents | `feature/ai_agents` | Agents Gemini, outils autorisés, rapports | registry, analytics |
+| Module        | Branche initiale        | Responsabilité                                                              | Dépendances directes        |
+| ------------- | ----------------------- | --------------------------------------------------------------------------- | --------------------------- |
+| core          | `feature/core`          | Configuration, Docker, conventions, contrats, erreurs, CI                   | Aucune                      |
+| accounts      | `feature/accounts`      | Utilisateurs, JWT, rôles, permissions                                       | core                        |
+| registry      | `feature/registry`      | Propriétaires, chauffeurs, véhicules, documents, associations et validation | accounts                    |
+| control       | `feature/control`       | QR signés, inspections, vérification et synchronisation                     | accounts, registry          |
+| mobility      | `feature/mobility`      | Smart Relève, Mobility Pulse, comptages géolocalisés                        | accounts, registry          |
+| analytics     | `feature/analytics`     | Statistiques, cartes, anomalies, scénarios de quotas                        | registry, control, mobility |
+| notifications | `feature/notifications` | Alertes internes, rappels et historique                                     | accounts, registry          |
+| ai_agents     | `feature/ai_agents`     | Agents Gemini, outils autorisés, rapports                                   | registry, analytics         |
 
 Les dépendances ci-dessus concernent les interfaces métier ; core est un socle transversal. Les notifications consomment aussi les événements des autres domaines sans imposer de dépendance inverse. Les agents IA ne sont jamais requis pour le fonctionnement du registre ou du contrôle.
 
@@ -215,18 +215,18 @@ Ajouter pytest, pytest-django et Ruff aux dépendances de développement. CI Git
 
 ## 8. Planning et intégration
 
-| Période | Travaux | Point de contrôle |
-|---|---|---|
-| H0–H4 | Core, contrats, schéma, rôles | Docker et contrats communs fusionnés |
-| H2–H9 | Accounts | Auth et modèle utilisateur stable |
-| H4–H18 | Registry | Dossier et association validables |
-| H4–H25 | Control | QR et inspection, puis hors ligne |
-| H4–H27 | Mobility | Comptage et relève |
-| H8–H28 | Notifications | Alertes et rappels idempotents |
-| H10–H33 | Analytics | Dashboard et scénarios |
-| H12–H37 | Agents Gemini | Outils autorisés et résultats vérifiables |
-| H18–H44 | Intégration et tests continus | Parcours complet web/mobile |
-| H44–H48 | Gel des fonctionnalités, répétition, démo | Version stable sur main |
+| Période | Travaux                                   | Point de contrôle                         |
+| ------- | ----------------------------------------- | ----------------------------------------- |
+| H0–H4   | Core, contrats, schéma, rôles             | Docker et contrats communs fusionnés      |
+| H2–H9   | Accounts                                  | Auth et modèle utilisateur stable         |
+| H4–H18  | Registry                                  | Dossier et association validables         |
+| H4–H25  | Control                                   | QR et inspection, puis hors ligne         |
+| H4–H27  | Mobility                                  | Comptage et relève                        |
+| H8–H28  | Notifications                             | Alertes et rappels idempotents            |
+| H10–H33 | Analytics                                 | Dashboard et scénarios                    |
+| H12–H37 | Agents Gemini                             | Outils autorisés et résultats vérifiables |
+| H18–H44 | Intégration et tests continus             | Parcours complet web/mobile               |
+| H44–H48 | Gel des fonctionnalités, répétition, démo | Version stable sur main                   |
 
 Ces fenêtres se chevauchent volontairement ; les travaux dépendants démarrent avec des contrats et mocks. Le planning n'implique pas huit développeurs disponibles : attribuer les modules selon l'effectif et les compétences. Si l'équipe backend est petite, regrouper accounts/registry, control/mobility et analytics/notifications/IA entre responsables, en réduisant les options avant de réduire la qualité du MVP.
 
@@ -235,6 +235,7 @@ Ces fenêtres se chevauchent volontairement ; les travaux dépendants démarrent
 P0 : authentification, registre et validation, association multiple, QR, contrôle, synchronisation minimale, comptage express, dashboard, notifications internes, au moins un agent Gemini avec outils réels. P1 : relève, autres agents, rappels avancés, anomalies et scénarios enrichis. P2 : push/SMS, raffinements non essentiels.
 
 Pour chaque PR :
+
 - [ ] Contrat respecté et documenté.
 - [ ] Permissions et validations métier testées.
 - [ ] Migrations versionnées et applicables.
@@ -246,5 +247,3 @@ Pour chaque PR :
 Parcours de recette : propriétaire crée véhicule → chauffeur s'inscrit → association → mairie valide → QR émis → police contrôle les deux QR → inspection hors ligne puis synchronisation sans doublon → notification → comptage → dashboard → agent Gemini interprète les données. Vérifier également que le parcours hors IA fonctionne sans Internet externe. Prévoir une sauvegarde de démonstration et des rapports IA précédemment générés clairement datés.
 
 ## 10. Limites et décisions à confirmer
-
-Ce plan est une proposition d'organisation, pas un backend déjà implémenté ou testé. L'effectif, les règles municipales exactes, le modèle Gemini disponible et ses quotas, la durée acceptable du cache hors ligne et les contrats définitifs doivent être validés. Les estimations horaires sont indicatives. Une branche par module ne garantit pas zéro conflit ; les interfaces stables, migrations coordonnées et fusions fréquentes sont les protections principales. Éviter Kubernetes, microservices, CQRS et architecture DDD exhaustive pour ce prototype.

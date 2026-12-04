@@ -78,6 +78,11 @@ urlpatterns = [
         name="issued-document-revoke",
     ),
     path(
+        "issued-documents/<uuid:pk>/renew/",
+        api.IssuedDocumentRenewView.as_view(),
+        name="issued-document-renew",
+    ),
+    path(
         "issued-documents/<uuid:pk>/",
         api.IssuedDocumentDetailView.as_view(),
         name="issued-document-detail",

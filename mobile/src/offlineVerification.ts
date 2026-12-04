@@ -67,16 +67,6 @@ async function verifyOne(token: string, expectedType: QrPayload['typ'], snapshot
   return parsed.payload;
 }
 
-function activeAssignment(snapshot: SyncSnapshot, vehicleId: string, driverId: string) {
-  const now = Date.now();
-  return snapshot.assignments.some((assignment) =>
-    assignment.vehicle_id === vehicleId &&
-    assignment.driver_id === driverId &&
-    Date.parse(assignment.starts_at) <= now &&
-    (!assignment.ends_at || Date.parse(assignment.ends_at) > now),
-  );
-}
-
 export async function verifyOfflinePair(vehicleToken: string, driverToken: string, snapshot: SyncSnapshot): Promise<{
   vehicle: LocalVehicle;
   driver: LocalDriver;
@@ -94,7 +84,6 @@ export async function verifyOfflinePair(vehicleToken: string, driverToken: strin
   if (driver.status !== 'ACTIVE') reasons.push('DRIVER_INACTIVE');
   if (vehicle.is_compliant === false) reasons.push('VEHICLE_NOT_COMPLIANT');
   if (vehicle.is_compliant == null) reasons.push('COMPLIANCE_UNKNOWN');
-  if (!activeAssignment(snapshot, vehicle.id, driver.id)) reasons.push('ASSIGNMENT_INVALID');
   if (stale) reasons.push('CACHE_STALE');
 
   const result: VerificationVerdict = stale || vehicle.is_compliant == null
@@ -110,7 +99,6 @@ export async function verifyOfflinePair(vehicleToken: string, driverToken: strin
       lastSyncAt: snapshot.snapshot_at,
       cacheStale: stale,
       reasonCodes: reasons,
-      assignmentStatus: activeAssignment(snapshot, vehicle.id, driver.id) ? 'VALID' : 'INVALID',
     },
   };
 }

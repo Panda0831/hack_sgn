@@ -15,6 +15,8 @@ Toutes les opérations Control du contrat sont présentes :
 - `POST/GET /api/v1/vehicles/{id}/qr/` et `/api/v1/drivers/{id}/qr/`
 - `POST /api/v1/qr/{id}/revoke/` et `POST /api/v1/qr/verify/`
 - `GET/POST /api/v1/inspections/` et `GET /api/v1/inspections/{id}/`
+- `GET/POST /api/v1/authority-reports/`, détail, ajout de preuves, prise en charge
+  et décision municipale (`/take/`, `/decision/`)
 - `GET /api/v1/sync/pull/` et `POST /api/v1/sync/push/`
 
 Les QR utilisent Ed25519, un `kid` et un identifiant opaque ; seuls les sujets
@@ -50,21 +52,31 @@ le résultat est calculé par le serveur.
 
 Environnement : Docker Compose avec PostgreSQL/PostGIS.
 
-| Vérification | Résultat |
-|---|---|
-| `python manage.py check` | Réussi, aucun problème |
-| `python manage.py makemigrations --check --dry-run` | Réussi, aucune migration manquante |
-| `python manage.py migrate` | Réussi, aucune migration en attente |
-| `pytest apps/control/test_api.py -q` | 15 tests réussis |
-| `pytest` | 106 tests réussis |
-| `ruff check .` | Réussi |
-| `python manage.py spectacular --file /tmp/control-schema.yaml --validate` | Réussi |
+| Vérification                                                              | Résultat                                        |
+| ------------------------------------------------------------------------- | ----------------------------------------------- |
+| `python manage.py check`                                                  | Réussi, aucun problème                          |
+| `python manage.py makemigrations --check --dry-run`                       | Réussi, aucune migration manquante              |
+| `python manage.py migrate`                                                | Réussi, aucune migration en attente             |
+| `pytest apps/control/test_api.py -q`                                      | 18 tests réussis, incluant les signalements F15 |
+| `pytest`                                                                  | 106 tests réussis                               |
+| `ruff check .`                                                            | Réussi                                          |
+| `python manage.py spectacular --file /tmp/control-schema.yaml --validate` | Réussi                                          |
 
 Les tests HTTP couvrent l’émission et révocation, signatures altérées, QR
 révoqués ou de mauvais type, droits police/mairie/propriétaire, conformité
 inconnue, coordonnées invalides, rejeu idempotent, réutilisation conflictuelle
-d’un UUID, rotation des clés et snapshot de synchronisation. Le test complet
-utilise la base de test PostGIS et valide également l’application des migrations.
+d’un UUID, rotation des clés et snapshot de synchronisation. Ils couvrent aussi
+les signalements F15 : motifs officiels, cible exclusive, maximum trois preuves,
+prise en charge municipale, confirmation/classement manuel et refus de toute
+sanction automatique. Le test complet utilise la base de test PostGIS et valide
+également l’application des migrations.
+
+La console Angular `/registre` expose à `ADMIN` la file des signalements, la
+prise en charge et les décisions motivées. Elle affiche la cible, le motif, la
+description, le point GPS et le nombre de preuves. L’API actuelle ne fournit pas
+de lecture des preuves privées dans cette vue. Les QR chauffeur/véhicule sont
+rendus en SVG à partir du jeton Ed25519 opaque, qui ne contient aucune donnée
+personnelle en clair.
 
 ## Démonstration et limites
 

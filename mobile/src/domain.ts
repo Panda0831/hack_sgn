@@ -11,13 +11,12 @@ export type ScanVerification = {
   lastSyncAt?: string;
   cacheStale?: boolean;
   reasonCodes: string[];
-  assignmentStatus?: 'VALID' | 'INVALID' | 'UNKNOWN';
 };
 
 export type Vehicle = {
   id: string;
   code: string;
-  type: 'Tuk-tuk' | 'Cyclo-pousse';
+  type: 'Tuk-tuk' | 'Cyclo-pousse' | 'À identifier';
   color: string;
   plate: string;
   zone: string;

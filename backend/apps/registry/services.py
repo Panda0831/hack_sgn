@@ -29,6 +29,7 @@ from apps.registry.events import (
 )
 from apps.registry.models import (
     Assignment,
+    CertificateTemplate,
     Decision,
     Document,
     DocumentType,
@@ -36,6 +37,7 @@ from apps.registry.models import (
     IssuedDocument,
     IssuedDocumentAction,
     IssuedDocumentAudit,
+    IssuedDocumentSequence,
     IssuedDocumentStatus,
     IssuedDocumentType,
     Owner,
@@ -48,7 +50,6 @@ from apps.registry.selectors import (
     writable_assignments_for,
     writable_documents_for,
     writable_drivers_for,
-    writable_owners_for,
     writable_vehicles_for,
 )
 from apps.registry.storage import cleanup_failed_upload, validate_upload
@@ -57,7 +58,6 @@ UNSET = object()
 ACTIVE_DOCUMENT_STATUSES = (Status.PENDING, Status.ACTIVE)
 DEMO_TEMPLATE_VERSION = "demo-v1"
 MAX_IDEMPOTENCY_KEY_LENGTH = 128
-OFFICIAL_TEMPLATE_VERSIONS = {}
 logger = logging.getLogger(__name__)
 
 
@@ -135,7 +135,7 @@ def _cin_key(value):
 def _check_profile_duplicates(cin, *, exclude=None):
     key = _cin_key(cin)
     if not key:
-        raise ValidationError({"cin": ["Le CIN est obligatoire."]})
+        return
     for model in (Owner, Driver):
         query = (
             model.objects.exclude(pk=exclude.pk)
@@ -160,19 +160,26 @@ def _validate_profile_photo(photo):
 @transaction.atomic
 def create_municipal_profile(*, actor, profile_type, cin, address, phone,
                              first_name, last_name, photo=None, user_id=None):
-    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
     model = Owner if profile_type == "OWNER" else Driver if profile_type == "DRIVER" else None
     if model is None:
         raise ValidationError({"profile_type": ["Type de profil invalide."]})
+    expected_role = UserRole.OWNER if profile_type == "OWNER" else UserRole.DRIVER
+    role = get_user_role(actor)
+    if role == expected_role:
+        if user_id is not None:
+            raise ValidationError({"user_id": ["Un titulaire ne peut créer que son profil."]})
+        user = actor
+    elif role in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
+        user = None
+        if user_id:
+            user = User.objects.filter(pk=user_id).first()
+            if user is None or user.role != expected_role:
+                raise ValidationError({"user_id": ["Compte de type correspondant introuvable."]})
+    else:
+        raise PermissionDenied()
     _check_profile_duplicates(cin)
-    user = None
-    if user_id:
-        user = User.objects.filter(pk=user_id).first()
-        expected_role = UserRole.OWNER if profile_type == "OWNER" else UserRole.DRIVER
-        if user is None or user.role != expected_role:
-            raise ValidationError({"user_id": ["Compte de type correspondant introuvable."]})
-        if model.objects.filter(user=user).exists():
-            raise Conflict("Ce compte possède déjà un profil.")
+    if user is not None and model.objects.filter(user=user).exists():
+        raise Conflict("Ce compte possède déjà un profil.")
     photo = _validate_profile_photo(photo)
     profile = model(
         user=user, cin=cin.strip(), address=address.strip(), phone=phone.strip(),
@@ -185,13 +192,16 @@ def create_municipal_profile(*, actor, profile_type, cin, address, phone,
 
 def create_vehicle(*, actor, registration_number, type, declared_zone="", owner_id=None, photo=None):
     role = get_user_role(actor)
-    if role not in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
+    if role not in (UserRole.OWNER, UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
         raise PermissionDenied()
-    owner = Owner.objects.filter(pk=owner_id).first() if owner_id else None
+    if role == UserRole.OWNER:
+        owner = Owner.objects.filter(user=actor).first()
+        if owner_id is not None and (owner is None or str(owner.pk) != str(owner_id)):
+            raise PermissionDenied()
+    else:
+        owner = Owner.objects.filter(pk=owner_id).first() if owner_id else None
     if owner is None:
-        if role in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
-            raise NotFound()
-        raise Conflict()
+        raise NotFound()
     plate = _clean_plate(registration_number)
     _ensure_unique_plate(plate)
     photo = _validate_profile_photo(photo)
@@ -261,30 +271,44 @@ def update_vehicle(
 
 def create_document(*, actor, type, expires_on, file, owner_id=None,
                     vehicle_id=None, driver_id=None):
-    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
+    role = get_user_role(actor)
+    if role not in (
+        UserRole.MUNICIPAL_AGENT,
+        UserRole.ADMIN,
+        UserRole.OWNER,
+        UserRole.DRIVER,
+    ):
+        raise PermissionDenied()
     if sum(value is not None for value in (owner_id, vehicle_id, driver_id)) != 1:
         raise ValidationError(
             {"target": ["Indiquer exactement un propriétaire, véhicule ou chauffeur."]}
         )
     owner = None
     if owner_id is not None:
-        owner = Owner.objects.filter(pk=owner_id).first()
-        if owner is None or (
-            get_user_role(actor) not in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN)
-            and owner.user_id != actor.pk
-        ):
+        if role == UserRole.OWNER:
+            owner = Owner.objects.filter(pk=owner_id, user=actor).first()
+        elif role in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
+            owner = Owner.objects.filter(pk=owner_id).first()
+        if owner is None:
             raise NotFound()
         vehicle = driver = None
     elif vehicle_id is not None:
-        vehicle = writable_vehicles_for(actor).filter(pk=vehicle_id).first()
+        if role == UserRole.OWNER:
+            vehicle = Vehicle.objects.filter(pk=vehicle_id, owner__user=actor).first()
+        elif role in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
+            vehicle = Vehicle.objects.filter(pk=vehicle_id).first()
+        else:
+            vehicle = None
         if vehicle is None:
             raise NotFound()
         driver = None
     else:
-        if get_user_role(actor) in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
+        if role in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
             driver = Driver.objects.filter(pk=driver_id).first()
+        elif role == UserRole.DRIVER:
+            driver = Driver.objects.filter(pk=driver_id, user=actor).first()
         else:
-            driver = writable_drivers_for(actor).filter(pk=driver_id).first()
+            driver = None
         if driver is None:
             raise NotFound()
         vehicle = None
@@ -332,7 +356,7 @@ def create_assignment(
     starts_at,
     ends_at=None,
 ):
-    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN, UserRole.OWNER))
     vehicle = writable_vehicles_for(actor).filter(pk=vehicle_id).first()
     if vehicle is None:
         raise NotFound()
@@ -365,10 +389,24 @@ def update_assignment(
     starts_at=None,
     ends_at=UNSET,
 ):
-    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
+    role = get_user_role(actor)
+    _require_role(
+        actor,
+        (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN, UserRole.OWNER, UserRole.DRIVER),
+    )
     if not writable_assignments_for(actor).filter(pk=assignment.pk).exists():
         raise NotFound()
     assignment = Assignment.objects.select_for_update().get(pk=assignment.pk)
+    if role == UserRole.DRIVER and (
+        starts_at is not None
+        or ends_at is UNSET
+        or ends_at is None
+        or ends_at <= assignment.starts_at
+        or (assignment.ends_at is not None and ends_at >= assignment.ends_at)
+    ):
+        raise PermissionDenied()
+    if role == UserRole.OWNER and starts_at is not None:
+        raise PermissionDenied()
     if starts_at is not None:
         assignment.starts_at = starts_at
     if ends_at is not UNSET:
@@ -428,13 +466,39 @@ def validate_registry_object(*, obj, actor, decision, reason=""):
     return locked
 
 
+def _has_valid_issued_authorization(vehicle, *, at=None):
+    from apps.registry.models import IssuedDocumentStatus
+
+    moment = _as_datetime(at)
+    return vehicle.issued_documents.filter(
+        document_type=IssuedDocumentType.OPERATING_AUTHORIZATION,
+        status=IssuedDocumentStatus.ISSUED,
+        is_demo=False,
+        revoked_at__isnull=True,
+        issued_at__lte=moment,
+    ).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=moment)).exists()
+
+
 def get_compliance_status(vehicle, at=None):
-    documents = list(vehicle.documents.all())
+    moment = _as_datetime(at)
     today = _as_date(at)
-    if not documents:
+    documents = list(vehicle.documents.all())
+    has_official_authorization = _has_valid_issued_authorization(vehicle, at=moment)
+    has_issued_authorization = has_official_authorization
+    has_legacy_permit = vehicle.documents.filter(
+        type=DocumentType.OPERATING_PERMIT,
+        status=Status.ACTIVE,
+        expires_on__gte=today,
+    ).exists()
+    if not documents and not has_official_authorization and not has_legacy_permit:
         return None
     if vehicle.status != Status.ACTIVE:
         return False
+    if has_official_authorization or has_legacy_permit:
+        return True
+
+    if not documents:
+        return None
     valid_types = {
         document.type
         for document in documents
@@ -442,6 +506,8 @@ def get_compliance_status(vehicle, at=None):
         and document.expires_on >= today
     }
     if DocumentType.OPERATING_PERMIT in valid_types:
+        valid_types.add(DocumentType.OPERATING_AUTHORIZATION)
+    if has_issued_authorization:
         valid_types.add(DocumentType.OPERATING_AUTHORIZATION)
     required = (
         {
@@ -465,6 +531,14 @@ def get_vehicle_compliance_reasons(vehicle, at=None):
     today = _as_date(at)
     if vehicle.status != Status.ACTIVE:
         return ["VEHICLE_INACTIVE"]
+    if _has_valid_issued_authorization(vehicle, at=at):
+        return []
+    if vehicle.documents.filter(
+        type=DocumentType.OPERATING_PERMIT,
+        status=Status.ACTIVE,
+        expires_on__gte=today,
+    ).exists():
+        return []
 
     required = (
         (
@@ -484,6 +558,11 @@ def get_vehicle_compliance_reasons(vehicle, at=None):
 
     reasons = []
     for document_type in required:
+        if (
+            document_type == DocumentType.OPERATING_AUTHORIZATION
+            and _has_valid_issued_authorization(vehicle, at=at)
+        ):
+            continue
         documents = [document for document in vehicle.documents.all() if document.type == document_type]
         if document_type == DocumentType.OPERATING_AUTHORIZATION:
             documents = [
@@ -749,8 +828,16 @@ def get_expiring_documents(days=30, at=None):
 @transaction.atomic
 def update_profile(*, actor, profile, **fields):
     role = get_user_role(actor)
-    if role not in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
+    is_owner = isinstance(profile, Owner) and role == UserRole.OWNER
+    is_driver = isinstance(profile, Driver) and role == UserRole.DRIVER
+    self_service = (
+        (is_owner and profile.user_id == actor.pk)
+        or (is_driver and profile.user_id == actor.pk)
+    )
+    if role not in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN) and not self_service:
         raise PermissionDenied()
+    if self_service and set(fields) - {"first_name", "last_name", "phone"}:
+        raise PermissionDenied("Seuls le prénom, le nom et le téléphone sont modifiables.")
     queryset = Owner.objects.all() if isinstance(profile, Owner) else Driver.objects.all()
     locked = queryset.select_for_update().filter(pk=profile.pk).first()
     if locked is None:
@@ -785,25 +872,19 @@ def _issued_document_policy(document_type):
             "expires_at": None,
         }
 
-    rules = settings.ISSUED_DOCUMENT_RULES.get(document_type)
-    if not isinstance(rules, dict) or rules.get("approved") is not True:
+    template = CertificateTemplate.objects.filter(
+        document_type=document_type,
+        is_approved=True,
+        is_active=True,
+    ).first()
+    if template is None:
         raise DependencyUnavailable(
             "Les règles municipales de délivrance ne sont pas configurées."
         )
-    template_version = rules.get("template_version")
-    if template_version not in OFFICIAL_TEMPLATE_VERSIONS.get(document_type, {}):
-        raise DependencyUnavailable(
-            "Aucun modèle officiel approuvé n'est disponible."
-        )
-    validity_days = rules.get("validity_days")
-    if type(validity_days) is not int or validity_days <= 0:
-        raise DependencyUnavailable(
-            "La durée réglementaire du document n'est pas configurée."
-        )
     return {
-        "template_version": template_version,
+        "template_version": template.version,
         "is_demo": False,
-        "expires_at": timezone.now() + timedelta(days=validity_days),
+        "expires_at": timezone.now() + timedelta(days=template.validity_days),
     }
 
 
@@ -814,7 +895,7 @@ def _issued_document_target(*, document_type, driver_id, vehicle_id):
                 {"target": ["Un certificat de capacité exige uniquement driver_id."]}
             )
         driver = (
-            Driver.objects.select_for_update()
+            Driver.objects.select_for_update(of=("self",))
             .select_related("user")
             .filter(pk=driver_id)
             .first()
@@ -829,7 +910,7 @@ def _issued_document_target(*, document_type, driver_id, vehicle_id):
                 {"target": ["Une autorisation exige uniquement vehicle_id."]}
             )
         vehicle = (
-            Vehicle.objects.select_for_update()
+            Vehicle.objects.select_for_update(of=("self",))
             .select_related("owner__user")
             .filter(pk=vehicle_id)
             .first()
@@ -916,6 +997,38 @@ def _document_payload_hash(*, document_type, driver_id, vehicle_id):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def _idempotency_key_hash(idempotency_key):
+    if (
+        not isinstance(idempotency_key, str)
+        or not idempotency_key
+        or len(idempotency_key) > MAX_IDEMPOTENCY_KEY_LENGTH
+        or any(ord(character) < 33 or ord(character) > 126 for character in idempotency_key)
+    ):
+        raise ValidationError(
+            {"Idempotency-Key": ["Une clé ASCII de 1 à 128 caractères est requise."]}
+        )
+    return hashlib.sha256(idempotency_key.encode()).hexdigest()
+
+
+def _next_official_reference(*, document_type, issued_at):
+    year = timezone.localtime(issued_at).year
+    IssuedDocumentSequence.objects.get_or_create(
+        document_type=document_type,
+        year=year,
+    )
+    sequence = IssuedDocumentSequence.objects.select_for_update().get(
+        document_type=document_type,
+        year=year,
+    )
+    sequence.last_number += 1
+    sequence.save(update_fields=("last_number",))
+    prefix = {
+        IssuedDocumentType.CAPACITY_CERTIFICATE: "CC",
+        IssuedDocumentType.OPERATING_AUTHORIZATION: "AE",
+    }[document_type]
+    return f"{prefix}-{year:04d}-{sequence.last_number:06d}"
+
+
 def enqueue_issued_document_generation(document_id):
     from apps.registry.tasks import generate_issued_document
 
@@ -970,26 +1083,16 @@ def issue_issued_document(
     vehicle_id=None,
     idempotency_key,
 ):
-    _require_role(actor, (UserRole.MUNICIPAL_AGENT,))
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
     if document_type not in IssuedDocumentType.values:
         raise ValidationError({"document_type": ["Type de document inconnu."]})
-    if (
-        not isinstance(idempotency_key, str)
-        or not idempotency_key
-        or len(idempotency_key) > MAX_IDEMPOTENCY_KEY_LENGTH
-        or any(ord(character) < 33 or ord(character) > 126 for character in idempotency_key)
-    ):
-        raise ValidationError(
-            {"Idempotency-Key": ["Une clé ASCII de 1 à 128 caractères est requise."]}
-        )
+    key_hash = _idempotency_key_hash(idempotency_key)
     policy = _issued_document_policy(document_type)
     payload_hash = _document_payload_hash(
         document_type=document_type,
         driver_id=driver_id,
         vehicle_id=vehicle_id,
     )
-    key_hash = hashlib.sha256(idempotency_key.encode()).hexdigest()
-
     existing = (
         IssuedDocument.objects.select_for_update()
         .filter(approved_by=actor, idempotency_key_hash=key_hash)
@@ -1043,6 +1146,14 @@ def issue_issued_document(
 
     document_id = uuid4()
     approved_at = timezone.now()
+    reference_number = (
+        f"DEMO-{document_id.hex.upper()}"
+        if policy["is_demo"]
+        else _next_official_reference(
+            document_type=document_type,
+            issued_at=approved_at,
+        )
+    )
     verification_id = uuid4()
     token = sign_issued_document_token(
         document_id=document_id,
@@ -1052,7 +1163,7 @@ def issue_issued_document(
     )
     document = IssuedDocument(
         id=document_id,
-        reference_number=f"DEMO-{document_id.hex.upper()}",
+        reference_number=reference_number,
         document_type=document_type,
         driver=driver,
         vehicle=vehicle,
@@ -1091,7 +1202,7 @@ def issue_issued_document(
 
 @transaction.atomic
 def revoke_issued_document(*, actor, document_id, reason):
-    _require_role(actor, (UserRole.MUNICIPAL_AGENT,))
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
     reason = (reason or "").strip()
     if not reason or len(reason) > 500:
         raise ValidationError(
@@ -1131,6 +1242,50 @@ def revoke_issued_document(*, actor, document_id, reason):
         recipient_id=document.beneficiary_id,
     )
     return document
+
+
+@transaction.atomic
+def renew_issued_document(*, actor, document_id, idempotency_key):
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
+    key_hash = _idempotency_key_hash(idempotency_key)
+    document = (
+        IssuedDocument.objects.select_for_update()
+        .filter(pk=document_id)
+        .first()
+    )
+    if document is None:
+        raise NotFound()
+    payload_hash = _document_payload_hash(
+        document_type=document.document_type,
+        driver_id=document.driver_id,
+        vehicle_id=document.vehicle_id,
+    )
+    existing_renewal = IssuedDocument.objects.filter(renewed_from=document).first()
+    if existing_renewal is not None:
+        if (
+            existing_renewal.idempotency_key_hash != key_hash
+            or existing_renewal.payload_hash != payload_hash
+        ):
+            raise Conflict()
+        return existing_renewal, False
+    if document.is_demo or document.status != IssuedDocumentStatus.ISSUED:
+        raise Conflict()
+
+    revoke_issued_document(
+        actor=actor,
+        document_id=document.pk,
+        reason="Titre remplacé lors d'un renouvellement.",
+    )
+    renewed, created = issue_issued_document(
+        actor=actor,
+        document_type=document.document_type,
+        driver_id=document.driver_id,
+        vehicle_id=document.vehicle_id,
+        idempotency_key=idempotency_key,
+    )
+    renewed.renewed_from = document
+    renewed.save(update_fields=("renewed_from", "updated_at"))
+    return renewed, created
 
 
 def verify_issued_document(*, token):

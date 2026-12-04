@@ -1,14 +1,33 @@
+from io import BytesIO
+from mimetypes import guess_type
+from urllib.parse import quote, urlsplit
+
+import segno
+from django.conf import settings
+from django.http import FileResponse, HttpResponse
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, status
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
 from apps.accounts.models import UserRole
 from apps.control import services
 from apps.control.models import SubjectType
 from apps.control.permissions import ControlPermission
-from apps.control.selectors import MUNICIPAL_ROLES, inspections_for
+from apps.control.selectors import (
+    MUNICIPAL_ROLES,
+    authority_reports_for,
+    inspections_for,
+)
 from apps.control.serializers import (
+    AuthorityReportCreateSerializer,
+    AuthorityReportDecisionSerializer,
+    AuthorityReportEvidenceUploadSerializer,
+    AuthorityReportSerializer,
+    AuthorityReportTakeSerializer,
     InspectionCreateSerializer,
     InspectionSerializer,
     QRCodeSerializer,
@@ -74,6 +93,50 @@ class DriverQRView(SubjectQRView):
     subject_type = SubjectType.DRIVER
 
 
+class SubjectQRImageView(SubjectQRView):
+    http_method_names = ["get"]
+
+    def get(self, request, pk):
+        qr = services.get_active_qr(
+            actor=request.user, subject_type=self.subject_type, subject_id=pk
+        )
+        base_url = settings.PUBLIC_QR_BASE_URL
+        if not base_url:
+            origin = request.headers.get("Origin")
+            if not origin:
+                referer = request.headers.get("Referer", "")
+                parsed_referer = urlsplit(referer)
+                if parsed_referer.scheme and parsed_referer.netloc:
+                    origin = f"{parsed_referer.scheme}://{parsed_referer.netloc}"
+            base_url = origin or request.build_absolute_uri("/").rstrip("/")
+        parsed = urlsplit(base_url)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.username:
+            return Response(
+                {"code": "CONFIGURATION_ERROR", "message": "Adresse publique QR invalide", "details": {}},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        verify_url = (
+            f"{base_url.rstrip('/')}/verifier/{self.subject_type.lower()}/"
+            f"{quote(qr.token, safe='')}"
+        )
+        image = segno.make_qr(verify_url, error="M")
+        output = BytesIO()
+        image.save(output, kind="svg", scale=8, border=4, dark="#173d36", light="#ffffff")
+        response = HttpResponse(output.getvalue(), content_type="image/svg+xml")
+        response["Cache-Control"] = "no-store"
+        response["Content-Disposition"] = 'inline; filename="mobi501-qr.svg"'
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
+class VehicleQRImageView(SubjectQRImageView):
+    subject_type = SubjectType.VEHICLE
+
+
+class DriverQRImageView(SubjectQRImageView):
+    subject_type = SubjectType.DRIVER
+
+
 class QRRevokeView(APIView):
     permission_classes = (ControlPermission,)
     http_method_names = ["post"]
@@ -110,6 +173,50 @@ class QRVerifyView(APIView):
         serializer.is_valid(raise_exception=True)
         result = services.verify_tokens(**serializer.validated_data)
         return Response(VerifyResultSerializer(result).data)
+
+
+class PublicQRThrottle(SimpleRateThrottle):
+    scope = "public_qr"
+    rate = "60/hour"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
+
+
+class PublicQRVerifyView(APIView):
+    permission_classes = (AllowAny,)
+    throttle_classes = (PublicQRThrottle,)
+    http_method_names = ["get"]
+
+    def get(self, request, subject_type, token):
+        expected_type = subject_type.upper()
+        if expected_type not in (SubjectType.DRIVER, SubjectType.VEHICLE):
+            return Response({"valid": False, "status": "INVALID"})
+        response = Response(
+            services.verify_public_qr(token=token, expected_type=expected_type)
+        )
+        response["Cache-Control"] = "no-store"
+        response["Referrer-Policy"] = "no-referrer"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
+class PublicQRPhotoView(APIView):
+    permission_classes = (AllowAny,)
+    throttle_classes = (PublicQRThrottle,)
+    http_method_names = ["get"]
+
+    def get(self, request, token):
+        photo = services.get_public_qr_photo(
+            token=token, expected_type=SubjectType.DRIVER
+        )
+        content_type = guess_type(photo.name)[0] or "application/octet-stream"
+        response = FileResponse(photo.open("rb"), content_type=content_type)
+        response["Cache-Control"] = "no-store"
+        response["Referrer-Policy"] = "no-referrer"
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return response
 
 
 class InspectionListCreateView(generics.ListCreateAPIView):
@@ -170,6 +277,138 @@ class InspectionDetailView(generics.RetrieveAPIView):
         return super().get(request, *args, **kwargs)
 
 
+class AuthorityReportListCreateView(generics.ListAPIView):
+    permission_classes = (ControlPermission,)
+    http_method_names = ["get", "post"]
+    read_roles = (UserRole.POLICE, *MUNICIPAL_ROLES)
+    write_roles = (UserRole.POLICE,)
+    pagination_class = StandardPagination
+
+    def get_queryset(self):
+        return authority_reports_for(self.request.user)
+
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return AuthorityReportCreateSerializer
+        return AuthorityReportSerializer
+
+    @extend_schema(
+        tags=["control"],
+        responses={200: AuthorityReportSerializer(many=True), **ERROR_RESPONSES},
+        description="Liste les signalements du policier courant ou la file municipale.",
+    )
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    @extend_schema(
+        tags=["control"],
+        request=AuthorityReportCreateSerializer,
+        responses={
+            201: AuthorityReportSerializer,
+            200: AuthorityReportSerializer,
+            **ERROR_RESPONSES,
+        },
+        description="Crée un signalement sans modifier automatiquement le statut de la cible.",
+    )
+    def post(self, request, *args, **kwargs):
+        serializer = AuthorityReportCreateSerializer(
+            data=request.data,
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        report, result = serializer.save()
+        return Response(
+            AuthorityReportSerializer(report).data,
+            status=status.HTTP_201_CREATED if result == "ACCEPTED" else status.HTTP_200_OK,
+        )
+
+
+class AuthorityReportDetailView(generics.RetrieveAPIView):
+    permission_classes = (ControlPermission,)
+    http_method_names = ["get"]
+    read_roles = (UserRole.POLICE, *MUNICIPAL_ROLES)
+    serializer_class = AuthorityReportSerializer
+
+    def get_queryset(self):
+        return authority_reports_for(self.request.user)
+
+    @extend_schema(
+        tags=["control"],
+        responses={200: AuthorityReportSerializer, **ERROR_RESPONSES},
+    )
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+
+class AuthorityReportEvidenceView(APIView):
+    permission_classes = (ControlPermission,)
+    http_method_names = ["post"]
+    allowed_roles = (UserRole.POLICE,)
+    parser_classes = (MultiPartParser, FormParser)
+
+    @extend_schema(
+        tags=["control"],
+        request=AuthorityReportEvidenceUploadSerializer,
+        responses={
+            200: AuthorityReportSerializer,
+            201: AuthorityReportSerializer,
+            **ERROR_RESPONSES,
+        },
+        description="Ajoute jusqu’à trois preuves privées au signalement du policier.",
+    )
+    def post(self, request, pk):
+        serializer = AuthorityReportEvidenceUploadSerializer(
+            data=request.data,
+            context={"request": request, "report_id": pk},
+        )
+        serializer.is_valid(raise_exception=True)
+        report, created_count = serializer.save()
+        return Response(
+            AuthorityReportSerializer(report).data,
+            status=status.HTTP_201_CREATED if created_count else status.HTTP_200_OK,
+        )
+
+
+class AuthorityReportTakeView(APIView):
+    permission_classes = (ControlPermission,)
+    http_method_names = ["post"]
+    allowed_roles = MUNICIPAL_ROLES
+
+    @extend_schema(
+        tags=["control"],
+        request=None,
+        responses={200: AuthorityReportSerializer, **ERROR_RESPONSES},
+        description="Prend en charge un signalement soumis.",
+    )
+    def post(self, request, pk):
+        serializer = AuthorityReportTakeSerializer(
+            data=request.data,
+            context={"request": request, "report_id": pk},
+        )
+        serializer.is_valid(raise_exception=True)
+        return Response(AuthorityReportSerializer(serializer.save()).data)
+
+
+class AuthorityReportDecisionView(APIView):
+    permission_classes = (ControlPermission,)
+    http_method_names = ["post"]
+    allowed_roles = MUNICIPAL_ROLES
+
+    @extend_schema(
+        tags=["control"],
+        request=AuthorityReportDecisionSerializer,
+        responses={200: AuthorityReportSerializer, **ERROR_RESPONSES},
+        description="Confirme ou classe manuellement un signalement pris en charge.",
+    )
+    def post(self, request, pk):
+        serializer = AuthorityReportDecisionSerializer(
+            data=request.data,
+            context={"request": request, "report_id": pk},
+        )
+        serializer.is_valid(raise_exception=True)
+        return Response(AuthorityReportSerializer(serializer.save()).data)
+
+
 class SyncPullView(APIView):
     permission_classes = (ControlPermission,)
     http_method_names = ["get"]
@@ -202,4 +441,8 @@ class SyncPushView(APIView):
         results = services.sync_push(
             actor=request.user, items=serializer.validated_data["items"]
         )
-        return Response({"results": results})
+        report_results = services.sync_push_reports(
+            actor=request.user,
+            reports=serializer.validated_data["reports"],
+        )
+        return Response({"results": results, "report_results": report_results})

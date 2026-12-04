@@ -16,6 +16,26 @@ urlpatterns = [
         name="driver-qr",
     ),
     path(
+        "vehicles/<uuid:pk>/qr/image/",
+        api.VehicleQRImageView.as_view(),
+        name="vehicle-qr-image",
+    ),
+    path(
+        "drivers/<uuid:pk>/qr/image/",
+        api.DriverQRImageView.as_view(),
+        name="driver-qr-image",
+    ),
+    path(
+        "qr/public/drivers/<str:token>/photo/",
+        api.PublicQRPhotoView.as_view(),
+        name="public-qr-photo",
+    ),
+    path(
+        "qr/public/<str:subject_type>/<str:token>/",
+        api.PublicQRVerifyView.as_view(),
+        name="public-qr-verify",
+    ),
+    path(
         "qr/<uuid:pk>/revoke/",
         api.QRRevokeView.as_view(),
         name="qr-revoke",
@@ -30,6 +50,31 @@ urlpatterns = [
         "inspections/<uuid:pk>/",
         api.InspectionDetailView.as_view(),
         name="inspection-detail",
+    ),
+    path(
+        "authority-reports/",
+        api.AuthorityReportListCreateView.as_view(),
+        name="authority-report-list",
+    ),
+    path(
+        "authority-reports/<uuid:pk>/",
+        api.AuthorityReportDetailView.as_view(),
+        name="authority-report-detail",
+    ),
+    path(
+        "authority-reports/<uuid:pk>/evidence/",
+        api.AuthorityReportEvidenceView.as_view(),
+        name="authority-report-evidence",
+    ),
+    path(
+        "authority-reports/<uuid:pk>/take/",
+        api.AuthorityReportTakeView.as_view(),
+        name="authority-report-take",
+    ),
+    path(
+        "authority-reports/<uuid:pk>/decision/",
+        api.AuthorityReportDecisionView.as_view(),
+        name="authority-report-decision",
     ),
     path("sync/pull/", api.SyncPullView.as_view(), name="sync-pull"),
     path("sync/push/", api.SyncPushView.as_view(), name="sync-push"),

@@ -57,6 +57,8 @@ from apps.registry.serializers import (
     OwnerCreateSerializer,
     OwnerSerializer,
     ProfileUpdateSerializer,
+    RegistryHistoryEntrySerializer,
+    RenewIssuedDocumentSerializer,
     RevokeIssuedDocumentSerializer,
     ValidationSerializer,
     VehicleCreateSerializer,
@@ -78,6 +80,10 @@ READ_ROLES = (
     UserRole.ADMIN,
 )
 MUNICIPAL_WRITE_ROLES = (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN)
+OWNER_WRITE_ROLES = (*MUNICIPAL_WRITE_ROLES, UserRole.OWNER)
+DRIVER_WRITE_ROLES = (*MUNICIPAL_WRITE_ROLES, UserRole.DRIVER)
+DOCUMENT_WRITE_ROLES = (*MUNICIPAL_WRITE_ROLES, UserRole.OWNER, UserRole.DRIVER)
+ASSIGNMENT_WRITE_ROLES = (*MUNICIPAL_WRITE_ROLES, UserRole.OWNER, UserRole.DRIVER)
 ERROR_RESPONSES = {
     400: ErrorSerializer,
     401: ErrorSerializer,
@@ -92,8 +98,9 @@ ISSUED_DOCUMENT_READ_ROLES = (
     UserRole.OWNER,
     UserRole.DRIVER,
     UserRole.MUNICIPAL_AGENT,
+    UserRole.ADMIN,
 )
-ISSUED_DOCUMENT_VERIFY_ROLES = (UserRole.POLICE, UserRole.MUNICIPAL_AGENT)
+ISSUED_DOCUMENT_VERIFY_ROLES = (UserRole.POLICE, UserRole.MUNICIPAL_AGENT, UserRole.ADMIN)
 
 
 class ReadOutputMixin:
@@ -125,7 +132,7 @@ class OwnerListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
     http_method_names = ["get", "post"]
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = MUNICIPAL_WRITE_ROLES
+    write_roles = OWNER_WRITE_ROLES
     read_serializer_class = OwnerSerializer
     pagination_class = StandardPagination
     parser_classes = (MultiPartParser, FormParser, JSONParser)
@@ -158,7 +165,7 @@ class OwnerListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
 class OwnerDetailView(ReadOutputMixin, generics.RetrieveUpdateAPIView):
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = MUNICIPAL_WRITE_ROLES
+    write_roles = (*MUNICIPAL_WRITE_ROLES, UserRole.OWNER)
     read_serializer_class = OwnerSerializer
     http_method_names = ["get", "patch"]
     parser_classes = (MultiPartParser, FormParser, JSONParser)
@@ -216,6 +223,10 @@ class RegistryHistoryView(APIView):
     entity_type = None
     model = None
 
+    @extend_schema(
+        tags=["registry"],
+        responses={200: RegistryHistoryEntrySerializer(many=True), **ERROR_RESPONSES},
+    )
     def get(self, request, pk):
         if not self.model.objects.filter(pk=pk).exists():
             raise NotFound()
@@ -254,7 +265,7 @@ class DriverListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
     http_method_names = ["get", "post"]
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = MUNICIPAL_WRITE_ROLES
+    write_roles = DRIVER_WRITE_ROLES
     read_serializer_class = DriverSerializer
     pagination_class = StandardPagination
     parser_classes = (MultiPartParser, FormParser, JSONParser)
@@ -287,7 +298,7 @@ class DriverListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
 class DriverDetailView(ReadOutputMixin, generics.RetrieveUpdateAPIView):
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = MUNICIPAL_WRITE_ROLES
+    write_roles = (*MUNICIPAL_WRITE_ROLES, UserRole.DRIVER)
     read_serializer_class = DriverSerializer
     http_method_names = ["get", "patch"]
     parser_classes = (MultiPartParser, FormParser, JSONParser)
@@ -379,7 +390,7 @@ class VehicleListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
     http_method_names = ["get", "post"]
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = MUNICIPAL_WRITE_ROLES
+    write_roles = (*MUNICIPAL_WRITE_ROLES, UserRole.OWNER)
     read_serializer_class = VehicleSerializer
     pagination_class = StandardPagination
     parser_classes = (MultiPartParser, FormParser, JSONParser)
@@ -412,7 +423,7 @@ class VehicleListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
 class VehicleDetailView(ReadOutputMixin, generics.RetrieveUpdateAPIView):
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = MUNICIPAL_WRITE_ROLES
+    write_roles = (*MUNICIPAL_WRITE_ROLES, UserRole.OWNER)
     read_serializer_class = VehicleSerializer
     http_method_names = ["get", "patch"]
     parser_classes = (MultiPartParser, FormParser, JSONParser)
@@ -484,7 +495,7 @@ class DocumentListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
     http_method_names = ["get", "post"]
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = MUNICIPAL_WRITE_ROLES
+    write_roles = DOCUMENT_WRITE_ROLES
     read_serializer_class = DocumentSerializer
     pagination_class = StandardPagination
     parser_classes = (MultiPartParser, FormParser, JSONParser)
@@ -517,7 +528,7 @@ class DocumentListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
 class DocumentDetailView(ReadOutputMixin, generics.RetrieveUpdateAPIView):
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = MUNICIPAL_WRITE_ROLES
+    write_roles = DOCUMENT_WRITE_ROLES
     read_serializer_class = DocumentSerializer
     http_method_names = ["get", "patch"]
     parser_classes = (MultiPartParser, FormParser, JSONParser)
@@ -598,12 +609,23 @@ class AssignmentListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
     http_method_names = ["get", "post"]
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = MUNICIPAL_WRITE_ROLES
+    write_roles = ASSIGNMENT_WRITE_ROLES
     read_serializer_class = AssignmentSerializer
     pagination_class = StandardPagination
 
     def get_queryset(self):
-        return assignments_for(self.request.user)
+        queryset = assignments_for(self.request.user)
+        status_filter = self.request.query_params.get("status", "all")
+        if status_filter not in {"active", "ended", "all"}:
+            raise ValidationError({"status": ["Choix invalide. Utiliser active, ended ou all."]})
+        now = timezone.now()
+        if status_filter == "active":
+            queryset = queryset.filter(
+                starts_at__lte=now,
+            ).filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now))
+        elif status_filter == "ended":
+            queryset = queryset.filter(ends_at__lte=now)
+        return queryset
 
     def get_serializer_class(self):
         if self.request.method == "POST":
@@ -630,7 +652,7 @@ class AssignmentListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
 class AssignmentDetailView(ReadOutputMixin, generics.RetrieveUpdateAPIView):
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = MUNICIPAL_WRITE_ROLES
+    write_roles = ASSIGNMENT_WRITE_ROLES
     read_serializer_class = AssignmentSerializer
     http_method_names = ["get", "patch"]
 
@@ -735,7 +757,7 @@ class IssuedDocumentListView(generics.ListAPIView):
 
 class IssueIssuedDocumentView(APIView):
     permission_classes = (RegistryPermission,)
-    write_roles = (UserRole.MUNICIPAL_AGENT,)
+    write_roles = MUNICIPAL_WRITE_ROLES
     http_method_names = ["post"]
 
     @extend_schema(
@@ -838,7 +860,7 @@ class IssuedDocumentDownloadView(APIView):
 
 class IssuedDocumentRevokeView(APIView):
     permission_classes = (RegistryPermission,)
-    write_roles = (UserRole.MUNICIPAL_AGENT,)
+    write_roles = MUNICIPAL_WRITE_ROLES
     http_method_names = ["post"]
 
     @extend_schema(
@@ -854,6 +876,47 @@ class IssuedDocumentRevokeView(APIView):
         serializer.is_valid(raise_exception=True)
         document = serializer.save()
         return Response(IssuedDocumentSerializer(document).data)
+
+
+class IssuedDocumentRenewView(APIView):
+    permission_classes = (RegistryPermission,)
+    write_roles = MUNICIPAL_WRITE_ROLES
+    http_method_names = ["post"]
+
+    @extend_schema(
+        tags=["registry"],
+        parameters=[
+            OpenApiParameter(
+                "Idempotency-Key",
+                str,
+                OpenApiParameter.HEADER,
+                required=True,
+                description="Clé ASCII visible de 1 à 128 caractères.",
+            ),
+        ],
+        request=None,
+        responses={
+            202: IssuedDocumentSerializer,
+            200: IssuedDocumentSerializer,
+            **ERROR_RESPONSES,
+        },
+        description="Révoque le titre courant et émet son renouvellement en une transaction.",
+    )
+    def post(self, request, pk):
+        serializer = RenewIssuedDocumentSerializer(
+            data=request.data,
+            context={
+                "request": request,
+                "document_id": pk,
+                "idempotency_key": request.headers.get("Idempotency-Key"),
+            },
+        )
+        serializer.is_valid(raise_exception=True)
+        document, created = serializer.save()
+        return Response(
+            IssuedDocumentSerializer(document).data,
+            status=status.HTTP_202_ACCEPTED if created else status.HTTP_200_OK,
+        )
 
 
 class IssuedDocumentVerifyThrottle(SimpleRateThrottle):

@@ -34,6 +34,29 @@ connexion administrateur conserve la paire JWT dans `sessionStorage` ;
 l’intercepteur ajoute le jeton d’accès aux futures requêtes protégées sous
 `/api/v1/`.
 
+## Espace administrateur
+
+- `/registre` — dossiers propriétaires, chauffeurs et véhicules, validation,
+  affectations, justificatifs privés et QR signés téléchargeables en SVG.
+  Les QR contiennent des jetons opaques, jamais les coordonnées ou l’identité
+  en clair. Les deux types de véhicule (tuk-tuk et cyclo-pousse) utilisent le
+  même parcours QR.
+- `/registre` > **Titres officiels** — consultation et cycle F14 : émission,
+  téléchargement PDF privé, révocation et renouvellement. L’émission nécessite
+  un modèle municipal approuvé et sa génération est asynchrone.
+- `/registre` > **Signalements** — file F15, prise en charge et décision
+  confirmer/classer avec motif obligatoire. Aucune sanction automatique n’est
+  déclenchée. L’API fournit le nombre de preuves, pas leur consultation web.
+- `/analyses` — filtres, indicateurs, heatmap, simulation et export CSV des
+  données chargées. Le CSV neutralise les valeurs textuelles interprétables
+  comme formules par un tableur.
+- `/notifications` — lecture individuelle ou globale des notifications.
+- `/assistance` — questions et historique IA avec sources et limites affichées.
+
+Le web n’inclut pas d’espaces propriétaire/chauffeur ni de parcours policier.
+Les contrôles QR et la création/synchronisation des signalements policiers
+restent dans l’application mobile.
+
 La structure est organisée par responsabilité :
 
 - `src/app/core/auth/` — contrats API, gestion de session, erreurs et jeton ;

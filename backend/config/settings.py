@@ -176,8 +176,6 @@ SPECTACULAR_SETTINGS = {
     "ENUM_NAME_OVERRIDES": {
         "HealthStatus": ["ok"],
         "RegistryStatus": "apps.registry.models.Status",
-        "DocumentTypeEnum": "apps.registry.models.DocumentType",
-        "IssuedDocumentTypeEnum": "apps.registry.models.IssuedDocumentType",
         "AccountRoleEnum": "apps.accounts.models.UserRole",
         "PublicRegistrationRoleEnum": ["OWNER", "DRIVER"],
     },
@@ -219,4 +217,5 @@ if not isinstance(ISSUED_DOCUMENT_RULES, dict):
 ISSUED_DOCUMENT_VERIFY_BASE_URL = os.environ.get(
     "ISSUED_DOCUMENT_VERIFY_BASE_URL", ""
 ).rstrip("/")
+PUBLIC_QR_BASE_URL = os.environ.get("PUBLIC_QR_BASE_URL", "").rstrip("/")
 ISSUED_DOCUMENT_MAX_GENERATION_ATTEMPTS = 4

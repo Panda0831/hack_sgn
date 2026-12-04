@@ -4,53 +4,75 @@
 
 Les chemins sont relatifs à `/api/v1`. Les réponses sont des objets directs ou des listes paginées (`count`, `next`, `previous`, `results`, page_size 20, max 100). Les erreurs utilisent l’enveloppe Core `code`, `message`, `details`. Les documents sont envoyés en `multipart/form-data` et stockés hors de `MEDIA_ROOT`.
 
-| Opération | Entrée | Succès | Erreurs principales |
-| --- | --- | --- | --- |
-| `GET /owners/` | query `page`, `page_size` | 200 paginé | 401, 403 |
-| `POST /owners/` | aucun champ | 201 `id`, `user_id`, `status` (`PENDING`), `first_name`, `last_name`, `phone` | 401, 403, 409 si profil déjà créé |
-| `GET /owners/{id}/` | aucun corps | 200 | 401, 403, 404 hors périmètre |
-| `PATCH /owners/{id}/` | `first_name`, `last_name`, `phone` facultatifs | 200 | 400 si champ inconnu, 403, 404 |
-| `POST /owners/{id}/validate/` | `decision` `APPROVE`/`REJECT`, `reason` si refus | 200 | 400, 403, 404, 409 si déjà traité |
-| `GET/POST /drivers/`, `GET/PATCH /drivers/{id}/`, `POST /drivers/{id}/validate/` | idem owners | idem | idem |
-| `GET /vehicles/` | query `page`, `page_size` | 200 paginé | 401, 403 |
-| `POST /vehicles/` | `registration_number`, `type`, `declared_zone` optionnelle | 201 `id`, `registration_number`, `type`, `owner_id`, `status`, `is_compliant` | 400, 401, 403, 409 doublon de plaque |
-| `GET/PATCH /vehicles/{id}/` | champs métier modifiables seulement | 200 | 400, 401, 403, 404 |
-| `POST /vehicles/{id}/validate/` | `decision`, `reason` | 200 | 400, 403, 404, 409 |
-| `GET /documents/` | query `page`, `page_size` | 200 paginé | 401, 403 |
-| `POST /documents/` | `vehicle_id` ou `driver_id`, `type`, `expires_on`, `file` | 201 `id`, `vehicle_id`, `driver_id`, `type`, `expires_on`, `status` | 400, 401, 403, 404, 409 |
-| `GET/PATCH /documents/{id}/` | `expires_on`, `file` | 200 | 400, 401, 403, 404 |
-| `POST /documents/{id}/validate/` | `decision`, `reason` | 200 | 400, 403, 404, 409 document expiré |
-| `GET/POST /assignments/`, `GET/PATCH /assignments/{id}/` | `vehicle_id`, `driver_id`, `starts_at`, `ends_at` | 200/201 | 400, 401, 403, 404, 409 |
+| Opération                                                                        | Entrée                                                                                 | Succès                                                                        | Erreurs principales                                 |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------- | ------- | ----------------------- |
+| `GET /owners/`                                                                   | query `page`, `page_size`                                                              | 200 paginé                                                                    | 401, 403                                            |
+| `POST /owners/`                                                                  | titulaire : corps vide; municipalité : champs du profil et photo                       | 201 profil `PENDING` lié au titulaire ou créé par la municipalité             | 400, 401, 403, 409 si profil déjà créé              |
+| `GET /owners/{id}/`                                                              | aucun corps                                                                            | 200                                                                           | 401, 403, 404 hors périmètre                        |
+| `PATCH /owners/{id}/`                                                            | titulaire du profil ou admin : `first_name`, `last_name`, `phone`, CIN, adresse, photo | 200                                                                           | 400 si champ inconnu, 403, 404                      |
+| `POST /owners/{id}/validate/`                                                    | `decision` `APPROVE`/`REJECT`, `reason` si refus                                       | 200                                                                           | 400, 403, 404, 409 si déjà traité                   |
+| `GET/POST /drivers/`, `GET/PATCH /drivers/{id}/`, `POST /drivers/{id}/validate/` | idem owners                                                                            | idem                                                                          | idem                                                |
+| `GET /vehicles/`                                                                 | query `page`, `page_size`                                                              | 200 paginé                                                                    | 401, 403                                            |
+| `POST /vehicles/`                                                                | `registration_number`, `type`, `declared_zone` optionnelle                             | 201 `id`, `registration_number`, `type`, `owner_id`, `status`, `is_compliant` | 400, 401, 403, 409 doublon de plaque                |
+| `GET/PATCH /vehicles/{id}/`                                                      | champs métier modifiables seulement                                                    | 200                                                                           | 400, 401, 403, 404                                  |
+| `POST /vehicles/{id}/validate/`                                                  | `decision`, `reason`                                                                   | 200                                                                           | 400, 403, 404, 409                                  |
+| `GET /documents/`                                                                | query `page`, `page_size`                                                              | 200 paginé                                                                    | 401, 403                                            |
+| `POST /documents/`                                                               | exactement un `owner_id`, `vehicle_id` ou `driver_id`, `type`, `expires_on`, `file`    | 201 `id`, cible, `type`, `expires_on`, `status`                               | 400, 401, 403, 404, 409                             |
+| `GET/PATCH /documents/{id}/`                                                     | `expires_on`, `file`                                                                   | 200                                                                           | 400, 401, 403, 404                                  |
+| `POST /documents/{id}/validate/`                                                 | `decision`, `reason`                                                                   | 200                                                                           | 400, 403, 404, 409 document expiré                  |
+| `GET/POST /assignments/`, `GET/PATCH /assignments/{id}/`                         | `vehicle_id`, `driver_id`, `starts_at`, `ends_at`; liste: `status=active               | ended                                                                         | all`                                                | 200/201 | 400, 401, 403, 404, 409 |
+| `POST /issued-documents/issue/`                                                  | `document_type` et `driver_id` ou `vehicle_id`, en-tête `Idempotency-Key`              | 202 en création, 200 au rejeu                                                 | 400, 403, 409, 503 si aucun template approuvé       |
+| `GET /issued-documents/` et `GET /issued-documents/{id}/`                        | filtres `document_type`, `status`, `driver_id`, `vehicle_id`                           | 200, titres limités au rôle et au titulaire                                   | 400, 403, 404                                       |
+| `GET /issued-documents/{id}/download/`                                           | aucun corps                                                                            | 200 PDF privé, `no-store`                                                     | 403, 404, 409 en attente, 503 stockage indisponible |
+| `GET /issued-documents/verify/{token}/`                                          | jeton du QR                                                                            | 200 statut courant, validité et échéance, sans identité                       | 403, 404, 429                                       |
+| `POST /issued-documents/{id}/revoke/`                                            | `reason`                                                                               | 200                                                                           | 400, 403, 404                                       |
+| `POST /issued-documents/{id}/renew/`                                             | en-tête `Idempotency-Key`, corps vide                                                  | 202 en création, 200 au rejeu                                                 | 400, 403, 404, 409                                  |
+
+## Titres officiels F14
+
+Les templates versionnés se gèrent dans l’administration Django (`CertificateTemplate`). Un agent habilité enregistre la version, sa durée de validité et son approbateur ; un seul template approuvé et actif est autorisé par type de titre. Sans template approuvé, la délivrance renvoie 503. Le PDF utilise les templates HTML versionnés du backend : une version non approuvée ne peut pas être générée. Le mode démo reste marqué « SPÉCIMEN — NON OFFICIEL » et ne produit jamais un titre valide.
+
+La délivrance exige une décision explicite d’un agent municipal ou d’un admin et une clé `Idempotency-Key`. Les certificats de capacité reçoivent `CC-AAAA-NNNNNN`, les autorisations d’exploitation `AE-AAAA-NNNNNN`; le compteur est verrouillé par type et année dans PostgreSQL. Le PDF est créé par Celery, écrit dans `PRIVATE_MEDIA_ROOT`, empreinté en SHA-256 et vérifiable par QR signé. Le QR expose uniquement le jeton opaque et le endpoint de vérification.
+
+Le téléchargement est limité au bénéficiaire, aux agents municipaux et aux admins. La vérification est réservée aux rôles police et municipal, admins inclus. La révocation et le renouvellement sont réservés aux agents municipaux et aux admins. Un renouvellement atomique révoque l’ancien titre, crée le nouveau, lie les deux en base et rejoue la même réponse pour la même clé d’idempotence. Les événements d’émission et d’échec alimentent les notifications; le rappel quotidien couvre J-30, J-7, J-1 et J.
+
+Dans l’interface Angular `/registre`, l’onglet « Titres officiels » gère la liste,
+l’émission (chauffeur pour le certificat, véhicule pour l’autorisation), le PDF
+privé, la révocation et le renouvellement. Le rôle `ADMIN` est autorisé à ces
+opérations au niveau API, sélecteur et service métier. La console ne présente
+jamais les jetons QR en clair.
+
+Migrations ajoutées : `registry.0005_issueddocumentsequence_certificatetemplate` et `registry.0006_issueddocument_renewed_from`. Contrat OpenAPI : `backend/contracts/openapi.yaml`.
 
 Aucune route `DELETE` ou `PUT` n’est exposée : les méthodes sont limitées explicitement et renvoient 405. Les statuts métier sont `PENDING`, `ACTIVE`, `REJECTED`, `SUSPENDED` ; la création produit `PENDING` et seule la validation municipale active ou rejette un dossier.
 
 ## Permissions
 
-| Ressource | OWNER | DRIVER | MUNICIPAL_AGENT | DECISION_MAKER | POLICE | ADMIN |
-| --- | --- | --- | --- | --- | --- | --- |
-| owners | son profil | lecture des propriétaires liés | lecture + validation | lecture | refusé | lecture + validation |
-| drivers | lecture des chauffeurs liés | son profil | lecture + validation | lecture | refusé | lecture + validation |
-| vehicles | ses véhicules | véhicules assignés | lecture + validation + PATCH | lecture | refusé | idem agent |
-| documents | documents de ses véhicules | ses documents | lecture + validation + dépôt | lecture | refusé | idem agent |
-| assignments | affectations de ses véhicules | ses affectations (clôture) | lecture + écriture | lecture | refusé | idem agent |
+| Ressource   | OWNER                         | DRIVER                         | MUNICIPAL_AGENT              | DECISION_MAKER | POLICE | ADMIN                |
+| ----------- | ----------------------------- | ------------------------------ | ---------------------------- | -------------- | ------ | -------------------- |
+| owners      | son profil                    | lecture des propriétaires liés | lecture + validation         | lecture        | refusé | lecture + validation |
+| drivers     | lecture des chauffeurs liés   | son profil                     | lecture + validation         | lecture        | refusé | lecture + validation |
+| vehicles    | ses véhicules                 | véhicules assignés             | lecture + validation + PATCH | lecture        | refusé | idem agent           |
+| documents   | documents de ses véhicules    | ses documents                  | lecture + validation + dépôt | lecture        | refusé | idem agent           |
+| assignments | affectations de ses véhicules | ses affectations (clôture)     | lecture + écriture           | lecture        | refusé | idem agent           |
 
-Un objet hors périmètre renvoie 404 pour ne pas révéler son existence. La police n’accède pas directement au registre : elle passera par les services publics du module `control`.
+Un objet hors périmètre renvoie 404 pour ne pas révéler son existence. Les titulaires peuvent créer et modifier uniquement leurs propres dossiers; les décisions de validation restent réservées à la municipalité. La police n’accède pas directement au registre : elle passera par les services publics du module `control`.
 
 ## Migration et interfaces Python
 
 Les migrations `registry.0001_initial` et `registry.0002_secure_registry_updates` dépendent de `accounts.0002_user_role` et de `AUTH_USER_MODEL`. La première crée `Owner`, `Driver`, `Vehicle`, `Document`, `Assignment` et `ValidationAudit`, avec contraintes PostgreSQL (unicité insensible à la casse des plaques, cible exclusive véhicule/chauffeur, périodes d’affectation valides, index de lecture). La seconde ajoute les champs de profil (`first_name`, `last_name`, `phone`) et la contrainte d’unicité sur la plaque normalisée (majuscules, caractères non alphanumériques retirés). Les migrations ont été appliquées sur la base Core existante et sur une base de test neuve.
 
-| Interface | Utilisation |
-| --- | --- |
-| `apps.registry.selectors.owners_for`, `drivers_for`, `vehicles_for`, `documents_for`, `assignments_for` | Lectures filtrées par rôle et propriété, avec `select_related`/`prefetch_related` |
-| `apps.registry.services.get_vehicle_snapshot(vehicle)` | Instantané contrat + documents + `is_compliant` pour `control` |
-| `apps.registry.services.get_driver_snapshot(driver)` | Instantané chauffeur + documents |
-| `apps.registry.services.verify_assignment(vehicle, driver, at=None)` | `is_valid`, `assignment_id`, `reason_codes` (`NO_ASSIGNMENT`, `ASSIGNMENT_NOT_STARTED`, `ASSIGNMENT_EXPIRED`, `DRIVER_INACTIVE`, `VEHICLE_INACTIVE`) |
-| `apps.registry.services.verify_assignment(vehicle_id=..., driver_id=...)` | Interface canonique pour `control` : `status` (`VALID`, `INVALID`, `UNKNOWN`) et `reason_code` |
-| `apps.registry.services.get_compliance_status(vehicle, at=None)` | `True`, `False` ou `None` si aucun document |
-| `apps.registry.services.find_duplicate_records()` | Groupes déterministes : plaques proches, documents actifs multiples, affectations qui se chevauchent |
-| `apps.registry.services.get_expiring_documents(days=30, at=None)` | Documents `ACTIVE` expirant dans la fenêtre |
-| `apps.registry.events.*` | Événements publiés via `apps.core.events.publish_event` après commit ; adaptateur vers les signaux historiques `owner_validated`, `driver_validated`, `vehicle_validated`, `document_validated`, `assignment_created` |
+| Interface                                                                                               | Utilisation                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps.registry.selectors.owners_for`, `drivers_for`, `vehicles_for`, `documents_for`, `assignments_for` | Lectures filtrées par rôle et propriété, avec `select_related`/`prefetch_related`                                                                                                                                     |
+| `apps.registry.services.get_vehicle_snapshot(vehicle)`                                                  | Instantané contrat + documents + `is_compliant` pour `control`                                                                                                                                                        |
+| `apps.registry.services.get_driver_snapshot(driver)`                                                    | Instantané chauffeur + documents                                                                                                                                                                                      |
+| `apps.registry.services.verify_assignment(vehicle, driver, at=None)`                                    | `is_valid`, `assignment_id`, `reason_codes` (`NO_ASSIGNMENT`, `ASSIGNMENT_NOT_STARTED`, `ASSIGNMENT_EXPIRED`, `DRIVER_INACTIVE`, `VEHICLE_INACTIVE`)                                                                  |
+| `apps.registry.services.verify_assignment(vehicle_id=..., driver_id=...)`                               | Interface canonique pour `control` : `status` (`VALID`, `INVALID`, `UNKNOWN`) et `reason_code`                                                                                                                        |
+| `apps.registry.services.get_compliance_status(vehicle, at=None)`                                        | `True`, `False` ou `None` si aucun document                                                                                                                                                                           |
+| `apps.registry.services.find_duplicate_records()`                                                       | Groupes déterministes : plaques proches, documents actifs multiples, affectations qui se chevauchent                                                                                                                  |
+| `apps.registry.services.get_expiring_documents(days=30, at=None)`                                       | Documents `ACTIVE` expirant dans la fenêtre                                                                                                                                                                           |
+| `apps.registry.events.*`                                                                                | Événements publiés via `apps.core.events.publish_event` après commit ; adaptateur vers les signaux historiques `owner_validated`, `driver_validated`, `vehicle_validated`, `document_validated`, `assignment_created` |
 
 Règles déterministes retenues :
 
@@ -97,15 +119,15 @@ curl -s -X POST "$REGISTRY_BASE/documents/" \
 
 ## Vérifications effectuées le 3 décembre 2026
 
-| Commande dans le conteneur backend | Résultat observé |
-| --- | --- |
-| `python manage.py check --fail-level WARNING` | Aucun problème signalé. |
-| `python manage.py makemigrations --check --dry-run` | Aucun changement détecté. |
-| `python manage.py migrate --noinput` puis `migrate --check` | `registry.0001_initial` et `registry.0002_secure_registry_updates` appliquées sur la base Core existante ; aucune migration restante. |
-| `pytest -q` | 91 tests réussis, dont 41 cas Registry (concurrence, administration, permissions et régressions incluses). |
-| `ruff check .` | Tous les contrôles passent. |
-| `python manage.py spectacular --file /tmp/schema.yaml --validate --fail-on-warn` puis `cmp contracts/openapi.yaml /tmp/schema.yaml` | Schéma valide et identique à l’export du dépôt. |
-| Parcours HTTP réel | 201/200/404/403/409 conformes au tableau ci-dessus ; fichier stocké sous `/app/private_media`, `media/` vide. |
+| Commande dans le conteneur backend                                                                                                  | Résultat observé                                                                                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `python manage.py check --fail-level WARNING`                                                                                       | Aucun problème signalé.                                                                                                               |
+| `python manage.py makemigrations --check --dry-run`                                                                                 | Aucun changement détecté.                                                                                                             |
+| `python manage.py migrate --noinput` puis `migrate --check`                                                                         | `registry.0001_initial` et `registry.0002_secure_registry_updates` appliquées sur la base Core existante ; aucune migration restante. |
+| `pytest -q`                                                                                                                         | 91 tests réussis, dont 41 cas Registry (concurrence, administration, permissions et régressions incluses).                            |
+| `ruff check .`                                                                                                                      | Tous les contrôles passent.                                                                                                           |
+| `python manage.py spectacular --file /tmp/schema.yaml --validate --fail-on-warn` puis `cmp contracts/openapi.yaml /tmp/schema.yaml` | Schéma valide et identique à l’export du dépôt.                                                                                       |
+| Parcours HTTP réel                                                                                                                  | 201/200/404/403/409 conformes au tableau ci-dessus ; fichier stocké sous `/app/private_media`, `media/` vide.                         |
 
 La suite utilise une base PostGIS de test neuve. Elle couvre la création des profils, la validation et l’audit, les transitions interdites, les doublons de plaque, la cible exclusive des documents, les fichiers privés, les limites de taille et de format, la conformité, les documents expirés, les deux chauffeurs sur un véhicule, un chauffeur sur deux véhicules, les affectations expirées, les snapshots, les événements après commit, la pagination, les 401/403/404/405, les rollbacks de création, la concurrence sur les plaques, les décisions d’administration, la clôture d’affectation par le chauffeur et les régressions de verrouillage.
 
@@ -145,15 +167,15 @@ La migration était déjà appliquée à la base locale. La suite recrée une ba
 
 Sept tests temporaires, exécutés sur la base PostGIS de test, échouent sur le comportement attendu. Ils sont conservés dans `/tmp/test_registry_review.py` du conteneur backend. La commande de reproduction est `docker compose exec backend pytest -q -s --tb=short -c /app/pyproject.toml /tmp/test_registry_review.py`. Ce fichier temporaire disparaîtra à la recréation du conteneur.
 
-| Priorité | Défaut observé | Conséquence et correction nécessaire |
-| --- | --- | --- |
-| Haute | Une instance de document chargée avant son approbation peut être enregistrée par `update_document` après l’approbation. Le statut redevient `PENDING` avec un audit `APPROVE` toujours présent. | Verrouiller et relire le document dans la transaction de modification avant de vérifier son statut. Vérifier également les autres mises à jour qui enregistrent une instance potentiellement ancienne. |
-| Haute | L’administration Django permet de passer un document expiré à `ACTIVE`, avec zéro `ValidationAudit`. | Faire passer les décisions administratives par le service de validation et empêcher l’édition directe des champs de décision. |
-| Haute | Un chauffeur envoie `PATCH /assignments/{id}/` avec `{"ends_at": null}` sur une affectation terminée et reçoit 200. | Encadrer la clôture autorisée au chauffeur pour empêcher la réouverture ou la prolongation de son affectation. |
-| Haute | Deux créations concurrentes de plaques `TM-8888` et `TM8888` réussissent. Le contrôle Python considère pourtant ces plaques comme identiques. | Aligner la contrainte PostgreSQL sur la même normalisation que le contrôle métier. |
-| Moyenne | Une affectation créée après commit produit zéro événement dans `apps.core.events.domain_event`. | Utiliser le mécanisme partagé `publish_event` avec les types et métadonnées attendus. Les signaux Registry actuels forment un second mécanisme de diffusion. |
-| Moyenne | Un appel direct à `validate_registry_object` avec un acteur propriétaire active le véhicule. | Vérifier le rôle municipal/admin dans le service public, en complément de la permission HTTP déjà présente. |
-| Moyenne | Un GET authentifié sur `/vehicles/{id}/validate/` lève `AttributeError` parce que la vue ne possède pas `read_roles`. | Gérer les méthodes non prises en charge avant cet accès ou définir une politique complète, afin d’obtenir une réponse contrôlée. Le serveur renvoie actuellement 500. |
+| Priorité | Défaut observé                                                                                                                                                                                  | Conséquence et correction nécessaire                                                                                                                                                                   |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Haute    | Une instance de document chargée avant son approbation peut être enregistrée par `update_document` après l’approbation. Le statut redevient `PENDING` avec un audit `APPROVE` toujours présent. | Verrouiller et relire le document dans la transaction de modification avant de vérifier son statut. Vérifier également les autres mises à jour qui enregistrent une instance potentiellement ancienne. |
+| Haute    | L’administration Django permet de passer un document expiré à `ACTIVE`, avec zéro `ValidationAudit`.                                                                                            | Faire passer les décisions administratives par le service de validation et empêcher l’édition directe des champs de décision.                                                                          |
+| Haute    | Un chauffeur envoie `PATCH /assignments/{id}/` avec `{"ends_at": null}` sur une affectation terminée et reçoit 200.                                                                             | Encadrer la clôture autorisée au chauffeur pour empêcher la réouverture ou la prolongation de son affectation.                                                                                         |
+| Haute    | Deux créations concurrentes de plaques `TM-8888` et `TM8888` réussissent. Le contrôle Python considère pourtant ces plaques comme identiques.                                                   | Aligner la contrainte PostgreSQL sur la même normalisation que le contrôle métier.                                                                                                                     |
+| Moyenne  | Une affectation créée après commit produit zéro événement dans `apps.core.events.domain_event`.                                                                                                 | Utiliser le mécanisme partagé `publish_event` avec les types et métadonnées attendus. Les signaux Registry actuels forment un second mécanisme de diffusion.                                           |
+| Moyenne  | Un appel direct à `validate_registry_object` avec un acteur propriétaire active le véhicule.                                                                                                    | Vérifier le rôle municipal/admin dans le service public, en complément de la permission HTTP déjà présente.                                                                                            |
+| Moyenne  | Un GET authentifié sur `/vehicles/{id}/validate/` lève `AttributeError` parce que la vue ne possède pas `read_roles`.                                                                           | Gérer les méthodes non prises en charge avant cet accès ou définir une politique complète, afin d’obtenir une réponse contrôlée. Le serveur renvoie actuellement 500.                                  |
 
 ### Écarts supplémentaires relevés par lecture
 
@@ -163,7 +185,6 @@ Sept tests temporaires, exécutés sur la base PostGIS de test, échouent sur le
 - Le risque de fichiers orphelins après conflit ou rollback est déjà identifié dans le rapport initial et reste présent.
 
 Registry reprend les conventions UUID, JWT, pagination, erreurs normalisées, services et selectors, et utilise `get_user_role` d’Accounts. Les défauts reproduits empêchent toutefois de considérer sa conformité fonctionnelle comme complète. La présente revue ajoute ce constat au rapport de validation.
-
 
 ## Corrections de la revue
 

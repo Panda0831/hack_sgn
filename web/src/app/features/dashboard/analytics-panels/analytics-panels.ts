@@ -71,7 +71,10 @@ export class AnalyticsPanels {
     }),
   });
 
-  protected readonly activePeriod = signal<AnalyticsPeriod>({ from: '2026-12-01', to: '2026-12-04' });
+  protected readonly activePeriod = signal<AnalyticsPeriod>({
+    from: '2026-12-01',
+    to: '2026-12-04',
+  });
   protected readonly activeZone = signal<string | undefined>(undefined);
   protected readonly thresholdValue = signal(200);
   protected readonly thresholdBasis = signal<ThresholdBasis>('traffic');
@@ -92,6 +95,9 @@ export class AnalyticsPanels {
   protected readonly heatmapLoading = signal(false);
   protected readonly simulationLoading = signal(false);
   protected readonly aiLoading = signal(false);
+  protected readonly hasExportData = computed(
+    () => !!(this.overview() || this.drivers() || this.traffic() || this.heatmap()),
+  );
 
   protected readonly overviewError = signal<string | null>(null);
   protected readonly driversError = signal<string | null>(null);
@@ -222,6 +228,62 @@ export class AnalyticsPanels {
     this.loadHeatmap(period, source, normalizedZone);
   }
 
+  protected exportCsv(): void {
+    const rows: Array<Array<string | number>> = [
+      ['Indicateur', 'Valeur', 'Unité', 'Latitude', 'Longitude', 'Début', 'Fin', 'Zone'],
+    ];
+    const period = this.activePeriod();
+    const zone = this.activeZone() ?? '';
+    const addMetric = (label: string, value: number, unit: string) =>
+      rows.push([label, value, unit, '', '', period.from, period.to, zone]);
+
+    if (this.overview()) {
+      const result = this.overview()!;
+      addMetric('Véhicules actifs', result.active_vehicles, 'véhicules');
+      addMetric('Véhicules conformes', result.compliant, 'véhicules');
+      addMetric('Véhicules non conformes', result.non_compliant, 'véhicules');
+      addMetric('Conformité inconnue', result.unknown, 'véhicules');
+    }
+    if (this.drivers()) {
+      const result = this.drivers()!;
+      addMetric('Chauffeurs actifs', result.active_drivers, 'chauffeurs');
+      addMetric('Chauffeurs affectés', result.assigned_drivers, 'chauffeurs');
+      addMetric('Chauffeurs conformes', result.compliant, 'chauffeurs');
+      addMetric('Chauffeurs non conformes', result.non_compliant, 'chauffeurs');
+      addMetric('Conformité chauffeur inconnue', result.unknown, 'chauffeurs');
+    }
+    if (this.traffic()) {
+      const result = this.traffic()!;
+      addMetric('Passages tuk-tuk', result.tuk_count, 'passages');
+      addMetric('Passages cyclo-pousse', result.cyclo_count, 'passages');
+      addMetric('Observations trafic', result.observations, 'observations');
+      addMetric('Minutes observées', result.observed_minutes, 'minutes');
+    }
+    for (const point of this.sortedPoints()) {
+      rows.push([
+        'Point heatmap',
+        point.properties.count,
+        'observations',
+        point.geometry.coordinates[1],
+        point.geometry.coordinates[0],
+        period.from,
+        period.to,
+        zone,
+      ]);
+    }
+
+    const csv = `\uFEFF${rows.map((row) => row.map((cell) => this.csvCell(cell)).join(';')).join('\r\n')}`;
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `mobi501-analytics_${period.from}_${period.to}.csv`;
+    link.hidden = true;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
   protected updateThresholdPreview(): void {
     const threshold = this.filterForm.controls.threshold.value;
     if (Number.isInteger(threshold) && threshold >= 1) {
@@ -325,8 +387,15 @@ export class AnalyticsPanels {
     return value.toFixed(4);
   }
 
+  private csvCell(value: string | number): string {
+    if (typeof value === 'number') return String(value);
+    const safeValue = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+    return `"${safeValue.replaceAll('"', '""')}"`;
+  }
+
   private loadOverview(period: AnalyticsPeriod, zone?: string): void {
     const requestId = ++this.overviewRequestId;
+    this.overview.set(null);
     this.overviewLoading.set(true);
     this.overviewError.set(null);
     this.api
@@ -352,6 +421,7 @@ export class AnalyticsPanels {
 
   private loadDrivers(period: AnalyticsPeriod, zone?: string): void {
     const requestId = ++this.driversRequestId;
+    this.drivers.set(null);
     this.driversLoading.set(true);
     this.driversError.set(null);
     this.api
@@ -377,6 +447,7 @@ export class AnalyticsPanels {
 
   private loadTraffic(period: AnalyticsPeriod, zone?: string): void {
     const requestId = ++this.trafficRequestId;
+    this.traffic.set(null);
     this.trafficLoading.set(true);
     this.trafficError.set(null);
     this.api
@@ -400,8 +471,13 @@ export class AnalyticsPanels {
       });
   }
 
-  private loadHeatmap(period: AnalyticsPeriod, source: AnalyticsHeatmapSource, zone?: string): void {
+  private loadHeatmap(
+    period: AnalyticsPeriod,
+    source: AnalyticsHeatmapSource,
+    zone?: string,
+  ): void {
     const requestId = ++this.heatmapRequestId;
+    this.heatmap.set(null);
     this.heatmapLoading.set(true);
     this.heatmapError.set(null);
     this.api

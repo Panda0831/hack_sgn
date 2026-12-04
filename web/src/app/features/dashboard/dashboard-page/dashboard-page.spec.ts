@@ -75,13 +75,13 @@ describe('DashboardPage', () => {
     fixture.detectChanges();
   });
 
-  it('loads analytics and registry data for the selected period', () => {
+  it('loads the four endpoints for the selected period and renders the analytics', () => {
     const selectedPeriod = expect.objectContaining({
       from: expect.any(String),
       to: expect.any(String),
     });
     expect(api.getOverview).toHaveBeenCalledWith(selectedPeriod, '');
-    expect(api.getDrivers).toHaveBeenCalledWith(selectedPeriod, '');
+    expect(api.getDrivers).toHaveBeenCalledWith(selectedPeriod);
     expect(api.getAnomalies).toHaveBeenCalledWith(selectedPeriod);
     expect(api.getTraffic).toHaveBeenCalledWith(selectedPeriod, '');
 
@@ -90,7 +90,7 @@ describe('DashboardPage', () => {
     expect(content).toContain('Conducteurs actifs');
     expect(content).toContain('Affectés');
     expect(content).toContain('9');
-    expect(content).toContain('Véhicules créés');
+    expect(content).toContain('Véhicules actifs créés pendant la période sélectionnée');
     expect(content).toContain('Conformes');
     expect(content).toContain('Conformité inconnue');
     expect(fixture.nativeElement.querySelector('.dashboard-intro-card')).toBeTruthy();

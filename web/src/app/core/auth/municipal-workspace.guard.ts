@@ -4,8 +4,6 @@ import { catchError, map, of } from 'rxjs';
 import { AuthApiService } from './auth-api.service';
 import { AuthSessionService } from './auth-session.service';
 
-const WORKSPACE_ROLES = new Set(['ADMIN', 'MUNICIPAL_AGENT', 'DECISION_MAKER']);
-
 export const municipalWorkspaceGuard: CanActivateFn = () => {
   const authApi = inject(AuthApiService);
   const session = inject(AuthSessionService);
@@ -15,7 +13,7 @@ export const municipalWorkspaceGuard: CanActivateFn = () => {
 
   return authApi.getCurrentAccount().pipe(
     map((account) => {
-      if (!WORKSPACE_ROLES.has(account.role)) {
+      if (account.role !== 'ADMIN') {
         session.clear();
         return router.createUrlTree(['/connexion']);
       }

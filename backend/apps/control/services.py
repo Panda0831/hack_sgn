@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.contrib.gis.geos import Point
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
@@ -13,12 +14,29 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from apps.accounts.models import UserRole
 from apps.accounts.selectors import get_user_role
 from apps.control import signing
-from apps.control.models import Inspection, InspectionResult, QRCode, SubjectType
+from apps.control.models import (
+    AuthorityReport,
+    AuthorityReportAudit,
+    AuthorityReportDecision,
+    AuthorityReportEvidence,
+    AuthorityReportStatus,
+    Inspection,
+    InspectionResult,
+    QRCode,
+    ReportReason,
+    ReportTargetType,
+    SubjectType,
+)
 from apps.control.selectors import MUNICIPAL_ROLES
 from apps.core.errors import Conflict
 from apps.core.events import publish_event
-from apps.registry.models import Assignment, Driver, Status, Vehicle
+from apps.registry.models import Assignment, Document, Driver, Owner, Status, Vehicle
 from apps.registry.services import get_compliance_status, verify_assignment
+from apps.registry.storage import (
+    cleanup_failed_upload,
+    private_storage,
+    validate_upload,
+)
 
 VERIFY_ROLES = (UserRole.POLICE, *MUNICIPAL_ROLES)
 QR_READ_ROLES = (
@@ -236,12 +254,6 @@ def _verify_tokens(vehicle_token, driver_token):
         elif not compliance:
             reasons.append("VEHICLE_NOT_COMPLIANT")
 
-        assignment = verify_assignment(vehicle_id=vehicle.pk, driver_id=driver.pk)
-        if assignment["status"] == "UNKNOWN":
-            reasons.append("RECORD_NOT_FOUND")
-        elif assignment["status"] == "INVALID":
-            reasons.append(assignment["reason_code"])
-
         reasons = _unique(reasons)
         result = (
             InspectionResult.NON_COMPLIANT
@@ -267,6 +279,68 @@ def verify_tokens(*, vehicle_token, driver_token):
         key: data[key]
         for key in ("result", "vehicle_id", "driver_id", "reason_codes", "checked_at")
     }
+
+
+def verify_public_qr(*, token, expected_type):
+    try:
+        qr = _resolve_token(token, expected_type)
+    except signing.TokenError:
+        return {
+            "subject_type": expected_type,
+            "valid": False,
+            "status": "INVALID",
+            "name": None,
+            "photo_url": None,
+            "registration_number": None,
+            "vehicle_type": None,
+            "is_compliant": None,
+        }
+
+    subject = _qr_subject(qr)
+    if qr.revoked_at is not None:
+        verification_status = "REVOKED"
+    elif subject.status != Status.ACTIVE:
+        verification_status = "INACTIVE"
+    else:
+        verification_status = "VALID"
+
+    result = {
+        "subject_type": expected_type,
+        "valid": verification_status == "VALID",
+        "status": verification_status,
+        "name": None,
+        "photo_url": None,
+        "registration_number": None,
+        "vehicle_type": None,
+        "is_compliant": None,
+    }
+    if expected_type == SubjectType.DRIVER:
+        result["name"] = " ".join(
+            value for value in (subject.first_name.strip(), subject.last_name.strip()) if value
+        ) or "Chauffeur enregistré"
+        if subject.photo:
+            result["photo_url"] = f"/api/v1/qr/public/drivers/{token}/photo/"
+    else:
+        result["registration_number"] = subject.registration_number
+        result["vehicle_type"] = subject.type
+        result["is_compliant"] = get_compliance_status(subject)
+    return result
+
+
+def get_public_qr_photo(*, token, expected_type):
+    try:
+        qr = _resolve_token(token, expected_type)
+    except signing.TokenError:
+        raise NotFound()
+    subject = _qr_subject(qr)
+    if (
+        expected_type != SubjectType.DRIVER
+        or qr.revoked_at is not None
+        or subject.status != Status.ACTIVE
+        or not subject.photo
+    ):
+        raise NotFound()
+    return subject.photo
 
 
 def _validate_location(location):
@@ -370,6 +444,258 @@ def create_inspection(
     return inspection, "ACCEPTED"
 
 
+def _report_target(target_type, target_id):
+    target_models = {
+        ReportTargetType.VEHICLE: ("vehicle", Vehicle),
+        ReportTargetType.DRIVER: ("driver", Driver),
+        ReportTargetType.OWNER: ("owner", Owner),
+        ReportTargetType.DOCUMENT: ("document", Document),
+        ReportTargetType.ASSIGNMENT: ("assignment", Assignment),
+    }
+    target = target_models.get(target_type)
+    if target is None:
+        raise ValidationError({"target_type": ["Type de cible invalide."]})
+    field, model = target
+    instance = model.objects.filter(pk=target_id).first()
+    if instance is None:
+        raise NotFound()
+    return {field: instance}
+
+
+def _report_evidence_hashes(files):
+    if len(files) > 3:
+        raise ValidationError({"files": ["Trois preuves au maximum sont autorisées."]})
+    hashes = []
+    for uploaded_file in files:
+        try:
+            validate_upload(uploaded_file)
+        except DjangoValidationError as error:
+            raise ValidationError({"files": error.messages}) from error
+        digest = hashlib.sha256()
+        for chunk in uploaded_file.chunks():
+            digest.update(chunk)
+        uploaded_file.seek(0)
+        hashes.append(digest.hexdigest())
+    return hashes
+
+
+def _store_report_evidence(*, report, actor, files, hashes):
+    existing_hashes = set(
+        report.evidence.values_list("checksum_sha256", flat=True)
+    )
+    new_files = [
+        (uploaded_file, checksum)
+        for uploaded_file, checksum in zip(files, hashes, strict=True)
+        if checksum not in existing_hashes
+    ]
+    if report.evidence.count() + len(new_files) > 3:
+        raise ValidationError({"files": ["Trois preuves au maximum sont autorisées."]})
+
+    stored_names = []
+    try:
+        for uploaded_file, checksum in new_files:
+            evidence = AuthorityReportEvidence(
+                report=report,
+                file=uploaded_file,
+                checksum_sha256=checksum,
+                uploaded_by=actor,
+            )
+            with cleanup_failed_upload(evidence.file):
+                evidence.save()
+            stored_names.append(evidence.file.name)
+    except Exception:
+        for name in stored_names:
+            private_storage.delete(name)
+        raise
+    return len(new_files)
+
+
+def _authority_report_payload_hash(
+    *, client_id, target_type, target_id, reason_code, description, location,
+    inspection_id, evidence_hashes,
+):
+    payload = {
+        "client_id": str(client_id),
+        "target_type": target_type,
+        "target_id": str(target_id),
+        "reason_code": reason_code,
+        "description": description,
+        "location": [round(location.x, 6), round(location.y, 6)],
+        "inspection_id": str(inspection_id) if inspection_id else None,
+        "evidence_sha256": evidence_hashes,
+    }
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+@transaction.atomic
+def create_authority_report(
+    *, actor, client_id, target_type, target_id, reason_code, description,
+    location, inspection_id=None, evidence=None,
+):
+    _require_role(actor, (UserRole.POLICE,))
+    if reason_code not in ReportReason.values:
+        raise ValidationError({"reason_code": ["Motif de signalement invalide."]})
+    description = (description or "").strip()
+    if not description:
+        raise ValidationError({"description": ["Une description est obligatoire."]})
+    location = _validate_location(location)
+    evidence = list(evidence or [])
+    evidence_hashes = _report_evidence_hashes(evidence)
+    target_fields = _report_target(target_type, target_id)
+    inspection = None
+    if inspection_id is not None:
+        inspection = Inspection.objects.filter(
+            pk=inspection_id,
+            agent=actor,
+        ).first()
+        if inspection is None:
+            raise NotFound()
+    payload_hash = _authority_report_payload_hash(
+        client_id=client_id,
+        target_type=target_type,
+        target_id=target_id,
+        reason_code=reason_code,
+        description=description,
+        location=location,
+        inspection_id=inspection.pk if inspection else None,
+        evidence_hashes=evidence_hashes,
+    )
+    existing = AuthorityReport.objects.select_for_update().filter(
+        client_id=client_id
+    ).first()
+    if existing is not None:
+        if existing.reporter_id == actor.pk and existing.payload_hash == payload_hash:
+            return existing, "DUPLICATE"
+        raise Conflict()
+
+    try:
+        with transaction.atomic():
+            report = AuthorityReport.objects.create(
+                client_id=client_id,
+                reporter=actor,
+                target_type=target_type,
+                reason_code=reason_code,
+                description=description,
+                location=location,
+                payload_hash=payload_hash,
+                inspection=inspection,
+                **target_fields,
+            )
+    except IntegrityError as error:
+        existing = AuthorityReport.objects.filter(client_id=client_id).first()
+        if (
+            existing is not None
+            and existing.reporter_id == actor.pk
+            and existing.payload_hash == payload_hash
+        ):
+            return existing, "DUPLICATE"
+        raise Conflict() from error
+
+    AuthorityReportAudit.objects.create(
+        report=report,
+        action=AuthorityReportStatus.SUBMITTED,
+        actor=actor,
+    )
+    _store_report_evidence(
+        report=report,
+        actor=actor,
+        files=evidence,
+        hashes=evidence_hashes,
+    )
+    return report, "ACCEPTED"
+
+
+@transaction.atomic
+def add_authority_report_evidence(*, actor, report_id, files):
+    _require_role(actor, (UserRole.POLICE,))
+    report = AuthorityReport.objects.select_for_update().filter(
+        pk=report_id,
+        reporter=actor,
+        status=AuthorityReportStatus.SUBMITTED,
+    ).first()
+    if report is None:
+        raise NotFound()
+    files = list(files)
+    hashes = _report_evidence_hashes(files)
+    created_count = _store_report_evidence(
+        report=report,
+        actor=actor,
+        files=files,
+        hashes=hashes,
+    )
+    return report, created_count
+
+
+@transaction.atomic
+def take_authority_report(*, actor, report_id):
+    _require_role(actor, MUNICIPAL_ROLES)
+    report = AuthorityReport.objects.select_for_update().filter(pk=report_id).first()
+    if report is None:
+        raise NotFound()
+    if (
+        report.status == AuthorityReportStatus.IN_REVIEW
+        and report.assigned_to_id == actor.pk
+    ):
+        return report
+    if report.status != AuthorityReportStatus.SUBMITTED:
+        raise Conflict()
+    report.status = AuthorityReportStatus.IN_REVIEW
+    report.assigned_to = actor
+    report.save(update_fields=("status", "assigned_to", "updated_at"))
+    AuthorityReportAudit.objects.create(
+        report=report,
+        action=AuthorityReportStatus.IN_REVIEW,
+        actor=actor,
+    )
+    return report
+
+
+@transaction.atomic
+def decide_authority_report(*, actor, report_id, decision, reason):
+    _require_role(actor, MUNICIPAL_ROLES)
+    reason = (reason or "").strip()
+    if decision not in AuthorityReportDecision.values:
+        raise ValidationError({"decision": ["Décision invalide."]})
+    if not reason:
+        raise ValidationError({"reason": ["Un motif de décision est obligatoire."]})
+    report = AuthorityReport.objects.select_for_update().filter(pk=report_id).first()
+    if report is None:
+        raise NotFound()
+    if (
+        report.status != AuthorityReportStatus.IN_REVIEW
+        or report.assigned_to_id != actor.pk
+    ):
+        raise Conflict()
+    report.decision = decision
+    report.status = (
+        AuthorityReportStatus.CONFIRMED
+        if decision == AuthorityReportDecision.CONFIRM
+        else AuthorityReportStatus.CLASSIFIED
+    )
+    report.decision_reason = reason
+    report.decided_by = actor
+    report.decided_at = timezone.now()
+    report.save(
+        update_fields=(
+            "decision",
+            "status",
+            "decision_reason",
+            "decided_by",
+            "decided_at",
+            "updated_at",
+        )
+    )
+    AuthorityReportAudit.objects.create(
+        report=report,
+        action=report.status,
+        actor=actor,
+        reason=reason,
+    )
+    return report
+
+
 def _first_error_code(errors):
     if isinstance(errors, dict):
         for field, value in errors.items():
@@ -436,6 +762,68 @@ def sync_push(*, actor, items):
                     "client_id": str(inspection.client_id),
                     "status": status,
                     "inspection_id": str(inspection.pk),
+                    "reason_code": None,
+                }
+            )
+    return results
+
+
+def sync_push_reports(*, actor, reports):
+    _require_role(actor, (UserRole.POLICE,))
+    from apps.control.serializers import AuthorityReportCreateSerializer
+
+    results = []
+    for raw in reports:
+        client_id = _safe_uuid(raw.get("client_id")) if isinstance(raw, dict) else None
+        serializer = AuthorityReportCreateSerializer(data=raw)
+        if not serializer.is_valid():
+            results.append(
+                {
+                    "client_id": client_id,
+                    "status": "REJECTED",
+                    "report_id": None,
+                    "reason_code": _first_error_code(serializer.errors),
+                }
+            )
+            continue
+        try:
+            report, result = create_authority_report(
+                actor=actor,
+                **serializer.validated_data,
+            )
+        except Conflict:
+            results.append(
+                {
+                    "client_id": client_id,
+                    "status": "CONFLICT",
+                    "report_id": None,
+                    "reason_code": "CLIENT_ID_CONFLICT",
+                }
+            )
+        except NotFound:
+            results.append(
+                {
+                    "client_id": client_id,
+                    "status": "REJECTED",
+                    "report_id": None,
+                    "reason_code": "TARGET_NOT_FOUND",
+                }
+            )
+        except ValidationError as error:
+            results.append(
+                {
+                    "client_id": client_id,
+                    "status": "REJECTED",
+                    "report_id": None,
+                    "reason_code": _first_error_code(error.detail),
+                }
+            )
+        else:
+            results.append(
+                {
+                    "client_id": str(report.client_id),
+                    "status": result,
+                    "report_id": str(report.pk),
                     "reason_code": None,
                 }
             )

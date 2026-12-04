@@ -9,6 +9,9 @@ media/*
 !media/.gitkeep
 private_media/
 .env
+# Local exports generated from the admin interface
+mobi501-analytics_*.csv
+mobi501-vehicule-*.svg
 .DS_Store
 .idea/
 .vscode/

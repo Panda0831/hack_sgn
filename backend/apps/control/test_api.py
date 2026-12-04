@@ -6,13 +6,31 @@ from uuid import uuid4
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 
 from apps.control.conftest import issue_driver_qr, issue_vehicle_qr
-from apps.control.models import Inspection, QRCode
+from apps.control.models import (
+    AuthorityReport,
+    AuthorityReportEvidence,
+    Inspection,
+    QRCode,
+)
 from apps.registry.models import Assignment, Status
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def private_media(tmp_path, monkeypatch):
+    from apps.registry import storage
+
+    monkeypatch.setattr(storage.private_storage, "_location", str(tmp_path))
+    for attribute in ("location", "base_location", "base_url"):
+        storage.private_storage.__dict__.pop(attribute, None)
+    yield tmp_path
+    for attribute in ("location", "base_location", "base_url"):
+        storage.private_storage.__dict__.pop(attribute, None)
 
 
 def _verify(client, vehicle_token, driver_token):
@@ -122,6 +140,8 @@ def test_verify_compliant(
     police_user,
     vehicle,
     driver,
+    driver_identity,
+    driver_capacity,
     operating_permit,
     assignment,
 ):
@@ -169,7 +189,7 @@ def test_verify_tampered_unknown_and_wrong_type(
     assert response.status_code == 403
 
 
-def test_verify_revoked_inactive_and_assignment(
+def test_verify_revoked_inactive_without_assignment_requirement(
     client, agent_user, police_user, vehicle, driver, operating_permit, assignment
 ):
     vehicle_qr = issue_vehicle_qr(client, agent_user, vehicle)
@@ -192,8 +212,8 @@ def test_verify_revoked_inactive_and_assignment(
     assignment.delete()
     client.force_authenticate(police_user)
     response = _verify(client, vehicle_qr["token"], driver_qr["token"])
-    assert response.json()["result"] == "NON_COMPLIANT"
-    assert "NO_ASSIGNMENT" in response.json()["reason_codes"]
+    assert response.json()["result"] == "COMPLIANT"
+    assert not any(code.startswith("ASSIGNMENT_") or code == "NO_ASSIGNMENT" for code in response.json()["reason_codes"])
 
     Assignment.objects.create(
         vehicle=vehicle,
@@ -203,8 +223,8 @@ def test_verify_revoked_inactive_and_assignment(
         created_by=vehicle.owner.user,
     )
     response = _verify(client, vehicle_qr["token"], driver_qr["token"])
-    assert response.json()["result"] == "NON_COMPLIANT"
-    assert "ASSIGNMENT_EXPIRED" in response.json()["reason_codes"]
+    assert response.json()["result"] == "COMPLIANT"
+    assert not any(code.startswith("ASSIGNMENT_") or code == "NO_ASSIGNMENT" for code in response.json()["reason_codes"])
 
     vehicle.status = Status.SUSPENDED
     vehicle.save(update_fields=["status"])
@@ -233,6 +253,8 @@ def test_inspection_create_list_detail_permissions(
     owner_user,
     vehicle,
     driver,
+    driver_identity,
+    driver_capacity,
     operating_permit,
     assignment,
 ):
@@ -385,6 +407,66 @@ def test_qr_token_contains_no_personal_data(
     assert driver.first_name not in qr["token"]
 
 
+def test_public_driver_qr_returns_only_approved_identity_fields(
+    client, agent_user, driver
+):
+    driver.first_name = "Mina"
+    driver.last_name = "Rabe"
+    driver.phone = "+261340000001"
+    driver.cin = "CIN-SECRET"
+    driver.address = "Adresse privée"
+    driver.save(update_fields=["first_name", "last_name", "phone", "cin", "address"])
+    qr = issue_driver_qr(client, agent_user, driver)
+
+    response = client.get(f"/api/v1/qr/public/driver/{qr['token']}/")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "subject_type": "DRIVER",
+        "valid": True,
+        "status": "VALID",
+        "name": "Mina Rabe",
+        "photo_url": None,
+        "registration_number": None,
+        "vehicle_type": None,
+        "is_compliant": None,
+    }
+    assert "phone" not in response.json()
+    assert "CIN-SECRET" not in response.content.decode()
+
+
+def test_public_qr_image_encodes_the_client_verification_page(
+    client, settings, agent_user, driver, monkeypatch
+):
+    qr = issue_driver_qr(client, agent_user, driver)
+    settings.PUBLIC_QR_BASE_URL = "https://mobi.example"
+    client.force_authenticate(agent_user)
+    encoded_urls = []
+
+    class FakeQR:
+        def save(self, output, **kwargs):
+            output.write(b"<svg></svg>")
+
+    monkeypatch.setattr(
+        "apps.control.api.segno.make_qr",
+        lambda value, **kwargs: encoded_urls.append(value) or FakeQR(),
+    )
+
+    response = client.get(f"/api/v1/drivers/{driver.pk}/qr/image/")
+
+    assert response.status_code == 200
+    assert response["Content-Type"] == "image/svg+xml"
+    assert encoded_urls == [f"https://mobi.example/verifier/driver/{qr['token']}"]
+
+
+def test_invalid_public_qr_is_a_safe_json_result(client):
+    response = client.get("/api/v1/qr/public/driver/not-a-signed-token/")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "INVALID"
+    assert response.json()["name"] is None
+
+
 def test_missing_signing_key_returns_503(
     client, settings, agent_user, vehicle
 ):
@@ -401,6 +483,8 @@ def test_key_rotation_keeps_old_tokens_verifiable(
     police_user,
     vehicle,
     driver,
+    driver_identity,
+    driver_capacity,
     operating_permit,
     assignment,
 ):
@@ -469,3 +553,158 @@ def test_sync_pull_exposes_cache_limit_and_revocations(
 
     response = _verify(client, "v1.unknown.unknown", driver_qr["token"])
     assert response.json()["result"] == "UNKNOWN"
+
+
+def test_authority_report_manual_workflow_never_sanctions_automatically(
+    client, police_user, other_police_user, agent_user, owner_user, vehicle
+):
+    payload = {
+        "client_id": str(uuid4()),
+        "target_type": "VEHICLE",
+        "target_id": str(vehicle.pk),
+        "reason_code": "QR",
+        "description": "Le QR est illisible.",
+        "location": {"type": "Point", "coordinates": [49.4, -18.15]},
+    }
+    client.force_authenticate(police_user)
+    created = client.post("/api/v1/authority-reports/", payload, format="json")
+    assert created.status_code == 201
+    report_id = created.json()["id"]
+    assert created.json()["status"] == "SUBMITTED"
+    assert AuthorityReport.objects.get(pk=report_id).reporter == police_user
+
+    client.force_authenticate(other_police_user)
+    assert client.get(f"/api/v1/authority-reports/{report_id}/").status_code == 404
+
+    client.force_authenticate(agent_user)
+    assert client.get("/api/v1/authority-reports/").json()["count"] == 1
+    taken = client.post(
+        f"/api/v1/authority-reports/{report_id}/take/", {}, format="json"
+    )
+    assert taken.status_code == 200
+    assert taken.json()["status"] == "IN_REVIEW"
+    decided = client.post(
+        f"/api/v1/authority-reports/{report_id}/decision/",
+        {"decision": "CONFIRM", "reason": "QR à remplacer."},
+        format="json",
+    )
+    assert decided.status_code == 200
+    assert decided.json()["status"] == "CONFIRMED"
+    vehicle.refresh_from_db()
+    assert vehicle.status == Status.ACTIVE
+
+    client.force_authenticate(owner_user)
+    denied = client.post("/api/v1/authority-reports/", payload, format="json")
+    assert denied.status_code == 403
+
+
+def test_sync_push_reports_is_idempotent_and_reports_conflicts(
+    client, police_user, vehicle
+):
+    payload = {
+        "client_id": str(uuid4()),
+        "target_type": "VEHICLE",
+        "target_id": str(vehicle.pk),
+        "reason_code": "DUPLICATE",
+        "description": "Plaque suspecte.",
+        "location": {"type": "Point", "coordinates": [49.4, -18.15]},
+    }
+    client.force_authenticate(police_user)
+    response = client.post(
+        "/api/v1/sync/push/", {"reports": [payload]}, format="json"
+    )
+    assert response.status_code == 200
+    result = response.json()["report_results"][0]
+    assert result["status"] == "ACCEPTED"
+    report_id = result["report_id"]
+    assert response.json()["results"] == []
+
+    replay = client.post(
+        "/api/v1/sync/push/", {"reports": [payload]}, format="json"
+    )
+    result = replay.json()["report_results"][0]
+    assert result["status"] == "DUPLICATE"
+    assert result["report_id"] == report_id
+
+    conflict = {**payload, "description": "Contenu modifié hors ligne."}
+    response = client.post(
+        "/api/v1/sync/push/", {"reports": [conflict]}, format="json"
+    )
+    result = response.json()["report_results"][0]
+    assert result["status"] == "CONFLICT"
+    assert result["reason_code"] == "CLIENT_ID_CONFLICT"
+    assert AuthorityReport.objects.count() == 1
+
+
+def test_authority_report_evidence_is_private_and_limited(
+    client, police_user, vehicle, other_police_user, private_media
+):
+    payload = {
+        "client_id": str(uuid4()),
+        "target_type": "VEHICLE",
+        "target_id": str(vehicle.pk),
+        "reason_code": "DOCUMENT",
+        "description": "Document illisible.",
+        "location": {"type": "Point", "coordinates": [49.4, -18.15]},
+    }
+    client.force_authenticate(police_user)
+    created = client.post("/api/v1/authority-reports/", payload, format="json")
+    report_id = created.json()["id"]
+    evidence_url = f"/api/v1/authority-reports/{report_id}/evidence/"
+
+    client.force_authenticate(other_police_user)
+    denied = client.post(
+        evidence_url,
+        {"files": [SimpleUploadedFile("proof.pdf", b"%PDF-1.4\nprivate")]},
+        format="multipart",
+    )
+    assert denied.status_code == 404
+
+    client.force_authenticate(police_user)
+    first = SimpleUploadedFile("proof.pdf", b"%PDF-1.4\none")
+    uploaded = client.post(
+        evidence_url,
+        {"files": [first]},
+        format="multipart",
+    )
+    assert uploaded.status_code == 201
+    assert uploaded.json()["evidence_count"] == 1
+    evidence = AuthorityReportEvidence.objects.get(report_id=report_id)
+    assert evidence.file.path.startswith(str(private_media))
+    with pytest.raises(ValueError):
+        evidence.file.storage.url(evidence.file.name)
+
+    duplicate = client.post(
+        evidence_url,
+        {"files": [SimpleUploadedFile("proof-copy.pdf", b"%PDF-1.4\none")]},
+        format="multipart",
+    )
+    assert duplicate.status_code == 200
+    assert duplicate.json()["evidence_count"] == 1
+
+    more = [
+        SimpleUploadedFile("proof-two.pdf", b"%PDF-1.4\ntwo"),
+        SimpleUploadedFile("proof-three.pdf", b"%PDF-1.4\nthree"),
+    ]
+    uploaded = client.post(
+        evidence_url,
+        {"files": more},
+        format="multipart",
+    )
+    assert uploaded.status_code == 201
+    assert uploaded.json()["evidence_count"] == 3
+
+    overflow = client.post(
+        evidence_url,
+        {"files": [SimpleUploadedFile("proof-four.pdf", b"%PDF-1.4\nfour")]},
+        format="multipart",
+    )
+    assert overflow.status_code == 400
+    assert AuthorityReportEvidence.objects.filter(report_id=report_id).count() == 3
+
+    invalid = client.post(
+        evidence_url,
+        {"files": [SimpleUploadedFile("malware.pdf", b"not a pdf")]},
+        format="multipart",
+    )
+    assert invalid.status_code == 400

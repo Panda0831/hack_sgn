@@ -1,0 +1,58 @@
+<main class="verification-page">
+  <header class="brand-row">
+    <span class="brand-mark" aria-hidden="true">M</span>
+    <span>Mobi’501 <small>Registre municipal</small></span>
+  </header>
+
+  <section class="verification-card" aria-live="polite" [attr.aria-busy]="loading()">
+    @if (loading()) {
+      <p class="eyebrow">Vérification sécurisée</p>
+      <h1>Contrôle du QR…</h1>
+      <p class="supporting">Nous vérifions la signature et le statut actuel dans le registre.</p>
+      <div class="loading-mark" role="status" aria-label="Vérification en cours"></div>
+    } @else if (result(); as record) {
+      <p class="eyebrow">{{ typeLabel(record.subject_type) }}</p>
+      <div class="status-banner" [class.valid]="record.valid" [class.invalid]="!record.valid">
+        <span class="status-mark" aria-hidden="true">{{ record.valid ? '✓' : '!' }}</span>
+        <span>{{ statusLabel(record.status) }}</span>
+      </div>
+
+      @if (record.subject_type === 'DRIVER') {
+        <div class="identity-block">
+          @if (record.photo_url && record.valid) {
+            <img class="portrait" [src]="record.photo_url" alt="Photo du chauffeur enregistré" />
+          } @else {
+            <div class="portrait portrait-placeholder" aria-hidden="true">M</div>
+          }
+          <div>
+            <h1>{{ record.name || 'Chauffeur non identifié' }}</h1>
+            <p class="supporting">{{ record.valid ? 'Ce badge correspond à un dossier actif du registre municipal.' : 'Ce badge ne permet pas de confirmer une identité active.' }}</p>
+          </div>
+        </div>
+      } @else {
+        <div class="vehicle-block">
+          <p class="vehicle-plate">{{ record.registration_number || 'Véhicule inconnu' }}</p>
+          <h1>{{ vehicleLabel(record.vehicle_type) }}</h1>
+          <p class="supporting">
+            @if (record.valid && record.is_compliant === true) {
+              Véhicule enregistré et documents conformes.
+            } @else if (record.valid && record.is_compliant === false) {
+              Véhicule enregistré, mais ses documents nécessitent une vérification.
+            } @else {
+              Ce QR ne confirme pas un véhicule actif.
+            }
+          </p>
+        </div>
+      }
+
+      <p class="checked-note">Résultat fondé sur le statut du registre au moment du scan.</p>
+    } @else {
+      <p class="eyebrow">Vérification sécurisée</p>
+      <div class="status-banner invalid"><span class="status-mark" aria-hidden="true">!</span><span>Vérification indisponible</span></div>
+      <h1>QR impossible à vérifier</h1>
+      <p class="supporting">Vérifiez votre connexion et scannez à nouveau le badge ou l’autocollant.</p>
+    }
+  </section>
+
+  <footer>Ne vous fiez pas à une capture d’écran. Vérifiez que le statut affiché est toujours actif.</footer>
+</main>

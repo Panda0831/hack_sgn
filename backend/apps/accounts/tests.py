@@ -5,7 +5,7 @@ from apps.accounts.models import User
 
 
 class AccountTests(TestCase):
-    def test_signup_creates_user_and_logs_in(self):
+    def test_public_signup_is_disabled(self):
         response = self.client.post(
             reverse("accounts:signup"),
             {
@@ -16,10 +16,8 @@ class AccountTests(TestCase):
             },
         )
 
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.url, reverse("accounts:profile"))
-        user = User.objects.get(username="hacker")
-        self.assertEqual(self.client.session["_auth_user_id"], str(user.pk))
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(User.objects.filter(username="hacker").exists())
 
     def test_profile_requires_login(self):
         response = self.client.get(reverse("accounts:profile"))

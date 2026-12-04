@@ -1,6 +1,6 @@
+import hashlib
 import os
 import uuid
-import hashlib
 from datetime import timedelta
 
 from django.contrib.gis.geos import Point
@@ -9,19 +9,19 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.accounts.models import User, UserRole
+from apps.ai_agents.models import AgentName, AgentRun, AgentRunStatus
 from apps.control.models import Inspection, InspectionResult, QRCode, SubjectType
 from apps.control.services import issue_qr
 from apps.mobility.models import Shift, TrafficCount, TrafficDuration
 from apps.notifications.models import Notification, NotificationType
-from apps.ai_agents.models import AgentName, AgentRun, AgentRunStatus
 from apps.registry.models import (
     Assignment,
     Document,
     DocumentType,
     Driver,
     IssuedDocument,
-    IssuedDocumentAudit,
     IssuedDocumentAction,
+    IssuedDocumentAudit,
     IssuedDocumentStatus,
     IssuedDocumentType,
     Owner,
@@ -203,7 +203,7 @@ class Command(BaseCommand):
             profile_owner, _ = Owner.objects.update_or_create(
                 user=owner_user_test,
                 defaults={
-                    "first_name": f"Proprietaire",
+                    "first_name": "Proprietaire",
                     "last_name": f"Test {index:02d}",
                     "status": Status.ACTIVE,
                 },

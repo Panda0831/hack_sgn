@@ -134,13 +134,13 @@ def test_overlap_is_reported_without_rejecting_optional_shift(
 @pytest.mark.django_db(transaction=True)
 def test_concurrent_starts_on_same_vehicle_report_overlap(
     assignment,
-    other_driver,
+    compliant_other_driver,
     owner_user,
     driver_user,
 ):
     second_assignment = Assignment.objects.create(
         vehicle=assignment.vehicle,
-        driver=other_driver,
+        driver=compliant_other_driver,
         starts_at=assignment.starts_at + timedelta(minutes=1),
         created_by=owner_user,
     )
@@ -166,7 +166,7 @@ def test_concurrent_starts_on_same_vehicle_report_overlap(
                 lambda args: create_shift(*args),
                 (
                     (driver_user, assignment.pk),
-                    (other_driver.user, second_assignment.pk),
+                    (compliant_other_driver.user, second_assignment.pk),
                 ),
             )
         )

@@ -36,6 +36,7 @@ import { createQueuedControl, formatControlDate } from './src/mockControlService
 import { pushControl } from './src/controlService';
 import { loadQueuedControls, loadSyncSnapshot, saveQueuedControl, saveSyncSnapshot } from './src/offlineStore';
 import { verifyOfflinePair } from './src/offlineVerification';
+import { extractSignedQrToken, getSignedQrSubjectType } from './src/qrToken';
 import { notifySyncState, requestSyncNotificationPermission } from './src/syncNotifications';
 import { TukTukRide } from './src/TukTukRide';
 import { colors, radius, spacing, typeScale } from './src/theme';
@@ -308,28 +309,82 @@ function AppContent() {
 
   async function submitVehicleToken(token: string) {
     if (!token.trim()) return Alert.alert('Jeton requis', 'Collez le QR du véhicule.');
-    setVehicleTokenInput(token.trim());
-    setVehicle({ id: 'pending-vehicle', code: 'QR véhicule', type: 'Tuk-tuk', color: 'Inconnu', plate: 'À vérifier', zone: 'Inconnue', qrToken: token.trim() });
+    const signedToken = extractSignedQrToken(token, 'vehicle');
+    const signedType = getSignedQrSubjectType(signedToken);
+    if (signedType !== 'vehicle') {
+      return Alert.alert(
+        'QR véhicule incorrect',
+        signedType === 'driver'
+          ? 'Ce QR est signé pour un chauffeur. Scannez le sticker du véhicule.'
+          : 'Ce QR ne contient pas un jeton officiel Mobi’501 lisible.',
+      );
+    }
+    setVehicleTokenInput(signedToken);
+    setVehicle({ id: 'pending-vehicle', code: 'QR véhicule', type: 'Tuk-tuk', color: 'Inconnu', plate: 'À vérifier', zone: 'Inconnue', qrToken: signedToken });
     navigate('scanDriver');
   }
 
   async function submitDriverToken(token: string) {
     if (!token.trim()) return Alert.alert('Jeton requis', 'Collez le QR du conducteur.');
     if (!vehicle) return;
+    const signedToken = extractSignedQrToken(token, 'driver');
+    const signedType = getSignedQrSubjectType(signedToken);
+    if (signedType !== 'driver') {
+      return Alert.alert(
+        'QR chauffeur incorrect',
+        signedType === 'vehicle'
+          ? 'Ce QR est signé pour un véhicule. Scannez le badge du chauffeur.'
+          : 'Ce QR ne contient pas un jeton officiel Mobi’501 lisible.',
+      );
+    }
     setLoadingLabel('Vérification des QR…');
     try {
-      const result = await verifyQR(vehicle.qrToken ?? '', token.trim());
-      setDriver({ id: result.driver_id ?? 'unknown-driver', displayName: 'Conducteur vérifié', cardNumber: result.driver_id ? result.driver_id.slice(0, 8) : 'QR inconnu', certificate: result.result === 'COMPLIANT' ? 'Valide' : 'À renouveler', qrToken: token.trim() });
-      setVerification({ result: result.result, source: 'server', checkedAt: result.checked_at, reasonCodes: result.reason_codes, assignmentStatus: result.reason_codes.some((code) => code.includes('ASSIGNMENT')) ? 'INVALID' : 'VALID' });
+      const result = await verifyQR(vehicle.qrToken ?? '', signedToken);
+      const registeredVehicle = result.vehicle_id
+        ? syncSnapshot?.vehicles.find((item) => item.id === result.vehicle_id)
+        : undefined;
+      const registeredDriver = result.driver_id
+        ? syncSnapshot?.drivers.find((item) => item.id === result.driver_id)
+        : undefined;
+      setVehicle({
+        ...vehicle,
+        id: result.vehicle_id ?? vehicle.id,
+        code: result.vehicle_id?.slice(0, 8) ?? vehicle.code,
+        type: registeredVehicle
+          ? registeredVehicle.type === 'CYCLO_POUSSE'
+            ? 'Cyclo-pousse'
+            : 'Tuk-tuk'
+          : 'À identifier',
+        plate: registeredVehicle?.registration_number ?? 'À synchroniser',
+        status: registeredVehicle
+          ? registeredVehicle.status === 'ACTIVE'
+            ? 'ACTIVE'
+            : 'SUSPENDED'
+          : undefined,
+        isCompliant: registeredVehicle?.is_compliant,
+      });
+      setDriver({
+        id: result.driver_id ?? 'unknown-driver',
+        displayName: 'Conducteur vérifié',
+        cardNumber: result.driver_id ? result.driver_id.slice(0, 8) : 'QR inconnu',
+        certificate: registeredDriver?.status !== undefined && registeredDriver.status !== 'ACTIVE'
+          ? 'Suspendu'
+          : result.result === 'COMPLIANT' ? 'Valide' : 'À renouveler',
+        status: registeredDriver
+          ? registeredDriver.status === 'ACTIVE' ? 'ACTIVE' : 'SUSPENDED'
+          : undefined,
+        qrToken: signedToken,
+      });
+      setVerification({ result: result.result, source: 'server', checkedAt: result.checked_at, reasonCodes: result.reason_codes });
       navigate('result');
     } catch (error) {
       if (error instanceof AuthRequestError && error.status === null && syncSnapshot && vehicle.qrToken) {
         try {
-          const local = await verifyOfflinePair(vehicle.qrToken, token.trim(), syncSnapshot);
+          const local = await verifyOfflinePair(vehicle.qrToken, signedToken, syncSnapshot);
           const localVehicle: Vehicle = {
             id: local.vehicle.id,
             code: local.vehicle.id.slice(0, 8),
-            type: local.vehicle.type === 'CYCLO' ? 'Cyclo-pousse' : 'Tuk-tuk',
+            type: local.vehicle.type === 'CYCLO_POUSSE' ? 'Cyclo-pousse' : 'Tuk-tuk',
             color: 'Inconnu',
             plate: local.vehicle.registration_number,
             zone: 'Inconnue',
@@ -343,7 +398,7 @@ function AppContent() {
             cardNumber: local.driver.id.slice(0, 8),
             certificate: local.driver.status === 'ACTIVE' ? 'Valide' : 'Suspendu',
             status: local.driver.status === 'ACTIVE' ? 'ACTIVE' : 'SUSPENDED',
-            qrToken: token.trim(),
+            qrToken: signedToken,
           };
           setVehicle(localVehicle);
           setDriver(localDriver);

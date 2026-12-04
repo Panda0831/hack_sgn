@@ -3,7 +3,7 @@ from datetime import timedelta
 from ipaddress import IPv6Address
 from threading import Barrier
 from types import SimpleNamespace
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from django.contrib import admin
@@ -30,6 +30,8 @@ REFRESH = reverse("accounts_api:refresh")
 ME = reverse("accounts_api:me")
 ADMIN_USERS = reverse("accounts_api:admin-users")
 ADMIN_USER_DETAIL = "/api/v1/auth/admin/users/{id}/"
+PASSWORD_RESET_REQUEST = "/api/v1/auth/password-reset/request/"
+PASSWORD_RESET_CONFIRM = "/api/v1/auth/password-reset/confirm/"
 PASSWORD = "Case-file 5813 violet!"
 
 
@@ -90,6 +92,53 @@ def test_duplicate_email(client):
     User.objects.create_user(username="owner", email="owner@example.test", password=PASSWORD)
     assert_error(signup(client, email=" OWNER@example.test "), 403, "PERMISSION_DENIED")
     assert User.objects.count() == 1
+
+
+def test_password_reset_request_and_confirm_are_generic_and_work(
+    client, settings, mailoutbox
+):
+    settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    settings.DEFAULT_FROM_EMAIL = "noreply@mobi501.test"
+    user = User.objects.create_user(
+        username="reset-owner",
+        email="reset-owner@example.test",
+        password=PASSWORD,
+        role=UserRole.OWNER,
+    )
+
+    unknown = client.post(
+        PASSWORD_RESET_REQUEST,
+        {"email": "unknown@example.test"},
+        format="json",
+    )
+    known = client.post(
+        PASSWORD_RESET_REQUEST,
+        {"email": "RESET-OWNER@EXAMPLE.TEST"},
+        format="json",
+    )
+    assert unknown.status_code == known.status_code == 200
+    assert set(known.json()) == {"detail"}
+    assert len(mailoutbox) == 1
+
+    body = mailoutbox[0].body
+    uid = body.split("uid=", 1)[1].split("&", 1)[0]
+    token = body.split("token=", 1)[1].strip()
+    new_password = "New-reset 2026!"
+    confirmed = client.post(
+        PASSWORD_RESET_CONFIRM,
+        {"uid": uid, "token": token, "new_password": new_password},
+        format="json",
+    )
+    assert confirmed.status_code == 200
+    user.refresh_from_db()
+    assert user.check_password(new_password)
+
+    replay = client.post(
+        PASSWORD_RESET_CONFIRM,
+        {"uid": uid, "token": token, "new_password": "Replay-reset 2026!"},
+        format="json",
+    )
+    assert replay.status_code == 400
 
 
 def test_invalid_credentials_and_inactive_account(client):
@@ -255,6 +304,8 @@ def test_openapi_contract_and_methods(client):
         ME,
         ADMIN_USERS,
         ADMIN_USER_DETAIL,
+        PASSWORD_RESET_REQUEST,
+        PASSWORD_RESET_CONFIRM,
     }
     assert set(accounts[ADMIN_USERS]) == {"get", "post"}
     assert set(accounts[ADMIN_USER_DETAIL]) == {"get", "put", "patch", "delete"}

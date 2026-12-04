@@ -4,6 +4,14 @@ import { municipalWorkspaceGuard } from './core/auth/municipal-workspace.guard';
 
 export const routes: Routes = [
   {
+    path: 'verifier/:type/:token',
+    title: 'Vérification QR | Mobi’501',
+    loadComponent: () =>
+      import('./features/public-qr/public-qr-page').then(
+        (component) => component.PublicQrPage,
+      ),
+  },
+  {
     path: 'connexion',
     title: 'Connexion | Mobi’501',
     loadComponent: () =>

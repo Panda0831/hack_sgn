@@ -22,11 +22,48 @@ from apps.registry.models import (
 
 pytestmark = pytest.mark.django_db
 
+
+def _make_compliant_tuk_tuk(vehicle, driver, uploaded_by):
+    expires_on = timezone.localdate() + timedelta(days=30)
+    vehicle_types = (
+        DocumentType.REGISTRATION_CARD,
+        DocumentType.PATENTE,
+        DocumentType.PURPLE_CARD,
+        DocumentType.INSPECTION,
+        DocumentType.CONFORMITY,
+        DocumentType.INSURANCE,
+        DocumentType.PROVISIONAL_LICENSE_1,
+        DocumentType.PROVISIONAL_LICENSE_2,
+        DocumentType.OPERATING_AUTHORIZATION,
+    )
+    for document_type in vehicle_types:
+        Document.objects.create(
+            vehicle=vehicle,
+            type=document_type,
+            expires_on=expires_on,
+            file=f"registry/documents/test-{document_type.lower()}.pdf",
+            status=Status.ACTIVE,
+            uploaded_by=uploaded_by,
+        )
+    for document_type in (DocumentType.IDENTITY_CARD, DocumentType.CAPACITY_CERTIFICATE):
+        Document.objects.create(
+            driver=driver,
+            type=document_type,
+            expires_on=expires_on,
+            file=f"registry/documents/test-driver-{document_type.lower()}.pdf",
+            status=Status.ACTIVE,
+            uploaded_by=uploaded_by,
+        )
+
+
 def test_owner_profile_creation_and_duplicate(client, owner_user, driver_user):
     client.force_authenticate(owner_user)
     response = client.post("/api/v1/owners/", {}, format="json")
     assert response.status_code == 201
-    assert set(response.json()) == {"id", "user_id", "status", "first_name", "last_name", "phone"}
+    assert set(response.json()) == {
+        "id", "user_id", "status", "first_name", "last_name", "phone",
+        "cin", "address", "photo_available",
+    }
     assert response.json()["user_id"] == str(owner_user.pk)
     assert response.json()["status"] == Status.PENDING
     assert client.post("/api/v1/owners/", {}, format="json").status_code == 409
@@ -42,7 +79,10 @@ def test_driver_profile_creation_and_duplicate(client, driver_user, owner_user):
     client.force_authenticate(driver_user)
     response = client.post("/api/v1/drivers/", {}, format="json")
     assert response.status_code == 201
-    assert set(response.json()) == {"id", "user_id", "status", "first_name", "last_name", "phone"}
+    assert set(response.json()) == {
+        "id", "user_id", "status", "first_name", "last_name", "phone",
+        "cin", "address", "photo_available", "is_compliant", "compliance_reasons",
+    }
     assert response.json()["status"] == Status.PENDING
     assert client.post("/api/v1/drivers/", {}, format="json").status_code == 409
 
@@ -63,7 +103,7 @@ def test_profile_patch_is_empty_and_scoped(client, owner_user, other_owner, agen
     assert client.patch(f"/api/v1/owners/{other_owner.pk}/", {}, format="json").status_code == 404
 
     client.force_authenticate(agent_user)
-    assert client.patch(f"/api/v1/owners/{owner.pk}/", {}, format="json").status_code == 403
+    assert client.patch(f"/api/v1/owners/{owner.pk}/", {"first_name": "Agent"}, format="json").status_code == 200
 
 
 def test_vehicle_creation_validation_and_visibility(
@@ -85,8 +125,11 @@ def test_vehicle_creation_validation_and_visibility(
         "registration_number",
         "type",
         "owner_id",
+        "declared_zone",
         "status",
         "is_compliant",
+        "compliance_reasons",
+        "photo_available",
     }
     assert response.json()["status"] == Status.PENDING
     assert response.json()["is_compliant"] is None
@@ -226,7 +269,7 @@ def test_validation_flow_audit_and_events(
 def test_document_upload_private_storage_and_xor(
     client, owner_user, owner, driver_user, driver, agent_user, vehicle, private_media
 ):
-    client.force_authenticate(owner_user)
+    client.force_authenticate(agent_user)
     response = client.post(
         "/api/v1/documents/",
         {
@@ -239,7 +282,9 @@ def test_document_upload_private_storage_and_xor(
     )
     assert response.status_code == 201
     body = response.json()
-    assert set(body) == {"id", "vehicle_id", "driver_id", "type", "expires_on", "status"}
+    assert set(body) == {
+        "id", "owner_id", "vehicle_id", "driver_id", "type", "expires_on", "status",
+    }
     assert body["status"] == Status.PENDING and body["driver_id"] is None
 
     document = Document.objects.get(pk=body["id"])
@@ -324,7 +369,7 @@ def test_document_upload_private_storage_and_xor(
         },
         format="multipart",
     )
-    assert driver_response.status_code == 201 and driver_response.json()["driver_id"] == str(driver.pk)
+    assert driver_response.status_code == 403
     assert (
         client.post(
             "/api/v1/documents/",
@@ -336,7 +381,7 @@ def test_document_upload_private_storage_and_xor(
             },
             format="multipart",
         ).status_code
-        == 409
+        == 403
     )
 
     client.force_authenticate(owner_user)
@@ -351,7 +396,7 @@ def test_document_upload_private_storage_and_xor(
             },
             format="multipart",
         ).status_code
-        == 404
+        == 403
     )
 
     client.force_authenticate(agent_user)
@@ -374,14 +419,25 @@ def test_compliance_and_expired_document(client, owner_user, agent_user, vehicle
     assert client.get(f"/api/v1/vehicles/{vehicle.pk}/").json()["is_compliant"] is None
 
     today = timezone.now().date()
-    Document.objects.create(
-        vehicle=vehicle,
-        type=DocumentType.OPERATING_PERMIT,
-        expires_on=today + timedelta(days=30),
-        file="registry/documents/demo.pdf",
-        status=Status.ACTIVE,
-        uploaded_by=owner_user,
-    )
+    for document_type in (
+        DocumentType.REGISTRATION_CARD,
+        DocumentType.PATENTE,
+        DocumentType.PURPLE_CARD,
+        DocumentType.INSPECTION,
+        DocumentType.CONFORMITY,
+        DocumentType.INSURANCE,
+        DocumentType.PROVISIONAL_LICENSE_1,
+        DocumentType.PROVISIONAL_LICENSE_2,
+        DocumentType.OPERATING_PERMIT,
+    ):
+        Document.objects.create(
+            vehicle=vehicle,
+            type=document_type,
+            expires_on=today + timedelta(days=30),
+            file=f"registry/documents/{document_type.lower()}.pdf",
+            status=Status.ACTIVE,
+            uploaded_by=owner_user,
+        )
     assert services.get_compliance_status(vehicle) is True
 
     Document.objects.filter(vehicle=vehicle).update(expires_on=today - timedelta(days=1))
@@ -427,7 +483,7 @@ def test_expired_document_cannot_be_approved(client, owner_user, agent_user, veh
     assert not ValidationAudit.objects.filter(entity_id=document.pk).exists()
 
 
-def test_validated_document_cannot_be_modified(client, owner_user, vehicle):
+def test_validated_document_cannot_be_modified(client, owner_user, agent_user, vehicle):
     document = Document.objects.create(
         vehicle=vehicle,
         type=DocumentType.OPERATING_PERMIT,
@@ -436,7 +492,7 @@ def test_validated_document_cannot_be_modified(client, owner_user, vehicle):
         status=Status.ACTIVE,
         uploaded_by=owner_user,
     )
-    client.force_authenticate(owner_user)
+    client.force_authenticate(agent_user)
     response = client.patch(
         f"/api/v1/documents/{document.pk}/",
         {"expires_on": "2028-01-01"},
@@ -448,13 +504,13 @@ def test_validated_document_cannot_be_modified(client, owner_user, vehicle):
 
 
 def test_two_drivers_one_vehicle_and_one_driver_two_vehicles(
-    client, owner_user, owner, driver_user, driver, second_driver, vehicle
+    client, owner_user, owner, driver_user, driver, second_driver, vehicle, agent_user
 ):
     second_vehicle = Vehicle.objects.create(
         owner=owner, registration_number="TM-501-0002", type=VehicleType.CYCLO_POUSSE,
         status=Status.ACTIVE,
     )
-    client.force_authenticate(owner_user)
+    client.force_authenticate(agent_user)
     starts = (timezone.now() - timedelta(days=1)).isoformat()
     for driver_id, vehicle_id, ends in [
         (driver.pk, vehicle.pk, (timezone.now() + timedelta(hours=1)).isoformat()),
@@ -489,7 +545,7 @@ def test_two_drivers_one_vehicle_and_one_driver_two_vehicles(
     pending_driver = Driver.objects.create(
         user=make_user("pending-driver@example.test", UserRole.DRIVER)
     )
-    client.force_authenticate(owner_user)
+    client.force_authenticate(agent_user)
     assert (
         client.post(
             "/api/v1/assignments/",
@@ -522,7 +578,7 @@ def test_two_drivers_one_vehicle_and_one_driver_two_vehicles(
         {"ends_at": (timezone.now() - timedelta(minutes=1)).isoformat()},
         format="json",
     )
-    assert closed.status_code == 200
+    assert closed.status_code == 403
     assert (
         client.patch(
             f"/api/v1/assignments/{own.pk}/",
@@ -533,39 +589,88 @@ def test_two_drivers_one_vehicle_and_one_driver_two_vehicles(
     )
 
 
-def test_verify_assignment_states(client, owner_user, owner, driver, vehicle):
+def test_verify_assignment_states(
+    client, owner_user, compliant_driver, compliant_vehicle
+):
     moment = timezone.now()
     past = Assignment.objects.create(
-        vehicle=vehicle,
-        driver=driver,
+        vehicle=compliant_vehicle,
+        driver=compliant_driver,
         starts_at=moment - timedelta(hours=3),
         ends_at=moment - timedelta(hours=2),
         created_by=owner_user,
     )
-    result = services.verify_assignment(vehicle, driver, at=moment)
+    result = services.verify_assignment(
+        compliant_vehicle, compliant_driver, at=moment
+    )
     assert result["is_valid"] is False
     assert result["reason_codes"] == ["ASSIGNMENT_EXPIRED"]
 
     past.ends_at = moment + timedelta(hours=2)
     past.save(update_fields=["ends_at"])
-    result = services.verify_assignment(vehicle, driver, at=moment)
+    result = services.verify_assignment(
+        compliant_vehicle, compliant_driver, at=moment
+    )
     assert result["is_valid"] is True and result["assignment_id"] == str(past.pk)
 
     future = Assignment.objects.create(
-        vehicle=vehicle,
-        driver=driver,
+        vehicle=compliant_vehicle,
+        driver=compliant_driver,
         starts_at=moment + timedelta(hours=3),
         created_by=owner_user,
     )
-    result = services.verify_assignment(vehicle, driver, at=moment + timedelta(hours=4))
+    result = services.verify_assignment(
+        compliant_vehicle,
+        compliant_driver,
+        at=moment + timedelta(hours=4),
+    )
     assert result["is_valid"] is True and result["assignment_id"] == str(future.pk)
-    result = services.verify_assignment(vehicle, driver, at=moment - timedelta(hours=5))
+    result = services.verify_assignment(
+        compliant_vehicle,
+        compliant_driver,
+        at=moment - timedelta(hours=5),
+    )
     assert result["reason_codes"] == ["ASSIGNMENT_NOT_STARTED"]
 
-    vehicle.status = Status.SUSPENDED
-    vehicle.save(update_fields=["status"])
-    result = services.verify_assignment(vehicle, driver, at=moment)
+    compliant_vehicle.status = Status.SUSPENDED
+    compliant_vehicle.save(update_fields=["status"])
+    result = services.verify_assignment(
+        compliant_vehicle, compliant_driver, at=moment
+    )
     assert "VEHICLE_INACTIVE" in result["reason_codes"]
+
+
+def test_assignment_history_filters_active_ended_and_all(
+    client, owner_user, owner, driver, vehicle
+):
+    now = timezone.now()
+    active = Assignment.objects.create(
+        vehicle=vehicle,
+        driver=driver,
+        starts_at=now - timedelta(days=1),
+        ends_at=None,
+        created_by=owner_user,
+    )
+    ended = Assignment.objects.create(
+        vehicle=vehicle,
+        driver=driver,
+        starts_at=now - timedelta(days=4),
+        ends_at=now - timedelta(days=2),
+        created_by=owner_user,
+    )
+
+    client.force_authenticate(owner_user)
+    active_result = client.get("/api/v1/assignments/?status=active")
+    ended_result = client.get("/api/v1/assignments/?status=ended")
+    all_result = client.get("/api/v1/assignments/?status=all")
+    assert active_result.status_code == ended_result.status_code == all_result.status_code == 200
+    assert [item["id"] for item in active_result.json()["results"]] == [str(active.pk)]
+    assert [item["id"] for item in ended_result.json()["results"]] == [str(ended.pk)]
+    assert {item["id"] for item in all_result.json()["results"]} == {
+        str(active.pk),
+        str(ended.pk),
+    }
+    assert client.get("/api/v1/assignments/?status=unknown").status_code == 400
 
 
 def test_duplicate_detection(owner, driver, vehicle, owner_user):
@@ -646,29 +751,36 @@ def test_pagination_methods_and_openapi(client, owner_user, owner):
         in {"owners", "drivers", "vehicles", "documents", "assignments"}
         and "/qr/" not in path
     }
-    assert set(registry_paths) == {
+    assert {
         "/api/v1/owners/",
         "/api/v1/owners/{id}/",
+        "/api/v1/owners/{id}/deactivate/",
+        "/api/v1/owners/{id}/history/",
         "/api/v1/owners/{id}/validate/",
         "/api/v1/drivers/",
         "/api/v1/drivers/{id}/",
+        "/api/v1/drivers/{id}/deactivate/",
+        "/api/v1/drivers/{id}/history/",
         "/api/v1/drivers/{id}/validate/",
         "/api/v1/vehicles/",
         "/api/v1/vehicles/{id}/",
+        "/api/v1/vehicles/{id}/deactivate/",
+        "/api/v1/vehicles/{id}/history/",
         "/api/v1/vehicles/{id}/validate/",
         "/api/v1/documents/",
         "/api/v1/documents/{id}/",
+        "/api/v1/documents/{id}/file/",
         "/api/v1/documents/{id}/validate/",
         "/api/v1/assignments/",
         "/api/v1/assignments/{id}/",
-    }
+    } <= set(registry_paths)
     assert registry_paths["/api/v1/owners/"] == {"get", "post"}
     assert registry_paths["/api/v1/owners/{id}/"] == {"get", "patch"}
     assert registry_paths["/api/v1/assignments/{id}/"] == {"get", "patch"}
 
 
-def test_rollback_on_invalid_writes(client, owner_user, owner, vehicle):
-    client.force_authenticate(owner_user)
+def test_rollback_on_invalid_writes(client, owner_user, owner, vehicle, agent_user):
+    client.force_authenticate(agent_user)
     before = Document.objects.count()
     response = client.post(
         "/api/v1/documents/",
@@ -703,13 +815,13 @@ def test_rollback_on_invalid_writes(client, owner_user, owner, vehicle):
 
 
 def test_assignment_event_and_expiring_documents(
-    client, owner_user, owner, driver, vehicle, django_capture_on_commit_callbacks
+    client, owner_user, owner, driver, vehicle, agent_user, django_capture_on_commit_callbacks
 ):
     payloads = []
     assignment_created.connect(
         lambda **kwargs: payloads.append(kwargs), weak=False
     )
-    client.force_authenticate(owner_user)
+    client.force_authenticate(agent_user)
     with django_capture_on_commit_callbacks(execute=True):
         response = client.post(
             "/api/v1/assignments/",

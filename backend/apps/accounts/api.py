@@ -1,9 +1,9 @@
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import generics, serializers
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import JSONParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from rest_framework.exceptions import PermissionDenied
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
@@ -13,6 +13,9 @@ from apps.accounts.serializers import (
     AccountSerializer,
     AdminUserSerializer,
     LoginSerializer,
+    PasswordResetConfirmSerializer,
+    PasswordResetDetailSerializer,
+    PasswordResetRequestSerializer,
     RefreshSerializer,
     RegisterSerializer,
     TokenPairSerializer,
@@ -71,6 +74,40 @@ class MeView(APIView):
     def get(self, request):
         self.check_object_permissions(request, request.user)
         return Response(AccountSerializer(request.user).data)
+
+
+class PasswordResetRequestView(APIView):
+    authentication_classes = ()
+    permission_classes = (AllowAny,)
+    parser_classes = (JSONParser,)
+    http_method_names = ["post"]
+
+    @extend_schema(
+        tags=["accounts"],
+        request=PasswordResetRequestSerializer,
+        responses={200: PasswordResetDetailSerializer},
+    )
+    def post(self, request):
+        serializer = PasswordResetRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(serializer.save(), status=200)
+
+
+class PasswordResetConfirmView(APIView):
+    authentication_classes = ()
+    permission_classes = (AllowAny,)
+    parser_classes = (JSONParser,)
+    http_method_names = ["post"]
+
+    @extend_schema(
+        tags=["accounts"],
+        request=PasswordResetConfirmSerializer,
+        responses={200: PasswordResetDetailSerializer, 400: ErrorSerializer},
+    )
+    def post(self, request):
+        serializer = PasswordResetConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(serializer.save(), status=200)
 
 
 class AdminUserListCreateView(generics.ListCreateAPIView):

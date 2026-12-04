@@ -18,7 +18,7 @@
     </style>
   </head>
   <body>
-    <div class="specimen">SPÉCIMEN — NON OFFICIEL</div>
+    {% if is_demo %}<div class="specimen">SPÉCIMEN — NON OFFICIEL</div>{% endif %}
     <h1>Autorisation d’exploitation</h1>
     <p class="reference">Référence {{ document.reference_number }}</p>
     <table class="details">
@@ -30,7 +30,7 @@
       <tr><td>Généré le</td><td>{{ issued_at|date:"d/m/Y H:i" }}</td></tr>
       <tr><td>Version du modèle</td><td>{{ document.template_version }}</td></tr>
     </table>
-    <div class="qr"><img src="{{ qr_image }}" alt="QR de vérification du spécimen"></div>
-    <p class="disclaimer">Document de démonstration sans valeur légale, signature ni durée réglementaire.</p>
+    <div class="qr"><img src="{{ qr_image }}" alt="QR de vérification du document"></div>
+    {% if is_demo %}<p class="disclaimer">Document de démonstration sans valeur légale, signature ni durée réglementaire.</p>{% else %}<p class="reference">Valide jusqu’au {{ expires_at|date:"d/m/Y" }}</p>{% endif %}
   </body>
 </html>

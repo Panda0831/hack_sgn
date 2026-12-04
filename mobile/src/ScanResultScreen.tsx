@@ -70,18 +70,6 @@ const REASON_LABELS: Record<string, { title: string; detail: string }> = {
     title: 'Dossier véhicule non conforme',
     detail: 'Au moins une pièce obligatoire est expirée ou manquante.',
   },
-  NO_ASSIGNMENT: {
-    title: 'Aucune affectation active',
-    detail: 'Ce conducteur n’est pas rattaché à ce véhicule dans le registre.',
-  },
-  ASSIGNMENT_EXPIRED: {
-    title: 'Affectation expirée',
-    detail: 'La période d’association véhicule-conducteur est arrivée à échéance.',
-  },
-  ASSIGNMENT_NOT_STARTED: {
-    title: 'Affectation pas encore active',
-    detail: 'La prise de service déclarée débute ultérieurement.',
-  },
   RECORD_NOT_FOUND: {
     title: 'Fiche absente du cache local',
     detail: 'Synchronisez les données ou vérifiez en ligne.',
@@ -98,7 +86,12 @@ const QR_ERROR_CODES = new Set([
 ]);
 
 const VEHICLE_ERROR_CODES = new Set(['VEHICLE_INACTIVE', 'VEHICLE_NOT_COMPLIANT']);
-const ASSIGNMENT_ERROR_CODES = new Set(['NO_ASSIGNMENT', 'ASSIGNMENT_EXPIRED', 'ASSIGNMENT_NOT_STARTED']);
+const LEGACY_ASSIGNMENT_ERROR_CODES = new Set([
+  'NO_ASSIGNMENT',
+  'ASSIGNMENT_EXPIRED',
+  'ASSIGNMENT_NOT_STARTED',
+  'ASSIGNMENT_INVALID',
+]);
 
 function formatHour(iso: string): string {
   const date = new Date(iso);
@@ -192,12 +185,16 @@ export function ScanResultScreen({
   }, [activeVerification.result]);
 
   const verdictPalette = resolveTonePalette(verdictMeta.tone, isDark);
+  const visibleReasonCodes = activeVerification.reasonCodes.filter(
+    (code) => !LEGACY_ASSIGNMENT_ERROR_CODES.has(code),
+  );
 
   const checklist = useMemo(() => {
-    const reasons = new Set(activeVerification.reasonCodes);
+    const reasons = new Set(
+      activeVerification.reasonCodes.filter((code) => !LEGACY_ASSIGNMENT_ERROR_CODES.has(code)),
+    );
     const hasQrIssue = [...reasons].some((code) => QR_ERROR_CODES.has(code));
     const hasVehicleIssue = [...reasons].some((code) => VEHICLE_ERROR_CODES.has(code));
-    const hasAssignmentIssue = [...reasons].some((code) => ASSIGNMENT_ERROR_CODES.has(code));
 
     const qrCheck: { label: string; value: string; tone: Tone } = hasQrIssue
       ? { label: 'Authenticité QR', value: reasons.has('REVOKED_QR') ? 'Révoqué' : 'Invalide', tone: 'error' }
@@ -211,14 +208,7 @@ export function ScanResultScreen({
         ? { label: 'Dossier véhicule', value: 'À vérifier', tone: 'warning' }
         : { label: 'Dossier véhicule', value: 'À jour', tone: 'success' };
 
-    const assignmentCheck: { label: string; value: string; tone: Tone } =
-      hasAssignmentIssue || activeVerification.assignmentStatus === 'INVALID'
-        ? { label: 'Affectation chauffeur', value: 'Absente ou expirée', tone: 'error' }
-        : activeVerification.assignmentStatus === 'UNKNOWN' || reasons.has('RECORD_NOT_FOUND')
-          ? { label: 'Affectation chauffeur', value: 'Non confirmée', tone: 'warning' }
-          : { label: 'Affectation chauffeur', value: 'Active', tone: 'success' };
-
-    return [qrCheck, vehicleCheck, assignmentCheck];
+    return [qrCheck, vehicleCheck];
   }, [activeVerification]);
 
   const sourceLabel = useMemo(() => {
@@ -353,11 +343,11 @@ export function ScanResultScreen({
         })}
       </View>
 
-      {activeVerification.reasonCodes.length > 0 ? (
+      {visibleReasonCodes.length > 0 ? (
         <>
           <Text style={styles.sectionTitle}>Motifs signalés</Text>
           <View style={styles.groupedCard}>
-            {activeVerification.reasonCodes.map((code, index) => {
+            {visibleReasonCodes.map((code, index) => {
               const mapped = REASON_LABELS[code] ?? {
                 title: code,
                 detail: 'Vérifiez ce point auprès du registre municipal.',

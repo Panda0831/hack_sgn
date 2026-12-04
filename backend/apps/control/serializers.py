@@ -2,10 +2,25 @@ import math
 
 from django.conf import settings
 from django.contrib.gis.geos import Point
+from django.core.exceptions import ValidationError as DjangoValidationError
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from apps.control.models import Inspection, QRCode
+from apps.control.models import (
+    AuthorityReport,
+    AuthorityReportDecision,
+    Inspection,
+    QRCode,
+    ReportReason,
+    ReportTargetType,
+)
+from apps.control.services import (
+    add_authority_report_evidence,
+    create_authority_report,
+    decide_authority_report,
+    take_authority_report,
+)
+from apps.registry.storage import validate_upload
 
 
 class StrictInputMixin:
@@ -137,6 +152,114 @@ class InspectionSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class AuthorityReportSerializer(serializers.ModelSerializer):
+    client_id = serializers.UUIDField(read_only=True)
+    reporter_id = serializers.UUIDField(read_only=True)
+    target_id = serializers.SerializerMethodField()
+    inspection_id = serializers.UUIDField(read_only=True, allow_null=True)
+    location = GeoJSONPointField(read_only=True)
+    assigned_to_id = serializers.UUIDField(read_only=True, allow_null=True)
+    decided_by_id = serializers.UUIDField(read_only=True, allow_null=True)
+    evidence_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AuthorityReport
+        fields = (
+            "id",
+            "client_id",
+            "reporter_id",
+            "target_type",
+            "target_id",
+            "inspection_id",
+            "reason_code",
+            "description",
+            "location",
+            "status",
+            "assigned_to_id",
+            "decision",
+            "decision_reason",
+            "decided_by_id",
+            "decided_at",
+            "evidence_count",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = fields
+
+    def get_target_id(self, obj) -> str:
+        return str(
+            obj.vehicle_id
+            or obj.driver_id
+            or obj.owner_id
+            or obj.document_id
+            or obj.assignment_id
+        )
+
+    def get_evidence_count(self, obj) -> int:
+        return obj.evidence.count()
+
+
+class AuthorityReportCreateSerializer(StrictInputMixin, serializers.Serializer):
+    client_id = serializers.UUIDField()
+    target_type = serializers.ChoiceField(choices=ReportTargetType)
+    target_id = serializers.UUIDField()
+    reason_code = serializers.ChoiceField(choices=ReportReason)
+    description = serializers.CharField(max_length=2000, trim_whitespace=True)
+    location = GeoJSONPointField()
+    inspection_id = serializers.UUIDField(required=False, allow_null=True)
+
+    def create(self, validated_data):
+        return create_authority_report(
+            actor=self.context["request"].user,
+            **validated_data,
+        )
+
+
+class AuthorityReportEvidenceUploadSerializer(
+    StrictInputMixin, serializers.Serializer
+):
+    files = serializers.ListField(
+        child=serializers.FileField(),
+        allow_empty=False,
+        max_length=3,
+    )
+
+    def validate_files(self, files):
+        for upload in files:
+            try:
+                validate_upload(upload)
+            except DjangoValidationError as error:
+                raise serializers.ValidationError(error.messages) from error
+        return files
+
+    def create(self, validated_data):
+        return add_authority_report_evidence(
+            actor=self.context["request"].user,
+            report_id=self.context["report_id"],
+            **validated_data,
+        )
+
+
+class AuthorityReportTakeSerializer(StrictInputMixin, serializers.Serializer):
+    def create(self, validated_data):
+        return take_authority_report(
+            actor=self.context["request"].user,
+            report_id=self.context["report_id"],
+        )
+
+
+class AuthorityReportDecisionSerializer(StrictInputMixin, serializers.Serializer):
+    decision = serializers.ChoiceField(choices=AuthorityReportDecision)
+    reason = serializers.CharField(max_length=1000, trim_whitespace=True)
+
+    def create(self, validated_data):
+        return decide_authority_report(
+            actor=self.context["request"].user,
+            report_id=self.context["report_id"],
+            **validated_data,
+        )
+
+
 class SyncVehicleSerializer(serializers.Serializer):
     id = serializers.UUIDField()
     registration_number = serializers.CharField()
@@ -178,9 +301,31 @@ class SyncPullSerializer(serializers.Serializer):
 class SyncPushSerializer(StrictInputMixin, serializers.Serializer):
     items = serializers.ListField(
         child=serializers.DictField(),
-        allow_empty=False,
+        required=False,
+        default=list,
+        allow_empty=True,
         max_length=getattr(settings, "CONTROL_SYNC_MAX_ITEMS", 100),
     )
+    reports = serializers.ListField(
+        child=serializers.DictField(),
+        required=False,
+        default=list,
+        allow_empty=True,
+        max_length=getattr(settings, "CONTROL_SYNC_MAX_ITEMS", 100),
+    )
+
+    def validate(self, attrs):
+        if not attrs["items"] and not attrs["reports"]:
+            raise serializers.ValidationError(
+                {"items": ["Au moins une inspection ou un signalement est requis."]}
+            )
+        if len(attrs["items"]) + len(attrs["reports"]) > getattr(
+            settings, "CONTROL_SYNC_MAX_ITEMS", 100
+        ):
+            raise serializers.ValidationError(
+                {"items": ["Le nombre total d’éléments dépasse la limite de synchronisation."]}
+            )
+        return attrs
 
 
 class SyncPushResultSerializer(serializers.Serializer):
@@ -192,5 +337,15 @@ class SyncPushResultSerializer(serializers.Serializer):
     reason_code = serializers.CharField(allow_null=True)
 
 
+class SyncPushReportResultSerializer(serializers.Serializer):
+    client_id = serializers.UUIDField(allow_null=True)
+    status = serializers.ChoiceField(
+        choices=("ACCEPTED", "DUPLICATE", "CONFLICT", "REJECTED")
+    )
+    report_id = serializers.UUIDField(allow_null=True)
+    reason_code = serializers.CharField(allow_null=True)
+
+
 class SyncPushResponseSerializer(serializers.Serializer):
     results = SyncPushResultSerializer(many=True)
+    report_results = SyncPushReportResultSerializer(many=True)
