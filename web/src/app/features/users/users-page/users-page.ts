@@ -4,6 +4,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AdminUserApiService } from '../../../core/admin/admin-user-api.service';
 import { AdminUser } from '../../../core/admin/admin-user.models';
+import { UsersPageHeader } from '../components/users-page-header/users-page-header';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -11,7 +12,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 @Component({
   selector: 'app-users-page',
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, UsersPageHeader],
   templateUrl: './users-page.html',
   styleUrl: './users-page.css',
 })
@@ -85,7 +86,6 @@ export class UsersPage {
     });
   }
   protected setStatus(event: Event): void { this.status.set((event.target as HTMLSelectElement).value); this.load(); }
-
   protected openCreate(): void {
     this.editing.set(null); this.error.set(null); this.loadFailed.set(false);
     this.form.controls.password.setValidators([Validators.required, Validators.minLength(8)]);
