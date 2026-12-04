@@ -8,7 +8,16 @@
     <nav class="rail" aria-label="Sections">
       <p class="nav-heading">Tableaux de bord</p>
       <a class="nav-item" routerLink="/dashboard" routerLinkActive="active" ariaCurrentWhenActive="page"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Vue générale</span></a>
-      <a class="nav-item nav-item--disabled" aria-disabled="true"><svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M7 15l3-4 3 2 4-6"/></svg><span>Analyses</span></a>
+      <a
+        class="nav-item"
+        routerLink="/analyses"
+        routerLinkActive="active"
+        ariaCurrentWhenActive="page"
+        (click)="closeMobileMenu()"
+      >
+        <svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M7 15l3-4 3 2 4-6" /></svg>
+        <span>Analyses</span>
+      </a>
       <a class="nav-item nav-item--disabled" aria-disabled="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.5-4 2.3-6 5.5-6s5 2 5.5 6M16 11c2.2 0 4 1.8 4 4"/></svg><span>Mobilité</span></a>
 
       <p class="nav-heading nav-heading--spaced">Applications</p>

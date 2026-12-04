@@ -6,17 +6,13 @@ export const routes: Routes = [
     path: 'connexion',
     title: 'Connexion | Mobi’501',
     loadComponent: () =>
-      import('./features/auth/login-page/login-page').then(
-        (component) => component.LoginPage,
-      ),
+      import('./features/auth/login-page/login-page').then((component) => component.LoginPage),
   },
   {
     path: 'connexion/acces',
     title: 'Accès administrateur | Mobi’501',
     loadComponent: () =>
-      import('./features/auth/access-page/access-page').then(
-        (component) => component.AccessPage,
-      ),
+      import('./features/auth/access-page/access-page').then((component) => component.AccessPage),
   },
   {
     path: '',
@@ -33,6 +29,15 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/dashboard/dashboard-page/dashboard-page').then(
             (component) => component.DashboardPage,
+          ),
+      },
+      {
+        path: 'analyses',
+        pathMatch: 'full',
+        title: 'Analyses | Mobi’501',
+        loadComponent: () =>
+          import('./features/dashboard/analytics-panels/analytics-panels').then(
+            (component) => component.AnalyticsPanels,
           ),
       },
       {

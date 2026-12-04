@@ -76,11 +76,11 @@ Ne pas modifier :
 
 #### Personne 1 — Analyse
 
-- [ ] Ajouter le paramètre optionnel `zone` sur `getOverview` et `getTraffic` (sans jamais l'envoyer sur `getAnomalies` ni en chaîne vide).
-- [ ] Ajouter `getHeatmap(period, source)` (`inspections` | `traffic_counts`) et `simulateQuota(proposedQuota)` dans `AnalyticsApiService`.
-- [ ] Couvrir les nouveaux appels dans `analytics-api.service.spec.ts`.
-- [ ] Créer un composant autonome dans `analytics-panels/` (filtre zone + simulateur de quota + points heatmap).
-- [ ] Documenter `heatmap`, `simulation` et `zone` dans `docs/validation/analytics.md`.
+- [x] Ajouter le paramètre optionnel `zone` sur `getOverview` et `getTraffic` (sans jamais l'envoyer sur `getAnomalies` ni en chaîne vide).
+- [x] Ajouter `getHeatmap(period, source)` (`inspections` | `traffic_counts`) et `simulateQuota(proposedQuota)` dans `AnalyticsApiService`.
+- [x] Couvrir les nouveaux appels dans `analytics-api.service.spec.ts`.
+- [x] Créer un composant autonome dans `analytics-panels/` (filtre zone + simulateur de quota + points heatmap).
+- [x] Documenter `heatmap`, `simulation` et `zone` dans `docs/validation/analytics.md`.
 - [ ] Commit conseillé : `feat(analytics): add zone, heatmap and quota simulation panels`
 
 #### Personne 2 — Socle

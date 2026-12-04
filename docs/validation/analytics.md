@@ -14,6 +14,11 @@ interfaces métier des modules dépendants. L'identifiant textuel facultatif
 Toutes les routes Analytics exigent une authentification et sont réservées à la
 mairie, au décideur et à l'administrateur.
 
+La heatmap de source `inspections` lit la table créée par la migration
+`control.0001_initial`. Appliquer les migrations Django de l'environnement avant
+d'utiliser l'Observatoire ; sans cette table, l'endpoint de heatmap renvoie une
+erreur interne, même si les indicateurs du parc et les comptages fonctionnent.
+
 - `GET /api/v1/analytics/overview/?from=YYYY-MM-DD&to=YYYY-MM-DD&zone=...`
   renvoie les véhicules actifs créés pendant la période et répartit leur
   conformité entre conforme, non conforme et inconnue. La conformité est
@@ -62,17 +67,39 @@ Période de démonstration recommandée : `from=2026-12-01&to=2026-12-04`.
 
 Règles d'appel pour `AnalyticsApiService` :
 
-- Rôles autorisés (`200`) : `MUNICIPAL_AGENT`, `DECISION_MAKER`, `ADMIN`.
-- Rôles refusés (`403`) : `POLICE`, `OWNER`, `DRIVER` ; requête sans JWT : `401`.
+- L'API accepte les rôles `MUNICIPAL_AGENT`, `DECISION_MAKER` et `ADMIN` ; elle
+  refuse `POLICE`, `OWNER` et `DRIVER` (`403`) et une requête sans JWT (`401`).
+- L'application Angular reste exclusivement réservée à `ADMIN` : ses routes sont
+  protégées par `adminGuard`. Les autres rôles autorisés par l'API n'obtiennent
+  pas d'interface Angular.
 - `from` et `to` sont obligatoires au format `YYYY-MM-DD` (`to >= from`).
-- `zone` est facultatif sur `/analytics/overview/` et `/analytics/traffic/` uniquement
-  (`zone=` vide est ignoré par DRF et équivaut à aucun filtre ; préférer toutefois
-  omettre `zone` lorsqu'aucune zone n'est saisie).
+- `zone` est facultatif sur `/analytics/overview/` et `/analytics/traffic/`
+  uniquement. Le client Angular retire les espaces de début/fin et omet le
+  paramètre lorsqu'il est vide.
 - `/analytics/anomalies/` accepte `from`, `to` et `page` (`>= 1`) ; tout autre
   paramètre comme `zone` renvoie `400`.
 - Sur `/analytics/overview/`, `active_vehicles` représente déjà les véhicules actifs
   créés sur la période ; les quatre compteurs retournés sont `active_vehicles`,
   `compliant`, `non_compliant` et `unknown`.
+
+Le panneau `AnalyticsPanels` se trouve dans
+`web/src/app/features/dashboard/analytics-panels/` et est accessible depuis
+l'entrée « Analyses » de la navigation admin (`/analyses`). La route est enfant
+du shell protégé par `adminGuard`. Le panneau charge overview et trafic avec
+la zone facultative, puis la heatmap avec une source obligatoire
+(`inspections` ou `traffic_counts`).
+`getAnomalies` n'envoie que la période et `page=1`, jamais `zone`.
+
+La réponse heatmap contient des points GeoJSON : `coordinates` suit l'ordre
+`[longitude, latitude]` et `properties.count` donne le nombre d'observations
+associées au point. Le panneau affiche ces points sous forme de liste; il ne
+dessine pas de fond cartographique ni de limites de zones. Les zones ne sont
+pas un filtre heatmap, car le contrat de cet endpoint ne propose pas `zone`.
+
+`simulateQuota(proposedQuota)` poste un entier positif ou nul dans le corps
+`{"proposed_quota": 15}`. Le résultat fournit `current_active`,
+`proposed_quota`, `difference` (`proposed_quota - current_active`) et les
+limitations. Il s'agit d'une comparaison arithmétique qui ne modifie pas le parc.
 
 Réponse `GET /api/v1/analytics/overview/?from=2026-12-01&to=2026-12-04` (`200`) :
 

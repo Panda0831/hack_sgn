@@ -3,6 +3,8 @@ export interface AnalyticsPeriod {
   to: string;
 }
 
+export type AnalyticsHeatmapSource = 'inspections' | 'traffic_counts';
+
 export interface AnalyticsOverview {
   period: AnalyticsPeriod;
   limitations: string[];
@@ -34,4 +36,30 @@ export interface AnalyticsTraffic {
   tuk_count: number;
   cyclo_count: number;
   observed_minutes: number;
+}
+
+export interface AnalyticsHeatmapFeature {
+  type: 'Feature';
+  geometry: {
+    type: 'Point';
+    coordinates: [longitude: number, latitude: number];
+  };
+  properties: { count: number };
+}
+
+export interface AnalyticsHeatmap {
+  period: AnalyticsPeriod;
+  limitations: string[];
+  source: AnalyticsHeatmapSource;
+  features: {
+    type: 'FeatureCollection';
+    features: AnalyticsHeatmapFeature[];
+  };
+}
+
+export interface AnalyticsQuotaSimulation {
+  current_active: number;
+  proposed_quota: number;
+  difference: number;
+  limitations: string[];
 }

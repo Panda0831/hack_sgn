@@ -1,0 +1,135 @@
+<section class="analytics-panels" aria-labelledby="analytics-panels-title">
+  <header class="analytics-panels__header">
+    <div>
+      <p class="analytics-panels__eyebrow">Observatoire</p>
+      <h1 id="analytics-panels-title">Analyse par zone</h1>
+      <p>Explorez les indicateurs et les points observés sur une période.</p>
+    </div>
+  </header>
+
+  <form class="analytics-filters" [formGroup]="filterForm" (ngSubmit)="loadAnalytics()">
+    <label>
+      <span>Du</span>
+      <input type="date" formControlName="from" />
+    </label>
+    <label>
+      <span>Au</span>
+      <input type="date" formControlName="to" />
+    </label>
+    <label>
+      <span>Zone déclarée (facultative)</span>
+      <input type="text" formControlName="zone" placeholder="Toutes les zones" />
+    </label>
+    <label>
+      <span>Source des points</span>
+      <select formControlName="source">
+        <option value="inspections">Contrôles</option>
+        <option value="traffic_counts">Comptages de trafic</option>
+      </select>
+    </label>
+    <button type="submit" [disabled]="overviewLoading() || trafficLoading() || heatmapLoading()">
+      Actualiser
+    </button>
+  </form>
+
+  @if (periodError()) {
+    <p class="analytics-message analytics-message--error" role="alert">{{ periodError() }}</p>
+  }
+
+  <div class="analytics-panels__grid">
+    <article class="analytics-card">
+      <h3>Parc dans la période</h3>
+      @if (overviewLoading()) {
+        <p role="status">Chargement des indicateurs…</p>
+      } @else if (overviewError()) {
+        <p class="analytics-message--error" role="alert">{{ overviewError() }}</p>
+      } @else if (overview(); as result) {
+        <p class="analytics-card__metric">
+          {{ formatNumber(result.active_vehicles) }} véhicules actifs
+        </p>
+        <p>
+          {{ formatNumber(result.compliant) }} conformes ·
+          {{ formatNumber(result.non_compliant) }} non conformes ·
+          {{ formatNumber(result.unknown) }} conformité inconnue
+        </p>
+        @for (limitation of result.limitations; track limitation) {
+          <p class="analytics-card__limitation">{{ limitation }}</p>
+        }
+      }
+    </article>
+
+    <article class="analytics-card">
+      <h3>Comptages de trafic</h3>
+      @if (trafficLoading()) {
+        <p role="status">Chargement des comptages…</p>
+      } @else if (trafficError()) {
+        <p class="analytics-message--error" role="alert">{{ trafficError() }}</p>
+      } @else if (traffic(); as result) {
+        <p class="analytics-card__metric">
+          {{ formatNumber(result.tuk_count) }} tuk-tuk ·
+          {{ formatNumber(result.cyclo_count) }} cyclo-pousses
+        </p>
+        <p>
+          {{ formatNumber(result.observations) }} observations ·
+          {{ formatNumber(result.observed_minutes) }} min observées
+        </p>
+        @for (limitation of result.limitations; track limitation) {
+          <p class="analytics-card__limitation">{{ limitation }}</p>
+        }
+      }
+    </article>
+
+    <article class="analytics-card analytics-card--wide">
+      <h3>Points de heatmap</h3>
+      @if (heatmapLoading()) {
+        <p role="status">Chargement des points…</p>
+      } @else if (heatmapError()) {
+        <p class="analytics-message--error" role="alert">{{ heatmapError() }}</p>
+      } @else if (heatmap(); as result) {
+        @if (points().length === 0) {
+          <p>Aucun point pour cette période et cette source.</p>
+        } @else {
+          <ul class="heatmap-points">
+            @for (point of points(); track $index) {
+              <li>
+                <span class="heatmap-points__marker" aria-hidden="true"></span>
+                <span
+                  >{{ formatCoordinate(point.geometry.coordinates[1]) }}° lat.,
+                  {{ formatCoordinate(point.geometry.coordinates[0]) }}° long.</span
+                >
+                <strong>{{ formatNumber(point.properties.count) }} observations</strong>
+              </li>
+            }
+          </ul>
+        }
+        @for (limitation of result.limitations; track limitation) {
+          <p class="analytics-card__limitation">{{ limitation }}</p>
+        }
+      }
+    </article>
+
+    <article class="analytics-card">
+      <h3>Simulateur de quota</h3>
+      <p>Comparez un quota au parc actif, sans modifier les données.</p>
+      <form class="quota-form" [formGroup]="quotaForm" (ngSubmit)="simulateQuota()">
+        <label for="proposed-quota">Quota proposé</label>
+        <input id="proposed-quota" type="number" min="0" step="1" formControlName="proposedQuota" />
+        <button type="submit" [disabled]="simulationLoading()">Simuler</button>
+      </form>
+      @if (quotaError()) {
+        <p class="analytics-message--error" role="alert">{{ quotaError() }}</p>
+      } @else if (simulationError()) {
+        <p class="analytics-message--error" role="alert">{{ simulationError() }}</p>
+      } @else if (simulation(); as result) {
+        <p class="analytics-card__metric">
+          {{ formatNumber(result.current_active) }} actifs · quota
+          {{ formatNumber(result.proposed_quota) }}
+        </p>
+        <p>Écart : {{ formatNumber(result.difference) }}</p>
+        @for (limitation of result.limitations; track limitation) {
+          <p class="analytics-card__limitation">{{ limitation }}</p>
+        }
+      }
+    </article>
+  </div>
+</section>
