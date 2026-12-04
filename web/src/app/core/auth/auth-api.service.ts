@@ -18,6 +18,10 @@ export class AuthApiService {
   private readonly http = inject(HttpClient);
   private readonly session = inject(AuthSessionService);
 
+  getCurrentAccount(): Observable<Account> {
+    return this.http.get<Account>(`${AUTH_API}/me/`);
+  }
+
   authenticateAdmin(credentials: LoginCredentials): Observable<Account> {
     return this.http
       .post<TokenPair>(`${AUTH_API}/login/`, credentials)
@@ -28,6 +32,7 @@ export class AuthApiService {
           if (account.role !== 'ADMIN') {
             throw new AdminAccessDeniedError();
           }
+          this.session.setAccount(account);
         }),
         catchError((error: unknown) => {
           this.session.clear();

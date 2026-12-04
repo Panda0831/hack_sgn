@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AuthApiService } from '../../../core/auth/auth-api.service';
 import { authErrorMessage, authFieldError } from '../../../core/auth/auth-error';
@@ -14,6 +14,7 @@ import { AuthShell } from '../components/auth-shell/auth-shell';
 })
 export class LoginPage {
   private readonly authApi = inject(AuthApiService);
+  private readonly router = inject(Router);
 
   protected readonly form = new FormGroup({
     email: new FormControl('', {
@@ -49,8 +50,7 @@ export class LoginPage {
       .authenticateAdmin(this.form.getRawValue())
       .pipe(finalize(() => this.pending.set(false)))
       .subscribe({
-        next: () =>
-          this.successMessage.set('Accès administrateur vérifié. Votre session est prête.'),
+        next: () => void this.router.navigate(['/utilisateurs']),
         error: (error: unknown) => {
           this.errorMessage.set(authErrorMessage(error, 'login'));
           this.emailServerError.set(authFieldError(error, 'email'));

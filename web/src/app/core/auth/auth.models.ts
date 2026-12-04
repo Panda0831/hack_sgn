@@ -10,6 +10,8 @@ export interface Account {
   id: string;
   email: string;
   role: AccountRole;
+  first_name?: string;
+  last_name?: string;
 }
 
 export interface TokenPair {

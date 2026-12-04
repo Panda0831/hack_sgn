@@ -1,5 +1,6 @@
 from rest_framework.permissions import BasePermission
 
+from apps.accounts.models import UserRole
 from apps.accounts.selectors import get_user_role
 
 
@@ -9,6 +10,11 @@ class HasRole(BasePermission):
     def has_permission(self, request, view):
         role = get_user_role(request.user)
         return role is not None and role in getattr(view, "allowed_roles", ())
+
+
+class IsAdminAccount(BasePermission):
+    def has_permission(self, request, view):
+        return get_user_role(request.user) == UserRole.ADMIN
 
 
 class IsCurrentUser(BasePermission):
