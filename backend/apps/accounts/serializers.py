@@ -15,6 +15,47 @@ class AccountSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class AdminUserSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, required=False, min_length=8, trim_whitespace=False)
+
+    class Meta:
+        model = User
+        fields = (
+            "id", "email", "password", "first_name", "last_name", "role",
+            "is_active", "date_joined",
+        )
+        read_only_fields = ("id", "role", "date_joined")
+
+    def validate_email(self, value):
+        value = value.strip().lower()
+        queryset = User.objects.filter(email__iexact=value)
+        if self.instance:
+            queryset = queryset.exclude(pk=self.instance.pk)
+        if queryset.exists():
+            raise serializers.ValidationError("Cette adresse e-mail est déjà utilisée.")
+        return value
+
+    def create(self, validated_data):
+        password = validated_data.pop("password", None)
+        user = User(role=UserRole.ADMIN, **validated_data)
+        user.username = validated_data["email"]
+        if password:
+            user.set_password(password)
+        else:
+            user.set_unusable_password()
+        user.save()
+        return user
+
+    def update(self, instance, validated_data):
+        password = validated_data.pop("password", None)
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+        if password:
+            instance.set_password(password)
+        instance.save()
+        return instance
+
+
 class RegisterSerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=254)
     password = serializers.CharField(write_only=True, trim_whitespace=False, max_length=4096)

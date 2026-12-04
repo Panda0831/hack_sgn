@@ -1,0 +1,50 @@
+import { Routes } from '@angular/router';
+import { adminGuard } from './core/auth/admin.guard';
+
+export const routes: Routes = [
+  {
+    path: 'connexion',
+    title: 'Connexion | Mobi’501',
+    loadComponent: () =>
+      import('./features/auth/login-page/login-page').then(
+        (component) => component.LoginPage,
+      ),
+  },
+  {
+    path: 'connexion/acces',
+    title: 'Accès administrateur | Mobi’501',
+    loadComponent: () =>
+      import('./features/auth/access-page/access-page').then(
+        (component) => component.AccessPage,
+      ),
+  },
+  {
+    path: 'utilisateurs',
+    canActivate: [adminGuard],
+    loadComponent: () =>
+      import('./features/users/components/user-shell/user-shell').then(
+        (component) => component.UserShell,
+      ),
+    children: [
+      {
+        path: '',
+        pathMatch: 'full',
+        title: 'Utilisateurs | Mobi’501',
+        loadComponent: () =>
+          import('./features/users/users-page/users-page').then(
+            (component) => component.UsersPage,
+          ),
+      },
+      {
+        path: ':id',
+        title: 'Détail utilisateur | Mobi’501',
+        loadComponent: () =>
+          import('./features/users/user-detail-page/user-detail-page').then(
+            (component) => component.UserDetailPage,
+          ),
+      },
+    ],
+  },
+  { path: '', pathMatch: 'full', redirectTo: 'connexion' },
+  { path: '**', redirectTo: 'connexion' },
+];

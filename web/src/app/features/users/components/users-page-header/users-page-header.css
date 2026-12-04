@@ -1,0 +1,34 @@
+:host { display:block; }
+.users-intro-card { min-height:154px; display:grid; grid-template-columns:minmax(0,1fr) 220px; align-items:center; margin-bottom:18px; padding:20px 28px; overflow:hidden; border:1px solid #efd9c5; border-left:3px solid var(--color-teal); border-radius:14px; background:#fffaf5; }
+.users-intro-card__copy { min-width:0; }
+.users-intro-card__meta { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.users-intro-card__meta p { margin:0 0 8px; color:var(--color-teal); font-size:12px; font-weight:700; }
+.users-intro-card__meta nav { display:flex; align-items:center; gap:8px; color:#998979; font-size:12px; }
+.users-intro-card__meta nav a { color:#998979; text-decoration:none; }
+.users-intro-card__meta nav strong { color:#50463e; font-weight:600; }
+.users-intro-card h1 { margin:0; color:var(--color-ink); font-family:var(--font-display); font-size:28px; letter-spacing:-.04em; }
+.users-intro-card__description { margin:7px 0 0; color:#77695e; font-size:13px; }
+.users-intro-illustration { width:205px; justify-self:center; }
+.users-intro-illustration > svg { display:block; width:100%; height:auto; overflow:visible; }
+.users-intro-illustration__halo { fill:#f9e9d8; }
+.users-intro-illustration__orbit { fill:none; stroke:#efc59e; stroke-width:2; }
+.users-intro-illustration__trace { fill:none; stroke:var(--color-teal); stroke-width:3; stroke-linecap:round; stroke-dasharray:22 78; animation:users-trace 7s linear infinite; }
+.users-intro-illustration__person { fill:none; stroke:#78675a; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round; }
+.users-intro-illustration__person--small { stroke:#9a8170; stroke-width:2.2; }
+.users-intro-illustration__dot { fill:var(--color-teal); }
+@keyframes users-trace { to { stroke-dashoffset:-100; } }
+@media(max-width:760px) {
+  .users-intro-card { grid-template-columns:minmax(0,1fr) 135px; min-height:140px; margin-bottom:14px; padding:16px 18px; }
+  .users-intro-card__meta nav { display:none; }
+  .users-intro-card h1 { font-size:24px; }
+  .users-intro-card__description { max-width:30ch; line-height:1.45; }
+  .users-intro-illustration { width:140px; }
+}
+@media(max-width:420px) {
+  .users-intro-card { grid-template-columns:minmax(0,1fr) 100px; padding:14px; }
+  .users-intro-illustration { width:112px; }
+  .users-intro-card__description { font-size:12px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .users-intro-illustration__trace { animation:none; stroke-dasharray:none; }
+}

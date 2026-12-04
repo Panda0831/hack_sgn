@@ -1,0 +1,34 @@
+<div class="auth-layout">
+  <aside class="story-panel" aria-label="Mobi’501, la mobilité à Toamasina">
+    <a class="brand" routerLink="/connexion" aria-label="Mobi’501, accueil connexion">
+      <img class="brand__logo" src="mobi501-logo.jpeg" alt="" />
+      <span class="brand__name">Mobi’501</span>
+    </a>
+
+    <div class="story-copy">
+      <p class="story-copy__place">
+        <svg viewBox="0 0 18 18" aria-hidden="true">
+          <path d="M14.2 7.4c0 3.7-5.2 8-5.2 8s-5.2-4.3-5.2-8a5.2 5.2 0 1 1 10.4 0Z" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <circle cx="9" cy="7.2" r="1.7" fill="currentColor" />
+        </svg>
+        Toamasina, Madagascar
+      </p>
+      <h1>La mobilité de la ville, mieux comprise.</h1>
+      <p class="story-copy__support">
+        Un espace de pilotage réservé à l’administration de Toamasina.
+      </p>
+    </div>
+
+    <app-tuktuk-illustration />
+  </aside>
+
+  <main class="form-panel">
+    <div class="form-panel__inner">
+      <ng-content />
+      <p class="form-panel__footer">
+        <span class="footer-dot" aria-hidden="true"></span>
+        Service numérique de la Commune urbaine de Toamasina
+      </p>
+    </div>
+  </main>
+</div>

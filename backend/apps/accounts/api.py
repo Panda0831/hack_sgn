@@ -1,15 +1,17 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from drf_spectacular.utils import extend_schema, extend_schema_view
-from rest_framework import serializers, status
+from rest_framework import generics, serializers, status
 from rest_framework.parsers import JSONParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from apps.accounts.permissions import IsCurrentUser
+from apps.accounts.models import User, UserRole
+from apps.accounts.permissions import IsAdminAccount, IsCurrentUser
 from apps.accounts.serializers import (
     AccountSerializer,
+    AdminUserSerializer,
     LoginSerializer,
     RefreshSerializer,
     RegisterSerializer,
@@ -75,3 +77,33 @@ class MeView(APIView):
     def get(self, request):
         self.check_object_permissions(request, request.user)
         return Response(AccountSerializer(request.user).data)
+
+
+class AdminUserListCreateView(generics.ListCreateAPIView):
+    serializer_class = AdminUserSerializer
+    permission_classes = (IsAdminAccount,)
+
+    def get_queryset(self):
+        queryset = User.objects.filter(role=UserRole.ADMIN).order_by("-date_joined")
+        search = self.request.query_params.get("search", "").strip()
+        if search:
+            queryset = queryset.filter(email__icontains=search)
+        status_filter = self.request.query_params.get("status")
+        if status_filter == "active":
+            queryset = queryset.filter(is_active=True)
+        elif status_filter == "inactive":
+            queryset = queryset.filter(is_active=False)
+        return queryset
+
+
+class AdminUserDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = AdminUserSerializer
+    permission_classes = (IsAdminAccount,)
+
+    def get_queryset(self):
+        return User.objects.filter(role=UserRole.ADMIN)
+
+    def perform_destroy(self, instance):
+        if instance.pk == self.request.user.pk:
+            raise serializers.ValidationError({"detail": "Vous ne pouvez pas supprimer votre propre compte."})
+        instance.delete()

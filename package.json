@@ -1,0 +1,26 @@
+{
+  "name": "hack_sgn",
+  "version": "1.0.0",
+  "description": "Le socle Django REST Framework utilise PostGIS pour les données géographiques. Docker Compose lance Django, Angular, PostgreSQL/PostGIS, Redis, un worker Celery et Celery Beat.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {},
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Panda0831/hack_sgn.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Panda0831/hack_sgn/issues"
+  },
+  "homepage": "https://github.com/Panda0831/hack_sgn#readme",
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11"
+  }
+}
