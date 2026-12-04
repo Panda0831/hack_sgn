@@ -25,28 +25,29 @@ describe('DashboardPage', () => {
   beforeEach(async () => {
     api = {
       getOverview: vi.fn().mockReturnValue(of(overview)),
-      getAnomalies: vi.fn().mockReturnValue(of({
-        count: 0,
-        next: null,
-        previous: null,
-        results: [],
-      })),
-      getTraffic: vi.fn().mockReturnValue(of({
-        period,
-        limitations: ['Aucune extrapolation n’est calculée.'],
-        observations: 2,
-        tuk_count: 5,
-        cyclo_count: 4,
-        observed_minutes: 15,
-      })),
+      getAnomalies: vi.fn().mockReturnValue(
+        of({
+          count: 0,
+          next: null,
+          previous: null,
+          results: [],
+        }),
+      ),
+      getTraffic: vi.fn().mockReturnValue(
+        of({
+          period,
+          limitations: ['Aucune extrapolation n’est calculée.'],
+          observations: 2,
+          tuk_count: 5,
+          cyclo_count: 4,
+          observed_minutes: 15,
+        }),
+      ),
     };
 
     await TestBed.configureTestingModule({
       imports: [DashboardPage],
-      providers: [
-        provideRouter([]),
-        { provide: AnalyticsApiService, useValue: api },
-      ],
+      providers: [provideRouter([]), { provide: AnalyticsApiService, useValue: api }],
     }).compileComponents();
 
     fixture = TestBed.createComponent(DashboardPage);
@@ -59,13 +60,19 @@ describe('DashboardPage', () => {
     expect(api.getTraffic).toHaveBeenCalledWith(period);
 
     const content = fixture.nativeElement.textContent as string;
+    expect(content).toContain('Parc actif');
     expect(content).toContain('Véhicules actifs');
-    expect(content).toContain('Véhicules créés');
+    expect(content).not.toContain('Véhicules créés');
     expect(content).toContain('Conformes');
     expect(content).toContain('Conformité inconnue');
+    expect(content).toContain('67%');
+    expect(content).toContain('17%');
+    expect(fixture.nativeElement.querySelector('.fleet-proportions__bar')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('.dashboard-intro-card')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('a[href="/analyses"]')).toBeTruthy();
     expect(
-      fixture.nativeElement.querySelector('.dashboard-intro-illustration svg')
+      fixture.nativeElement
+        .querySelector('.dashboard-intro-illustration svg')
         ?.getAttribute('aria-hidden'),
     ).toBe('true');
     expect(content).toContain('Aucun signalement détecté');
@@ -76,9 +83,7 @@ describe('DashboardPage', () => {
 
   it('keeps other sections visible when the anomalies endpoint fails', () => {
     fixture.destroy();
-    api.getAnomalies.mockReturnValue(
-      throwError(() => new Error('anomalies unavailable')),
-    );
+    api.getAnomalies.mockReturnValue(throwError(() => new Error('anomalies unavailable')));
     fixture = TestBed.createComponent(DashboardPage);
     fixture.detectChanges();
 

@@ -93,11 +93,11 @@ Ne pas modifier :
 
 #### Personne 3 — Refonte Dashboard
 
-- [ ] Nettoyer `user-shell.html` : retirer/masquer les liens factices hors périmètre (`Facturation`, `Projets`, `Communication`) et garder une navigation claire.
-- [ ] Refondre `dashboard-page.html` et `dashboard-page.css` : supprimer la carte redondante *Véhicules actifs / créés*, mettre en avant les proportions du parc et améliorer les cartes anomalies/trafic.
-- [ ] Prévoir l'emplacement d'intégration pour les panneaux `analytics-panels/`.
-- [ ] Vérifier le responsive mobile/tablette et les budgets CSS dans `npm run build`.
-- [ ] Mettre à jour `dashboard-page.spec.ts`.
+- [x] Nettoyer `user-shell.html` : retirer/masquer les liens factices hors périmètre (`Facturation`, `Projets`, `Communication`) et garder une navigation claire.
+- [x] Refondre `dashboard-page.html` et `dashboard-page.css` : supprimer la carte redondante *Véhicules actifs / créés*, mettre en avant les proportions du parc et améliorer les cartes anomalies/trafic.
+- [x] Prévoir l'emplacement d'intégration pour les panneaux `analytics-panels/`.
+- [x] Vérifier le responsive mobile/tablette et les budgets CSS dans `npm run build`.
+- [x] Mettre à jour `dashboard-page.spec.ts`.
 - [ ] Commit conseillé : `style(dashboard): redesign layout and navigation shell`
 
 ### 45–60 min — Intégration et vérification
