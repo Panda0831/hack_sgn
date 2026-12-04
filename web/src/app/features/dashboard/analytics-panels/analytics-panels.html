@@ -2,86 +2,10 @@
   <section class="zone-analysis-card" aria-labelledby="analytics-panels-title">
     <header class="zone-analysis-card__header">
       <div class="zone-analysis-card__copy">
-        <h1 id="analytics-panels-title">Analyse par zone</h1>
-        <p>Filtrez le parc et les comptages par zone déclarée.</p>
+        <h1 id="analytics-panels-title">Mobilité &amp; IA</h1>
+        <p>Explorez les observations, comparez des quotas et consultez les analyses assistées.</p>
       </div>
-      <svg class="zone-map" viewBox="0 0 280 150" aria-hidden="true" focusable="false">
-        <path
-          class="zone-map__street"
-          fill="none"
-          stroke="#e7ddd3"
-          stroke-width="7"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          d="M13 31 102 7l37 31 77-22 52 35"
-        />
-        <path
-          class="zone-map__street"
-          fill="none"
-          stroke="#e7ddd3"
-          stroke-width="7"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          d="m3 116 69-28 44 31 69-20 78 35"
-        />
-        <path
-          class="zone-map__street"
-          fill="none"
-          stroke="#e7ddd3"
-          stroke-width="7"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          d="M63 8 82 48 53 73l25 67"
-        />
-        <path
-          class="zone-map__street"
-          fill="none"
-          stroke="#e7ddd3"
-          stroke-width="7"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          d="m172 9-14 40 34 31-15 47"
-        />
-        <path
-          class="zone-map__street"
-          fill="none"
-          stroke="#e7ddd3"
-          stroke-width="7"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          d="m251 43-34 25 20 34-23 39"
-        />
-        <path
-          class="zone-map__route-base"
-          fill="rgba(214, 95, 11, 0.055)"
-          stroke="rgba(214, 95, 11, 0.24)"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          d="M53 88C36 63 58 39 91 44c21-31 57-26 70 2 32-7 54 14 42 39 18 24-1 48-31 43-21 25-57 18-68-5-29 9-53-5-51-35Z"
-        />
-        <path
-          class="zone-map__trace"
-          pathLength="100"
-          fill="none"
-          stroke="#d65f0b"
-          stroke-dasharray="24 76"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="3"
-          d="M53 88C36 63 58 39 91 44c21-31 57-26 70 2 32-7 54 14 42 39 18 24-1 48-31 43-21 25-57 18-68-5-29 9-53-5-51-35Z"
-        />
-        <circle
-          class="zone-map__location-halo"
-          fill="rgba(214, 95, 11, 0.16)"
-          cx="113"
-          cy="79"
-          r="13"
-        />
-        <circle fill="#d65f0b" stroke="#fffdfa" stroke-width="2" cx="113" cy="79" r="5" />
-        <circle fill="#54746c" cx="225" cy="39" r="3" />
-        <circle fill="#c9b29c" cx="33" cy="50" r="2.5" />
-      </svg>
+      <p class="zone-map-note">Données d’observation réelles uniquement</p>
     </header>
 
     <form class="analytics-filters" [formGroup]="filterForm" (ngSubmit)="loadAnalytics()">
@@ -142,9 +66,17 @@
     }
   </section>
 
+  <nav class="analytics-tabs" aria-label="Espaces Mobilité & IA">
+    <a routerLink="/mobilite-ia/carte" [class.active]="activeSection() === 'carte'">Carte &amp; zones</a>
+    <a routerLink="/mobilite-ia/pulse" [class.active]="activeSection() === 'pulse'">Mobility Pulse</a>
+    <a routerLink="/mobilite-ia/quotas" [class.active]="activeSection() === 'quotas'">Quotas</a>
+    <a routerLink="/mobilite-ia/ia" [class.active]="activeSection() === 'ia'">Intelligence artificielle</a>
+  </nav>
+
   @if (concentrationAlert(); as alert) {
     <article
       class="concentration-alert"
+      [hidden]="!isVisible('pulse')"
       [class.concentration-alert--warning]="alert.level === 'warning'"
       [class.concentration-alert--critical]="alert.level === 'critical'"
       role="status"
@@ -161,7 +93,7 @@
   }
 
   <div class="analytics-panels__grid">
-    <article class="analytics-card">
+    <article class="analytics-card" [hidden]="!isVisible('pulse')">
       <h3>Parc dans la période</h3>
       @if (overviewLoading()) {
         <p role="status">Chargement des indicateurs…</p>
@@ -182,7 +114,7 @@
       }
     </article>
 
-    <article class="analytics-card">
+    <article class="analytics-card" [hidden]="!isVisible('pulse')">
       <h3>Conducteurs dans la période</h3>
       @if (driversLoading()) {
         <p role="status">Chargement des conducteurs…</p>
@@ -204,7 +136,7 @@
       }
     </article>
 
-    <article class="analytics-card">
+    <article class="analytics-card" [hidden]="!isVisible('pulse')">
       <h3>Comptages de trafic</h3>
       @if (trafficLoading()) {
         <p role="status">Chargement des comptages…</p>
@@ -226,7 +158,7 @@
       }
     </article>
 
-    <article class="analytics-card analytics-card--wide">
+    <article class="analytics-card analytics-card--wide" [hidden]="!isVisible('carte')">
       <h3>Points de heatmap</h3>
       @if (heatmapLoading()) {
         <p role="status">Chargement des points…</p>
@@ -265,7 +197,7 @@
       }
     </article>
 
-    <article class="analytics-card">
+    <article class="analytics-card" [hidden]="!isVisible('quotas')">
       <h3>Simulateur de quota</h3>
       <p>
         Comparez un quota au parc actif
@@ -297,7 +229,7 @@
       }
     </article>
 
-    <article class="analytics-card">
+    <article class="analytics-card" [hidden]="!isVisible('ia')">
       <div class="decision-card__head">
         <div>
           <h3>Aide à la décision &amp; IA</h3>
@@ -347,6 +279,7 @@
           }
         </div>
       }
+      <a class="assistant-link" routerLink="/assistance">Poser une question à MobiAssistant</a>
     </article>
   </div>
 </section>

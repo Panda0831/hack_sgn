@@ -5,7 +5,7 @@ import { authTokenInterceptor } from './core/auth/auth-token.interceptor';
 import { routes } from './app.routes';
 import { App } from './app';
 import { AnalyticsPanels } from './features/dashboard/analytics-panels/analytics-panels';
-import { adminGuard } from './core/auth/admin.guard';
+import { municipalWorkspaceGuard } from './core/auth/municipal-workspace.guard';
 
 describe('App', () => {
   beforeEach(async () => {
@@ -24,17 +24,19 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('router-outlet')).toBeTruthy();
   });
 
-  it('loads the analytics page from the admin-protected shell route', async () => {
+  it('loads Mobility & AI in the municipal workspace and preserves the old analyses URL', async () => {
     const adminShell = routes.find((route) => route.path === '');
-    const analysesRoute = adminShell?.children?.find((route) => route.path === 'analyses');
+    const analyticsRoute = adminShell?.children?.find((route) => route.path === 'mobilite-ia');
+    const analysesAlias = adminShell?.children?.find((route) => route.path === 'analyses');
 
-    expect(adminShell?.canActivate).toEqual([adminGuard]);
-    expect(analysesRoute?.title).toBe('Analyses | Mobi’501');
-    expect(analysesRoute?.loadComponent).toBeDefined();
-    if (!analysesRoute?.loadComponent) {
-      throw new Error('La route Analyses doit charger son composant.');
+    expect(adminShell?.canActivate).toEqual([municipalWorkspaceGuard]);
+    expect(analyticsRoute?.title).toBe('Mobilité & IA | Mobi’501');
+    expect(analyticsRoute?.loadComponent).toBeDefined();
+    expect(analysesAlias?.redirectTo).toBe('mobilite-ia');
+    if (!analyticsRoute?.loadComponent) {
+      throw new Error('La route Mobilité & IA doit charger son composant.');
     }
 
-    await expect(analysesRoute.loadComponent()).resolves.toBe(AnalyticsPanels);
+    await expect(analyticsRoute.loadComponent()).resolves.toBe(AnalyticsPanels);
   });
 });

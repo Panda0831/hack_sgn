@@ -1,6 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 import { AnalyticsApiService } from '../../../core/analytics/analytics-api.service';
 import {
@@ -28,14 +30,18 @@ export interface ConcentrationAlert {
   note: string;
 }
 
+type AnalyticsSection = 'overview' | 'carte' | 'pulse' | 'quotas' | 'ia';
+
 @Component({
   selector: 'app-analytics-panels',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, RouterLink],
   templateUrl: './analytics-panels.html',
   styleUrl: './analytics-panels.css',
 })
 export class AnalyticsPanels {
   private readonly api = inject(AnalyticsApiService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
   private overviewRequestId = 0;
   private driversRequestId = 0;
   private trafficRequestId = 0;
@@ -75,6 +81,7 @@ export class AnalyticsPanels {
     from: '2026-12-01',
     to: '2026-12-04',
   });
+  protected readonly activeSection = signal<AnalyticsSection>('overview');
   protected readonly activeZone = signal<string | undefined>(undefined);
   protected readonly thresholdValue = signal(200);
   protected readonly thresholdBasis = signal<ThresholdBasis>('traffic');
@@ -194,7 +201,20 @@ export class AnalyticsPanels {
   });
 
   constructor() {
+    this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const section = params.get('section');
+      const allowedSections: AnalyticsSection[] = ['carte', 'pulse', 'quotas', 'ia'];
+      this.activeSection.set(
+        allowedSections.includes(section as AnalyticsSection)
+          ? (section as AnalyticsSection)
+          : 'overview',
+      );
+    });
     this.loadAnalytics();
+  }
+
+  protected isVisible(section: Exclude<AnalyticsSection, 'overview'>): boolean {
+    return this.activeSection() === 'overview' || this.activeSection() === section;
   }
 
   protected loadAnalytics(): void {

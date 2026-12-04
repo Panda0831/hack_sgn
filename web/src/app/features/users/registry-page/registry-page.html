@@ -3,10 +3,15 @@
     <div>
       <p>Administration</p>
       <nav aria-label="Fil d’Ariane">
-        <a routerLink="/dashboard">Administration</a><span>/</span><strong>Registre</strong>
+        <a routerLink="/dashboard">Administration</a><span>/</span>
+        <strong>{{ reportsOnly ? 'Signalements' : 'Registre' }}</strong>
       </nav>
-      <h1>Registre municipal</h1>
-      <p>Consultez les dossiers, les documents et les affectations du registre.</p>
+      <h1>{{ reportsOnly ? 'Signalements administratifs' : 'Registre municipal' }}</h1>
+      <p>
+        {{ reportsOnly
+          ? 'Traitez les signalements transmis par les agents de contrôle.'
+          : 'Consultez les dossiers, les documents et les affectations du registre.' }}
+      </p>
     </div>
   </header>
 
@@ -19,6 +24,7 @@
     <p class="notice-banner" role="status">{{ notice() }}</p>
   }
 
+  @if (!reportsOnly) {
   <nav class="tabs" aria-label="Sections du registre">
     <button type="button" [class.active]="activeTab() === 'owners'" (click)="setTab('owners')">
       Propriétaires <span>{{ owners().length }}</span>
@@ -43,17 +49,8 @@
     >
       Affectations <span>{{ assignments().length }}</span>
     </button>
-    <button
-      type="button"
-      [class.active]="activeTab() === 'issued-documents'"
-      (click)="setTab('issued-documents')"
-    >
-      Titres officiels <span>{{ issuedDocuments().length }}</span>
-    </button>
-    <button type="button" [class.active]="activeTab() === 'reports'" (click)="setTab('reports')">
-      Signalements <span>{{ reports().length }}</span>
-    </button>
   </nav>
+  }
 
   <section class="panel" [attr.aria-busy]="loading()">
     <div class="list-tools">
@@ -78,12 +75,6 @@
             <option value="IN_REVIEW">Pris en charge</option>
             <option value="CONFIRMED">Confirmé</option>
             <option value="CLASSIFIED">Classé sans suite</option>
-          } @else if (activeTab() === 'issued-documents') {
-            <option value="PENDING_GENERATION">Génération en cours</option>
-            <option value="ISSUED">Délivré</option>
-            <option value="EXPIRED">Expiré</option>
-            <option value="REVOKED">Révoqué</option>
-            <option value="GENERATION_FAILED">Échec de génération</option>
           } @else {
             <option value="PENDING">En attente</option>
             <option value="ACTIVE">Actif</option>
@@ -115,11 +106,6 @@
       @if (canManage() && activeTab() === 'documents') {
         <button class="primary-button" type="button" (click)="openUploadForm()">
           Ajouter un document
-        </button>
-      }
-      @if (canManage() && activeTab() === 'issued-documents') {
-        <button class="primary-button" type="button" (click)="openIssuedDocumentForm()">
-          Émettre un titre
         </button>
       }
     </div>
@@ -228,7 +214,7 @@
                       >
                         Refuser
                       </button>
-                    } @else if (canIssueQr() && driver.status === 'ACTIVE') {
+                    } @else if (canManageQr() && driver.status === 'ACTIVE') {
                       <button type="button" (click)="openDetail('driver', driver.id)">
                         Gérer le QR
                       </button>
@@ -300,7 +286,7 @@
                       >
                         Refuser
                       </button>
-                    } @else if (canIssueQr() && vehicle.status === 'ACTIVE') {
+                    } @else if (canManageQr() && vehicle.status === 'ACTIVE') {
                       <button type="button" (click)="openDetail('vehicle', vehicle.id)">
                         Gérer le QR
                       </button>
@@ -434,76 +420,6 @@
               <tr>
                 <td colspan="6">
                   <div class="empty">Aucune affectation ne correspond à ces critères.</div>
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
-    } @else if (activeTab() === 'issued-documents') {
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Titre</th>
-              <th>Bénéficiaire / véhicule</th>
-              <th>Échéance</th>
-              <th>Statut</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (document of visibleIssuedDocuments(); track document.id) {
-              <tr>
-                <td>
-                  <strong>{{ document.reference_number }}</strong>
-                  <small>{{ issuedDocumentLabel(document.document_type) }}</small>
-                </td>
-                <td>
-                  {{ document.driver_id ? 'Chauffeur' : 'Véhicule' }}
-                  <small>{{ document.driver_id ?? document.vehicle_id }}</small>
-                </td>
-                <td>{{ document.expires_at ? date(document.expires_at) : 'Sans échéance' }}</td>
-                <td>
-                  <span class="status" [class.pending]="document.status !== 'ISSUED'">
-                    {{ statusLabel(document.status) }}{{ document.is_demo ? ' · spécimen' : '' }}
-                  </span>
-                </td>
-                <td>
-                  <div class="actions">
-                    @if (document.download_available) {
-                      <button
-                        type="button"
-                        (click)="downloadIssuedDocument(document)"
-                        [disabled]="pendingId() === 'download-' + document.id"
-                      >
-                        Télécharger
-                      </button>
-                    }
-                    @if (document.status === 'ISSUED') {
-                      <button
-                        type="button"
-                        (click)="renewIssuedDocument(document)"
-                        [disabled]="pendingId() === document.id"
-                      >
-                        Renouveler
-                      </button>
-                      <button
-                        class="danger"
-                        type="button"
-                        (click)="revokeIssuedDocument(document)"
-                        [disabled]="pendingId() === document.id"
-                      >
-                        Révoquer
-                      </button>
-                    }
-                  </div>
-                </td>
-              </tr>
-            } @empty {
-              <tr>
-                <td colspan="5">
-                  <div class="empty">Aucun titre officiel pour ces critères.</div>
                 </td>
               </tr>
             }
@@ -651,7 +567,7 @@
           } @else {
             <p class="dialog-message">Aucun élément lié retourné par les API disponibles.</p>
           }
-          @if ((data.kind === 'vehicle' || data.kind === 'driver') && canIssueQr()) {
+          @if ((data.kind === 'vehicle' || data.kind === 'driver') && canManageQr()) {
             <section class="qr-panel" aria-label="Gestion du QR">
               <h3>QR Code</h3>
               @if (qrLoading()) {
@@ -670,14 +586,17 @@
                       <span>{{ data.kind === 'driver' ? 'CHAUFFEUR ENREGISTRÉ' : 'VÉHICULE ENREGISTRÉ' }}</span>
                       <small>Scannez pour vérifier le statut actuel</small>
                     </div>
-                    @if (data.kind === 'driver') {
-                      <img class="qr-print-photo" [src]="qrPhotoUrl(qr.token)" alt="Photo du chauffeur" />
-                    }
                     <img class="qr-print-image" [src]="imageUrl" alt="QR de vérification" />
                   </article>
-                  <button class="primary-button" type="button" (click)="printQr()">
-                    Imprimer {{ data.kind === 'driver' ? 'le badge chauffeur' : 'l’autocollant véhicule' }}
-                  </button>
+                  @if (data.kind === 'driver') {
+                    <p class="dialog-message" role="status">
+                      QR chauffeur disponible. Le PDF de badge n’est pas encore exposé par l’API.
+                    </p>
+                  } @else {
+                    <button class="primary-button" type="button" (click)="printQr()">
+                      Imprimer l’autocollant véhicule
+                    </button>
+                  }
                   <a class="qr-download" [href]="imageUrl" [download]="qrFileName(qr)">
                     Télécharger le QR SVG
                   </a>
@@ -692,11 +611,7 @@
                 </button>
               } @else {
                 <p>Aucun QR actif pour ce dossier.</p>
-                @if (canIssueDetailQr()) {
-                  <button class="primary-button" type="button" (click)="issueDetailQr()">
-                    Émettre le QR
-                  </button>
-                }
+                <p class="dialog-message">Le QR est généré par le backend lors de l’approbation du dossier.</p>
               }
             </section>
           }
@@ -736,6 +651,9 @@
               required
               (change)="setPersonPhoto($event)"
           /></label>
+          <p class="registry-note">
+            Cette API crée le dossier administratif uniquement. La création d’un compte de connexion n’est pas disponible.
+          </p>
           <div class="dialog-actions">
             <button type="button" (click)="closePersonForms()">Annuler</button>
             <button
@@ -782,6 +700,9 @@
               required
               (change)="setPersonPhoto($event)"
           /></label>
+          <p class="registry-note">
+            Cette API crée le dossier administratif uniquement. La création d’un compte de connexion n’est pas disponible.
+          </p>
           <div class="dialog-actions">
             <button type="button" (click)="closePersonForms()">Annuler</button>
             <button
@@ -990,11 +911,15 @@
           </label>
           <label
             >Type de document<select [value]="uploadType()" (change)="setUploadType($event)">
-              @for (type of documentTypes; track type.value) {
+              @for (type of uploadDocumentTypes(); track type.value) {
                 <option [value]="type.value">{{ type.label }}</option>
               }
             </select></label
           >
+          <p class="registry-note">
+            Les justificatifs proposés suivent les règles de conformité actuellement exposées par le backend.
+            Certificat de capacité et autorisation d’exploitation : téléversement uniquement.
+          </p>
           <label
             >Date d’expiration<input
               type="date"
@@ -1011,88 +936,6 @@
               [disabled]="pendingId() === 'new-document' || !selectedFile()"
             >
               Ajouter au registre
-            </button>
-          </div>
-        </form>
-      </section>
-    </div>
-  }
-
-  @if (issuedDocumentFormOpen()) {
-    <div class="dialog-backdrop" (click)="closeIssuedDocumentForm()">
-      <section
-        class="dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="issued-document-title"
-        (click)="$event.stopPropagation()"
-      >
-        <header class="dialog-heading">
-          <div>
-            <p>F14 · Titres officiels</p>
-            <h2 id="issued-document-title">Émettre un titre</h2>
-          </div>
-          <button
-            class="close-button"
-            type="button"
-            aria-label="Fermer"
-            (click)="closeIssuedDocumentForm()"
-          >
-            ×
-          </button>
-        </header>
-        <form class="dialog-form" (submit)="$event.preventDefault(); issueIssuedDocument()">
-          <label
-            >Type de titre
-            <select [value]="issuedDocumentType()" (change)="setIssuedDocumentType($event)">
-              <option value="CAPACITY_CERTIFICATE">Certificat de capacité</option>
-              <option value="OPERATING_AUTHORIZATION">Autorisation d’exploitation</option>
-            </select>
-          </label>
-          <label
-            >{{
-              issuedDocumentType() === 'CAPACITY_CERTIFICATE'
-                ? 'Chauffeur'
-                : 'Tuk-tuk ou cyclo-pousse'
-            }}
-            <select
-              required
-              [value]="issuedDocumentTargetId()"
-              (change)="setIssuedDocumentTarget($event)"
-            >
-              <option value="">Sélectionner un dossier actif</option>
-              @if (issuedDocumentType() === 'CAPACITY_CERTIFICATE') {
-                @for (driver of drivers(); track driver.id) {
-                  @if (driver.status === 'ACTIVE') {
-                    <option [value]="driver.id">
-                      {{ fullName(driver.first_name, driver.last_name) }}
-                    </option>
-                  }
-                }
-              } @else {
-                @for (vehicle of vehicles(); track vehicle.id) {
-                  @if (vehicle.status === 'ACTIVE') {
-                    <option [value]="vehicle.id">
-                      {{ vehicle.registration_number }} ·
-                      {{ vehicle.type === 'TUK_TUK' ? 'Tuk-tuk' : 'Cyclo-pousse' }}
-                    </option>
-                  }
-                }
-              }
-            </select>
-          </label>
-          <p class="registry-note">
-            L’émission nécessite un modèle municipal approuvé. La génération PDF se poursuit en
-            arrière-plan.
-          </p>
-          <div class="dialog-actions">
-            <button type="button" (click)="closeIssuedDocumentForm()">Annuler</button>
-            <button
-              class="primary-button"
-              type="submit"
-              [disabled]="!issuedDocumentTargetId() || pendingId() === 'issue-official-document'"
-            >
-              Transmettre
             </button>
           </div>
         </form>

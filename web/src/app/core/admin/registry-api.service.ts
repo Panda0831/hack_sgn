@@ -1,4 +1,4 @@
-import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { defer, EMPTY, expand, Observable, reduce } from 'rxjs';
 import {
@@ -8,7 +8,6 @@ import {
   DriverProfile,
   Inspection,
   IssuedDocument,
-  OfficialDocumentType,
   OwnerProfile,
   PublicQRVerification,
   QRCode,
@@ -172,36 +171,6 @@ export class RegistryApiService {
     return this.all<AuthorityReport>('authority-reports');
   }
 
-  issueIssuedDocument(
-    documentType: OfficialDocumentType,
-    targetId: string,
-    idempotencyKey: string,
-  ): Observable<IssuedDocument> {
-    const target =
-      documentType === 'CAPACITY_CERTIFICATE' ? { driver_id: targetId } : { vehicle_id: targetId };
-    return this.http.post<IssuedDocument>(
-      `${API}/issued-documents/issue/`,
-      { document_type: documentType, ...target },
-      { headers: new HttpHeaders({ 'Idempotency-Key': idempotencyKey }) },
-    );
-  }
-
-  downloadIssuedDocument(id: string): Observable<Blob> {
-    return this.http.get(`${API}/issued-documents/${id}/download/`, { responseType: 'blob' });
-  }
-
-  revokeIssuedDocument(id: string, reason: string): Observable<IssuedDocument> {
-    return this.http.post<IssuedDocument>(`${API}/issued-documents/${id}/revoke/`, { reason });
-  }
-
-  renewIssuedDocument(id: string, idempotencyKey: string): Observable<IssuedDocument> {
-    return this.http.post<IssuedDocument>(
-      `${API}/issued-documents/${id}/renew/`,
-      {},
-      { headers: new HttpHeaders({ 'Idempotency-Key': idempotencyKey }) },
-    );
-  }
-
   takeAuthorityReport(id: string): Observable<AuthorityReport> {
     return this.http.post<AuthorityReport>(`${API}/authority-reports/${id}/take/`, {});
   }
@@ -268,14 +237,6 @@ export class RegistryApiService {
       decision,
       reason,
     });
-  }
-
-  issueVehicleQr(id: string): Observable<QRCode> {
-    return this.http.post<QRCode>(`${API}/vehicles/${id}/qr/`, {});
-  }
-
-  issueDriverQr(id: string): Observable<QRCode> {
-    return this.http.post<QRCode>(`${API}/drivers/${id}/qr/`, {});
   }
 
   revokeQr(id: string, reason: string): Observable<{ id: string; revoked_at: string }> {

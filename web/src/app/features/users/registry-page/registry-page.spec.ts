@@ -1,12 +1,11 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, provideRouter } from '@angular/router';
 import { of } from 'rxjs';
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import { RegistryApiService } from '../../../core/admin/registry-api.service';
 import { AuthSessionService } from '../../../core/auth/auth-session.service';
 import {
   AuthorityReport,
-  IssuedDocument,
   OwnerProfile,
   QRCode,
   Vehicle,
@@ -14,6 +13,8 @@ import {
 import { RegistryPage } from './registry-page';
 
 describe('RegistryPage', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   const owners: OwnerProfile[] = Array.from({ length: 25 }, (_, index) => ({
     id: `owner-${index + 1}`,
     user_id: `user-${index + 1}`,
@@ -62,40 +63,23 @@ describe('RegistryPage', () => {
     created_at: '2026-12-04T10:00:00Z',
     updated_at: '2026-12-04T10:00:00Z',
   };
-  const officialDocument: IssuedDocument = {
-    id: 'issued-1',
-    reference_number: 'DEMO-CC-001',
-    document_type: 'CAPACITY_CERTIFICATE',
-    driver_id: 'driver-1',
-    vehicle_id: null,
-    status: 'PENDING_GENERATION',
-    approved_at: '2026-12-04T10:00:00Z',
-    issued_at: null,
-    expires_at: null,
-    template_version: 'demo-v1',
-    is_demo: true,
-    is_valid: false,
-    download_available: false,
-  };
   const api = {
     owners: vi.fn(() => of(owners)),
     drivers: vi.fn(() => of([])),
     vehicles: vi.fn(() => of([] as Vehicle[])),
     documents: vi.fn(() => of([])),
     assignments: vi.fn(() => of([])),
-    issuedDocuments: vi.fn(() => of([] as IssuedDocument[])),
     authorityReports: vi.fn(() => of([] as AuthorityReport[])),
     takeAuthorityReport: vi.fn(() => of(report)),
     decideAuthorityReport: vi.fn(() => of({ ...report, status: 'CONFIRMED' as const })),
-    issueIssuedDocument: vi.fn(() => of(officialDocument)),
     validateOwner: vi.fn(() => of(owners[0])),
     validateDriver: vi.fn(() => of(null)),
     validateVehicle: vi.fn(() => of(null)),
     validateDocument: vi.fn(() => of(null)),
-    issueVehicleQr: vi.fn(() => of(null)),
-    issueDriverQr: vi.fn(() => of(null)),
     vehicleQr: vi.fn(() => of(activeVehicleQr)),
     driverQr: vi.fn(() => of(null)),
+    vehicleQrImage: vi.fn(() => of(new Blob(['<svg />'], { type: 'image/svg+xml' }))),
+    driverQrImage: vi.fn(() => of(new Blob(['<svg />'], { type: 'image/svg+xml' }))),
     revokeQr: vi.fn(() => of(null)),
     owner: vi.fn(() => of(owners[0])),
     driver: vi.fn(() => of(null)),
@@ -108,11 +92,15 @@ describe('RegistryPage', () => {
   };
   let fixture: ComponentFixture<RegistryPage>;
 
-  async function createPage(role: string): Promise<void> {
+  async function createPage(role: string, reportsOnly = false): Promise<void> {
     await TestBed.configureTestingModule({
       imports: [RegistryPage],
       providers: [
         provideRouter([]),
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { data: reportsOnly ? { registryMode: 'reports' } : {} } },
+        },
         { provide: RegistryApiService, useValue: api },
         { provide: AuthSessionService, useValue: { account: { role } } },
       ],
@@ -157,6 +145,13 @@ describe('RegistryPage', () => {
 
   it('renders a scannable QR image for an active cyclo-pousse', async () => {
     api.vehicles.mockReturnValueOnce(of([activeVehicle]));
+    const NativeURL = globalThis.URL;
+    class URLWithBlobMethods extends NativeURL {}
+    Object.defineProperties(URLWithBlobMethods, {
+      createObjectURL: { value: vi.fn(() => 'blob:qr-image') },
+      revokeObjectURL: { value: vi.fn() },
+    });
+    vi.stubGlobal('URL', URLWithBlobMethods);
     await createPage('ADMIN');
     const buttons = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'));
     buttons.find((button) => button.textContent?.includes('Véhicules'))?.click();
@@ -169,35 +164,31 @@ describe('RegistryPage', () => {
     fixture.detectChanges();
 
     const image = (fixture.nativeElement as HTMLElement).querySelector(
-      '.qr-image',
+      '.qr-print-image',
     ) as HTMLImageElement;
     expect(image).toBeTruthy();
-    expect(image.src).toMatch(/^data:image\/svg\+xml;charset=utf-8,/);
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('sans donnée personnelle');
+    expect(image.src).toBe('blob:qr-image');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Le jeton reste masqué.');
   });
 
-  it('requires and submits a reason for the human report decision', async () => {
+  it('moves reports to their standalone view and preserves human decisions', async () => {
     api.authorityReports.mockReturnValueOnce(of([report]));
-    await createPage('ADMIN');
-    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
-      .find((button) => button.textContent?.includes('Signalements'))
-      ?.click();
+    await createPage('ADMIN', true);
     fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
-      'Le document présenté semble altéré.',
-    );
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('Signalements administratifs');
+    expect(element.textContent).toContain('Le document présenté semble altéré.');
+    expect(element.querySelector('.tabs')).toBeNull();
 
-    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+    Array.from(element.querySelectorAll('button'))
       .find((button) => button.textContent?.trim() === 'Décider')
       ?.click();
     fixture.detectChanges();
-    const reason = (fixture.nativeElement as HTMLElement).querySelector(
-      'textarea',
-    ) as HTMLTextAreaElement;
+    const reason = element.querySelector('textarea') as HTMLTextAreaElement;
     reason.value = 'Contrôle des éléments effectué.';
     reason.dispatchEvent(new Event('input'));
     fixture.detectChanges();
-    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+    Array.from(element.querySelectorAll('button'))
       .find((button) => button.textContent?.trim() === 'Confirmer')
       ?.click();
     fixture.detectChanges();
@@ -207,22 +198,48 @@ describe('RegistryPage', () => {
       'CONFIRM',
       'Contrôle des éléments effectué.',
     );
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
-      'Le signalement a été confirmé.',
-    );
+    expect(element.textContent).toContain('Le signalement a été confirmé.');
   });
 
-  it('lists pending official documents and clearly marks a demo specimen', async () => {
-    api.issuedDocuments.mockReturnValueOnce(of([officialDocument]));
+  it('does not expose certificate or authorization generation actions', async () => {
     await createPage('ADMIN');
-    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
-      .find((button) => button.textContent?.includes('Titres officiels'))
+    const content = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(content).not.toContain('Titres officiels');
+    expect(content).not.toContain('Émettre un titre');
+    expect(content).not.toContain('Renouveler');
+  });
+
+  it('keeps signalements out of the registry tab navigation', async () => {
+    await createPage('ADMIN');
+    const tabs = (fixture.nativeElement as HTMLElement).querySelector('.tabs')?.textContent ?? '';
+    expect(tabs).not.toContain('Signalements');
+  });
+
+  it('limits document upload types to the selected vehicle type', async () => {
+    api.vehicles.mockReturnValueOnce(of([activeVehicle]));
+    await createPage('ADMIN');
+    const element = fixture.nativeElement as HTMLElement;
+    Array.from(element.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Documents'))
+      ?.click();
+    fixture.detectChanges();
+    Array.from(element.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Ajouter un document'))
       ?.click();
     fixture.detectChanges();
 
-    const content = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(content).toContain('DEMO-CC-001');
-    expect(content).toContain('Génération en cours');
-    expect(content).toContain('spécimen');
+    const target = Array.from(element.querySelectorAll('label'))
+      .find((label) => label.textContent?.includes('Cible'))
+      ?.querySelector('select') as HTMLSelectElement;
+    target.value = activeVehicle.id;
+    target.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    const types = Array.from(element.querySelectorAll('label'))
+      .find((label) => label.textContent?.includes('Type de document'))
+      ?.querySelector('select') as HTMLSelectElement;
+    const values = Array.from(types.options).map((option) => option.value);
+    expect(values).toContain('VIGNETTE');
+    expect(values).not.toContain('PATENTE');
   });
 });

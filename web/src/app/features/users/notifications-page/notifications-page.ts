@@ -39,7 +39,12 @@ export class NotificationsPage {
     if (item.read_at || this.pendingId()) return;
     this.pendingId.set(item.id);
     this.api.read(item.id).pipe(finalize(() => this.pendingId.set(null))).subscribe({
-      next: (updated) => this.notifications.update((items) => items.map((value) => value.id === updated.id ? updated : value)),
+      next: (updated) => {
+        this.notifications.update((items) =>
+          items.map((value) => (value.id === updated.id ? updated : value)),
+        );
+        this.api.refreshUnreadCount();
+      },
       error: () => this.error.set('Impossible de marquer cette notification comme lue.'),
     });
   }
@@ -47,7 +52,10 @@ export class NotificationsPage {
   protected readAll(): void {
     this.pendingId.set('all');
     this.api.readAll().pipe(finalize(() => this.pendingId.set(null))).subscribe({
-      next: () => this.load(),
+      next: () => {
+        this.load();
+        this.api.refreshUnreadCount();
+      },
       error: () => this.error.set('Impossible de marquer toutes les notifications comme lues.'),
     });
   }

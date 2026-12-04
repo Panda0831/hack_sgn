@@ -1,5 +1,5 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { inject, Injectable } from '@angular/core';
+import { inject, Injectable, signal } from '@angular/core';
 import { Observable } from 'rxjs';
 
 export interface NotificationItem {
@@ -21,6 +21,8 @@ export interface NotificationPage {
 @Injectable({ providedIn: 'root' })
 export class NotificationApiService {
   private readonly http = inject(HttpClient);
+  readonly unreadCountValue = signal<number | null>(null);
+  readonly unreadCountError = signal<string | null>(null);
 
   list(unread = false): Observable<NotificationPage> {
     let params = new HttpParams().set('page', '1').set('page_size', '100');
@@ -30,6 +32,19 @@ export class NotificationApiService {
 
   unreadCount(): Observable<{ count: number }> {
     return this.http.get<{ count: number }>('/api/v1/notifications/unread-count/');
+  }
+
+  refreshUnreadCount(): void {
+    this.unreadCount().subscribe({
+      next: ({ count }) => {
+        this.unreadCountValue.set(count);
+        this.unreadCountError.set(null);
+      },
+      error: () => {
+        this.unreadCountValue.set(null);
+        this.unreadCountError.set('Compteur de notifications indisponible.');
+      },
+    });
   }
 
   read(id: string): Observable<NotificationItem> {

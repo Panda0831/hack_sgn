@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { AnalyticsApiService } from '../../../core/analytics/analytics-api.service';
@@ -108,7 +109,7 @@ describe('AnalyticsPanels', () => {
 
     await TestBed.configureTestingModule({
       imports: [AnalyticsPanels],
-      providers: [{ provide: AnalyticsApiService, useValue: api }],
+      providers: [provideRouter([]), { provide: AnalyticsApiService, useValue: api }],
     }).compileComponents();
 
     fixture = TestBed.createComponent(AnalyticsPanels);
@@ -128,12 +129,11 @@ describe('AnalyticsPanels', () => {
     expect(content).toContain('Points de heatmap');
     expect(content).toContain('130 observations');
     expect(content).toContain('49.4000° long.');
-    expect(zoneCard.querySelector('#analytics-panels-title')?.textContent).toContain(
-      'Analyse par zone',
-    );
+    expect(zoneCard.querySelector('#analytics-panels-title')?.textContent).toContain('Mobilité & IA');
     expect(zoneCard.querySelector('.analytics-filters')).toBeTruthy();
-    expect(zoneCard.querySelector('.zone-map[aria-hidden="true"]')).toBeTruthy();
-    expect(zoneCard.querySelector('.zone-map__trace[pathLength="100"]')).toBeTruthy();
+    expect(zoneCard.textContent).toContain('Données d’observation réelles uniquement');
+    expect(fixture.nativeElement.querySelector('.analytics-tabs')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('a[href="/mobilite-ia/carte"]')).toBeTruthy();
     expect(content).toContain('Point chaud principal');
     expect(content).toContain('Concentration élevée à vérifier');
     expect(content).toContain('75 %');

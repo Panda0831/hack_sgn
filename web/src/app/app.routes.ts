@@ -42,11 +42,44 @@ export const routes: Routes = [
       },
       {
         path: 'analyses',
+        redirectTo: 'mobilite-ia',
         pathMatch: 'full',
-        title: 'Analyses | Mobi’501',
+      },
+      {
+        path: 'mobilite-ia/:section',
+        pathMatch: 'full',
+        title: 'Mobilité & IA | Mobi’501',
         loadComponent: () =>
           import('./features/dashboard/analytics-panels/analytics-panels').then(
             (component) => component.AnalyticsPanels,
+          ),
+      },
+      {
+        path: 'mobilite-ia',
+        pathMatch: 'full',
+        title: 'Mobilité & IA | Mobi’501',
+        loadComponent: () =>
+          import('./features/dashboard/analytics-panels/analytics-panels').then(
+            (component) => component.AnalyticsPanels,
+          ),
+      },
+      {
+        path: 'signalements',
+        pathMatch: 'full',
+        title: 'Signalements | Mobi’501',
+        data: { registryMode: 'reports' },
+        loadComponent: () =>
+          import('./features/users/registry-page/registry-page').then(
+            (component) => component.RegistryPage,
+          ),
+      },
+      {
+        path: 'conformite',
+        pathMatch: 'full',
+        title: 'Conformité | Mobi’501',
+        loadComponent: () =>
+          import('./features/users/compliance-page/compliance-page').then(
+            (component) => component.CompliancePage,
           ),
       },
       {

@@ -3,6 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, ActivatedRoute, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, startWith } from 'rxjs';
 import { AuthSessionService } from '../../../../core/auth/auth-session.service';
+import { NotificationApiService } from '../../../../core/admin/notification-api.service';
 
 @Component({
   selector: 'app-user-shell',
@@ -15,6 +16,7 @@ export class UserShell {
   private readonly route = inject(ActivatedRoute);
   private readonly session = inject(AuthSessionService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly notificationApi = inject(NotificationApiService);
 
   protected readonly account = this.session.account;
   protected readonly isAdmin = this.session.account?.role === 'ADMIN';
@@ -22,8 +24,9 @@ export class UserShell {
   private readonly sidebarPinned = signal(false);
   protected readonly sidebarExpanded = computed(() => this.sidebarHovered() || this.sidebarPinned());
   protected readonly mobileMenuOpen = signal(false);
-  protected readonly userMenuOpen = signal(true);
-  protected readonly selectedUserId = signal<string | null>(null);
+  protected readonly profileMenuOpen = signal(false);
+  protected readonly unreadCount = this.notificationApi.unreadCountValue;
+  protected readonly notificationCountError = this.notificationApi.unreadCountError;
   protected readonly searchTerm = signal('');
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -34,9 +37,7 @@ export class UserShell {
       startWith(null),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe(() => {
-      const usersRoute = this.route.firstChild;
-      const selectedRoute = usersRoute?.firstChild ?? usersRoute;
-      this.selectedUserId.set(selectedRoute?.snapshot?.paramMap.get('id') ?? null);
+      this.refreshUnreadCount();
     });
     this.destroyRef.onDestroy(() => {
       if (this.searchTimer) clearTimeout(this.searchTimer);
@@ -69,8 +70,16 @@ export class UserShell {
     }
   }
 
-  protected toggleUserMenu(): void {
-    this.userMenuOpen.update((open) => !open);
+  protected toggleProfileMenu(): void {
+    this.profileMenuOpen.update((open) => !open);
+  }
+
+  protected closeProfileMenu(): void {
+    this.profileMenuOpen.set(false);
+  }
+
+  protected refreshUnreadCount(): void {
+    this.notificationApi.refreshUnreadCount();
   }
 
   protected setSearch(event: Event): void {

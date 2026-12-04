@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { RouterLink } from '@angular/router';
 import { catchError, forkJoin, finalize, Observable, of } from 'rxjs';
 import { AuthSessionService } from '../../../core/auth/auth-session.service';
@@ -9,16 +10,13 @@ import {
   AuthorityReport,
   DocumentType,
   DriverProfile,
-  IssuedDocument,
-  OfficialDocumentType,
   OwnerProfile,
   QRCode,
   RegistryDocument,
   Vehicle,
 } from '../../../core/admin/registry-api.models';
 
-type RegistryTab =
-  'owners' | 'drivers' | 'vehicles' | 'documents' | 'assignments' | 'issued-documents' | 'reports';
+type RegistryTab = 'owners' | 'drivers' | 'vehicles' | 'documents' | 'assignments' | 'reports';
 type DetailKind = 'owner' | 'driver' | 'vehicle' | 'document' | 'assignment';
 interface RegistryDetail {
   kind: DetailKind;
@@ -37,6 +35,7 @@ interface RegistryDetail {
 export class RegistryPage {
   private readonly api = inject(RegistryApiService);
   private readonly session = inject(AuthSessionService);
+  protected readonly reportsOnly = inject(ActivatedRoute).snapshot.data['registryMode'] === 'reports';
   private detailRequestId = 0;
   private qrRequestId = 0;
 
@@ -46,7 +45,6 @@ export class RegistryPage {
   protected readonly vehicles = signal<Vehicle[]>([]);
   protected readonly documents = signal<RegistryDocument[]>([]);
   protected readonly assignments = signal<Assignment[]>([]);
-  protected readonly issuedDocuments = signal<IssuedDocument[]>([]);
   protected readonly reports = signal<AuthorityReport[]>([]);
   protected readonly loading = signal(true);
   protected readonly pendingId = signal<string | null>(null);
@@ -82,19 +80,16 @@ export class RegistryPage {
   protected readonly selectedFile = signal<File | null>(null);
   protected readonly uploadTargetType = signal<'vehicle' | 'driver' | 'owner'>('vehicle');
   protected readonly uploadTargetId = signal('');
-  protected readonly uploadType = signal<DocumentType>('OPERATING_PERMIT');
+  protected readonly uploadType = signal<DocumentType>('OPERATING_AUTHORIZATION');
   protected readonly uploadExpiry = signal('');
   protected readonly assignmentVehicleId = signal('');
   protected readonly assignmentDriverId = signal('');
   protected readonly assignmentStartsAt = signal('');
-  protected readonly issuedDocumentFormOpen = signal(false);
-  protected readonly issuedDocumentType = signal<OfficialDocumentType>('CAPACITY_CERTIFICATE');
-  protected readonly issuedDocumentTargetId = signal('');
   protected readonly reportDecision = signal<AuthorityReport | null>(null);
   protected readonly reportDecisionReason = signal('');
   protected readonly canValidate = computed(() => this.session.account?.role === 'ADMIN');
   protected readonly canManage = this.canValidate;
-  protected readonly canIssueQr = this.canValidate;
+  protected readonly canManageQr = this.canValidate;
   protected readonly filteredOwners = computed(() =>
     this.filter(
       this.owners(),
@@ -131,21 +126,12 @@ export class RegistryPage {
   protected readonly visibleVehicles = computed(() => this.paginate(this.filteredVehicles()));
   protected readonly visibleDocuments = computed(() => this.paginate(this.filteredDocuments()));
   protected readonly visibleAssignments = computed(() => this.paginate(this.filteredAssignments()));
-  protected readonly filteredIssuedDocuments = computed(() =>
-    this.filter(
-      this.issuedDocuments(),
-      (document) => `${document.reference_number} ${document.document_type} ${document.id}`,
-    ),
-  );
   protected readonly filteredReports = computed(() =>
     this.filter(
       this.reports(),
       (report) =>
         `${report.target_type} ${report.target_id} ${report.reason_code} ${report.description} ${report.reporter_id}`,
     ),
-  );
-  protected readonly visibleIssuedDocuments = computed(() =>
-    this.paginate(this.filteredIssuedDocuments()),
   );
   protected readonly visibleReports = computed(() => this.paginate(this.filteredReports()));
   protected readonly pageCount = computed(() =>
@@ -165,11 +151,39 @@ export class RegistryPage {
     { value: 'PROVISIONAL_LICENSE_2', label: 'Deuxième licence provisoire' },
     { value: 'CAPACITY_CERTIFICATE', label: 'Certificat de capacité' },
     { value: 'OPERATING_AUTHORIZATION', label: 'Autorisation d’exploitation' },
-    { value: 'OPERATING_PERMIT', label: 'Autorisation d’exploitation (legacy)' },
     { value: 'OTHER', label: 'Autre' },
   ];
+  protected readonly uploadDocumentTypes = computed(() => {
+    if (this.uploadTargetType() === 'vehicle') {
+      const selectedVehicle = this.vehicles().find((vehicle) => vehicle.id === this.uploadTargetId());
+      const requiredTypes: DocumentType[] =
+        selectedVehicle?.type === 'CYCLO_POUSSE'
+          ? ['VIGNETTE']
+          : [
+              'REGISTRATION_CARD',
+              'PATENTE',
+              'PURPLE_CARD',
+              'INSPECTION',
+              'CONFORMITY',
+              'INSURANCE',
+              'PROVISIONAL_LICENSE_1',
+              'PROVISIONAL_LICENSE_2',
+              'OPERATING_AUTHORIZATION',
+            ];
+      return this.documentTypes.filter(
+        (type) => requiredTypes.includes(type.value) || type.value === 'OTHER',
+      );
+    }
+
+    const requiredTypes: DocumentType[] =
+      this.uploadTargetType() === 'driver'
+        ? ['IDENTITY_CARD', 'CAPACITY_CERTIFICATE', 'DRIVER_LICENSE', 'OTHER']
+        : ['IDENTITY_CARD', 'OTHER'];
+    return this.documentTypes.filter((type) => requiredTypes.includes(type.value));
+  });
 
   constructor() {
+    if (this.reportsOnly) this.activeTab.set('reports');
     this.load();
   }
 
@@ -208,7 +222,6 @@ export class RegistryPage {
       vehicles: this.api.vehicles(),
       documents: this.api.documents(),
       assignments: this.api.assignments(),
-      issuedDocuments: this.api.issuedDocuments(),
       reports: this.api.authorityReports(),
     })
       .pipe(finalize(() => this.loading.set(false)))
@@ -219,7 +232,6 @@ export class RegistryPage {
           this.vehicles.set(result.vehicles);
           this.documents.set(result.documents);
           this.assignments.set(result.assignments);
-          this.issuedDocuments.set(result.issuedDocuments);
           this.reports.set(result.reports);
           this.currentPage.set(1);
         },
@@ -264,72 +276,9 @@ export class RegistryPage {
     this.run(document.id, this.api.validateDocument(document.id, decision, reason));
   }
 
-  protected issueVehicleQr(vehicle: Vehicle): void {
-    if (!this.canIssueQr()) return;
-    this.pendingId.set(vehicle.id);
-    this.api
-      .issueVehicleQr(vehicle.id)
-      .pipe(finalize(() => this.pendingId.set(null)))
-      .subscribe({
-        next: () => {
-          this.error.set(null);
-          this.notice.set('Le QR du véhicule a été émis.');
-          this.loadDetail('vehicle', vehicle.id);
-        },
-        error: (error: unknown) =>
-          this.error.set(this.errorMessage(error, 'Émission du QR véhicule impossible.')),
-      });
-  }
-
-  protected issueDriverQr(driver: DriverProfile): void {
-    if (!this.canIssueQr()) return;
-    this.pendingId.set(driver.id);
-    this.api
-      .issueDriverQr(driver.id)
-      .pipe(finalize(() => this.pendingId.set(null)))
-      .subscribe({
-        next: () => {
-          this.error.set(null);
-          this.notice.set('Le QR du chauffeur a été émis.');
-          this.loadDetail('driver', driver.id);
-        },
-        error: (error: unknown) =>
-          this.error.set(this.errorMessage(error, 'Émission du QR chauffeur impossible.')),
-      });
-  }
-
-  protected issueDetailQr(): void {
-    const current = this.detail();
-    if (!current) return;
-    if (current.kind === 'vehicle') {
-      const vehicle = this.vehicles().find((item) => item.id === current.id);
-      if (vehicle) this.issueVehicleQr(vehicle);
-    } else if (current.kind === 'driver') {
-      const driver = this.drivers().find((item) => item.id === current.id);
-      if (driver) this.issueDriverQr(driver);
-    }
-  }
-
-  protected canIssueDetailQr(): boolean {
-    const current = this.detail();
-    if (current?.kind === 'vehicle') {
-      return (
-        this.canIssueQr() &&
-        this.vehicles().some((vehicle) => vehicle.id === current.id && vehicle.status === 'ACTIVE')
-      );
-    }
-    if (current?.kind === 'driver') {
-      return (
-        this.canIssueQr() &&
-        this.drivers().some((driver) => driver.id === current.id && driver.status === 'ACTIVE')
-      );
-    }
-    return false;
-  }
-
   protected revokeActiveQr(): void {
     const qr = this.activeQr();
-    if (!qr || !this.canIssueQr()) return;
+    if (!qr || !this.canManageQr()) return;
     const reason = window.prompt('Motif de révocation du QR')?.trim();
     if (!reason || !window.confirm('Révoquer ce QR ? Cette action ne peut pas être annulée.'))
       return;
@@ -352,10 +301,6 @@ export class RegistryPage {
     document.body.classList.add('printing-qr');
     window.addEventListener('afterprint', () => document.body.classList.remove('printing-qr'), { once: true });
     window.print();
-  }
-
-  protected qrPhotoUrl(token: string): string {
-    return this.api.publicQrPhotoUrl(token);
   }
 
   protected fullName(firstName: string, lastName: string, fallback = 'Sans nom'): string {
@@ -604,58 +549,6 @@ export class RegistryPage {
       });
   }
 
-  protected openIssuedDocumentForm(): void {
-    this.issuedDocumentType.set('CAPACITY_CERTIFICATE');
-    this.issuedDocumentTargetId.set('');
-    this.issuedDocumentFormOpen.set(true);
-  }
-
-  protected closeIssuedDocumentForm(): void {
-    this.issuedDocumentFormOpen.set(false);
-    this.issuedDocumentTargetId.set('');
-  }
-
-  protected setIssuedDocumentType(event: Event): void {
-    this.issuedDocumentType.set((event.target as HTMLSelectElement).value as OfficialDocumentType);
-    this.issuedDocumentTargetId.set('');
-  }
-
-  protected setIssuedDocumentTarget(event: Event): void {
-    this.issuedDocumentTargetId.set((event.target as HTMLSelectElement).value);
-  }
-
-  protected issueIssuedDocument(): void {
-    const targetId = this.issuedDocumentTargetId();
-    if (!this.canManage() || !targetId) return;
-    const documentType = this.issuedDocumentType();
-    this.pendingId.set('issue-official-document');
-    this.api
-      .issueIssuedDocument(documentType, targetId, crypto.randomUUID())
-      .pipe(finalize(() => this.pendingId.set(null)))
-      .subscribe({
-        next: () => {
-          this.closeIssuedDocumentForm();
-          this.notice.set('La demande de génération du titre officiel a été transmise.');
-          this.load();
-        },
-        error: (error: unknown) =>
-          this.error.set(this.errorMessage(error, 'Émission du titre officiel impossible.')),
-      });
-  }
-
-  protected downloadIssuedDocument(document: IssuedDocument): void {
-    if (!this.canManage() || !document.download_available) return;
-    this.pendingId.set(`download-${document.id}`);
-    this.api
-      .downloadIssuedDocument(document.id)
-      .pipe(finalize(() => this.pendingId.set(null)))
-      .subscribe({
-        next: (file) => this.downloadBlob(file, `${document.reference_number}.pdf`),
-        error: (error: unknown) =>
-          this.error.set(this.errorMessage(error, 'Téléchargement du titre impossible.')),
-      });
-  }
-
   protected downloadRegistryDocument(document: RegistryDocument): void {
     if (!this.canManage()) return;
     this.pendingId.set(`document-file-${document.id}`);
@@ -670,41 +563,6 @@ export class RegistryPage {
         },
         error: (error: unknown) =>
           this.error.set(this.errorMessage(error, 'Téléchargement du justificatif impossible.')),
-      });
-  }
-
-  protected revokeIssuedDocument(document: IssuedDocument): void {
-    if (!this.canManage()) return;
-    const reason = window.prompt('Motif de révocation du titre')?.trim();
-    if (!reason || !window.confirm(`Révoquer le titre ${document.reference_number} ?`)) return;
-    this.pendingId.set(document.id);
-    this.api
-      .revokeIssuedDocument(document.id, reason)
-      .pipe(finalize(() => this.pendingId.set(null)))
-      .subscribe({
-        next: () => {
-          this.notice.set('Le titre a été révoqué.');
-          this.load();
-        },
-        error: (error: unknown) =>
-          this.error.set(this.errorMessage(error, 'Révocation du titre impossible.')),
-      });
-  }
-
-  protected renewIssuedDocument(document: IssuedDocument): void {
-    if (!this.canManage() || !window.confirm(`Renouveler le titre ${document.reference_number} ?`))
-      return;
-    this.pendingId.set(document.id);
-    this.api
-      .renewIssuedDocument(document.id, crypto.randomUUID())
-      .pipe(finalize(() => this.pendingId.set(null)))
-      .subscribe({
-        next: () => {
-          this.notice.set('La demande de renouvellement a été transmise.');
-          this.load();
-        },
-        error: (error: unknown) =>
-          this.error.set(this.errorMessage(error, 'Renouvellement du titre impossible.')),
       });
   }
 
@@ -761,12 +619,6 @@ export class RegistryPage {
         error: (error: unknown) =>
           this.error.set(this.errorMessage(error, 'Décision du signalement impossible.')),
       });
-  }
-
-  protected issuedDocumentLabel(type: OfficialDocumentType): string {
-    return type === 'CAPACITY_CERTIFICATE'
-      ? 'Certificat de capacité'
-      : 'Autorisation d’exploitation';
   }
 
   protected reportTargetLabel(type: AuthorityReport['target_type']): string {
@@ -835,7 +687,13 @@ export class RegistryPage {
   }
 
   protected submitDocument(): void {
-    if (!this.canManage() || !this.uploadTargetId() || !this.uploadExpiry() || !this.selectedFile())
+    if (
+      !this.canManage() ||
+      !this.uploadTargetId() ||
+      !this.uploadExpiry() ||
+      !this.selectedFile() ||
+      !this.uploadDocumentTypes().some((type) => type.value === this.uploadType())
+    )
       return;
     const target =
       this.uploadTargetType() === 'vehicle'
@@ -884,14 +742,19 @@ export class RegistryPage {
       (event.target as HTMLSelectElement).value as 'vehicle' | 'driver' | 'owner',
     );
     this.uploadTargetId.set('');
+    this.uploadType.set(this.uploadDocumentTypes()[0]?.value ?? 'OTHER');
   }
 
   protected setUploadTargetId(event: Event): void {
     this.uploadTargetId.set((event.target as HTMLSelectElement).value);
+    this.uploadType.set(this.uploadDocumentTypes()[0]?.value ?? 'OTHER');
   }
 
   protected setUploadType(event: Event): void {
-    this.uploadType.set((event.target as HTMLSelectElement).value as DocumentType);
+    const type = (event.target as HTMLSelectElement).value as DocumentType;
+    if (this.uploadDocumentTypes().some((item) => item.value === type)) {
+      this.uploadType.set(type);
+    }
   }
 
   protected setUploadExpiry(event: Event): void {
@@ -963,8 +826,6 @@ export class RegistryPage {
         return this.filteredDocuments().length;
       case 'assignments':
         return this.filteredAssignments().length;
-      case 'issued-documents':
-        return this.filteredIssuedDocuments().length;
       case 'reports':
         return this.filteredReports().length;
     }
