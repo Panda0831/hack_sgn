@@ -24,6 +24,7 @@ from apps.registry.models import (
     IssuedDocumentStatus,
     IssuedDocumentType,
     Owner,
+    ValidationAudit,
     Vehicle,
 )
 from apps.registry.permissions import RegistryPermission
@@ -45,6 +46,7 @@ from apps.registry.serializers import (
     AssignmentCreateSerializer,
     AssignmentSerializer,
     AssignmentUpdateSerializer,
+    DeactivationSerializer,
     DocumentCreateSerializer,
     DocumentSerializer,
     DocumentUpdateSerializer,
@@ -62,7 +64,11 @@ from apps.registry.serializers import (
     VehicleUpdateSerializer,
     VerifyIssuedDocumentSerializer,
 )
-from apps.registry.services import validate_registry_object, verify_issued_document
+from apps.registry.services import (
+    deactivate_registry_object,
+    validate_registry_object,
+    verify_issued_document,
+)
 
 READ_ROLES = (
     UserRole.OWNER,
@@ -119,9 +125,10 @@ class OwnerListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
     http_method_names = ["get", "post"]
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = (UserRole.OWNER,)
+    write_roles = MUNICIPAL_WRITE_ROLES
     read_serializer_class = OwnerSerializer
     pagination_class = StandardPagination
+    parser_classes = (MultiPartParser, FormParser, JSONParser)
 
     def get_queryset(self):
         return owners_for(self.request.user)
@@ -142,7 +149,7 @@ class OwnerListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
         tags=["registry"],
         request=OwnerCreateSerializer,
         responses={201: OwnerSerializer, **ERROR_RESPONSES},
-        description="Crée le profil propriétaire du compte courant.",
+        description="Crée un profil propriétaire municipal, avec ou sans compte de connexion.",
     )
     def post(self, request, *args, **kwargs):
         return super().post(request, *args, **kwargs)
@@ -151,9 +158,10 @@ class OwnerListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
 class OwnerDetailView(ReadOutputMixin, generics.RetrieveUpdateAPIView):
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = (UserRole.OWNER,)
+    write_roles = MUNICIPAL_WRITE_ROLES
     read_serializer_class = OwnerSerializer
     http_method_names = ["get", "patch"]
+    parser_classes = (MultiPartParser, FormParser, JSONParser)
 
     def get_queryset(self):
         if self.request.method in SAFE_METHODS:
@@ -200,13 +208,56 @@ class OwnerValidateView(APIView):
         return Response(OwnerSerializer(owner).data)
 
 
+class RegistryHistoryView(APIView):
+    permission_classes = (RegistryPermission,)
+    read_roles = (UserRole.MUNICIPAL_AGENT, UserRole.DECISION_MAKER, UserRole.ADMIN)
+    write_roles = ()
+    http_method_names = ["get"]
+    entity_type = None
+    model = None
+
+    def get(self, request, pk):
+        if not self.model.objects.filter(pk=pk).exists():
+            raise NotFound()
+        entries = ValidationAudit.objects.filter(
+            entity_type=self.entity_type,
+            entity_id=pk,
+        ).select_related("actor")
+        return Response([
+            {
+                "id": str(entry.pk),
+                "decision": entry.decision,
+                "reason": entry.reason,
+                "actor_id": str(entry.actor_id),
+                "created_at": entry.created_at,
+            }
+            for entry in entries
+        ])
+
+
+class OwnerHistoryView(RegistryHistoryView):
+    entity_type = "OWNER"
+    model = Owner
+
+
+class DriverHistoryView(RegistryHistoryView):
+    entity_type = "DRIVER"
+    model = Driver
+
+
+class VehicleHistoryView(RegistryHistoryView):
+    entity_type = "VEHICLE"
+    model = Vehicle
+
+
 class DriverListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
     http_method_names = ["get", "post"]
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = (UserRole.DRIVER,)
+    write_roles = MUNICIPAL_WRITE_ROLES
     read_serializer_class = DriverSerializer
     pagination_class = StandardPagination
+    parser_classes = (MultiPartParser, FormParser, JSONParser)
 
     def get_queryset(self):
         return drivers_for(self.request.user)
@@ -227,7 +278,7 @@ class DriverListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
         tags=["registry"],
         request=DriverCreateSerializer,
         responses={201: DriverSerializer, **ERROR_RESPONSES},
-        description="Crée le profil chauffeur du compte courant.",
+        description="Crée un profil chauffeur municipal, avec ou sans compte de connexion.",
     )
     def post(self, request, *args, **kwargs):
         return super().post(request, *args, **kwargs)
@@ -236,9 +287,10 @@ class DriverListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
 class DriverDetailView(ReadOutputMixin, generics.RetrieveUpdateAPIView):
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = (UserRole.DRIVER,)
+    write_roles = MUNICIPAL_WRITE_ROLES
     read_serializer_class = DriverSerializer
     http_method_names = ["get", "patch"]
+    parser_classes = (MultiPartParser, FormParser, JSONParser)
 
     def get_queryset(self):
         if self.request.method in SAFE_METHODS:
@@ -285,13 +337,52 @@ class DriverValidateView(APIView):
         return Response(DriverSerializer(driver).data)
 
 
+class OwnerDeactivateView(APIView):
+    permission_classes = (RegistryPermission,)
+    write_roles = MUNICIPAL_WRITE_ROLES
+    http_method_names = ["post"]
+
+    @extend_schema(
+        tags=["registry"], request=DeactivationSerializer,
+        responses={200: OwnerSerializer, **ERROR_RESPONSES},
+        description="Désactive un profil sans supprimer son dossier.",
+    )
+    def post(self, request, pk):
+        serializer = DeactivationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        reason = serializer.validated_data["reason"]
+        owner = generics.get_object_or_404(Owner, pk=pk)
+        owner = deactivate_registry_object(obj=owner, actor=request.user, reason=reason)
+        return Response(OwnerSerializer(owner).data)
+
+
+class DriverDeactivateView(APIView):
+    permission_classes = (RegistryPermission,)
+    write_roles = MUNICIPAL_WRITE_ROLES
+    http_method_names = ["post"]
+
+    @extend_schema(
+        tags=["registry"], request=DeactivationSerializer,
+        responses={200: DriverSerializer, **ERROR_RESPONSES},
+        description="Désactive un profil sans supprimer son dossier.",
+    )
+    def post(self, request, pk):
+        serializer = DeactivationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        reason = serializer.validated_data["reason"]
+        driver = generics.get_object_or_404(Driver, pk=pk)
+        driver = deactivate_registry_object(obj=driver, actor=request.user, reason=reason)
+        return Response(DriverSerializer(driver).data)
+
+
 class VehicleListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
     http_method_names = ["get", "post"]
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = (UserRole.OWNER,)
+    write_roles = MUNICIPAL_WRITE_ROLES
     read_serializer_class = VehicleSerializer
     pagination_class = StandardPagination
+    parser_classes = (MultiPartParser, FormParser, JSONParser)
 
     def get_queryset(self):
         return vehicles_for(self.request.user)
@@ -312,7 +403,7 @@ class VehicleListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
         tags=["registry"],
         request=VehicleCreateSerializer,
         responses={201: VehicleSerializer, **ERROR_RESPONSES},
-        description="Déclare un véhicule pour le profil propriétaire courant.",
+        description="Crée un véhicule municipal ou, pour un propriétaire, le sien.",
     )
     def post(self, request, *args, **kwargs):
         return super().post(request, *args, **kwargs)
@@ -321,9 +412,10 @@ class VehicleListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
 class VehicleDetailView(ReadOutputMixin, generics.RetrieveUpdateAPIView):
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = (UserRole.OWNER, *MUNICIPAL_WRITE_ROLES)
+    write_roles = MUNICIPAL_WRITE_ROLES
     read_serializer_class = VehicleSerializer
     http_method_names = ["get", "patch"]
+    parser_classes = (MultiPartParser, FormParser, JSONParser)
 
     def get_queryset(self):
         if self.request.method in SAFE_METHODS:
@@ -369,15 +461,30 @@ class VehicleValidateView(APIView):
         return Response(VehicleSerializer(vehicle).data)
 
 
+class VehicleDeactivateView(APIView):
+    permission_classes = (RegistryPermission,)
+    write_roles = MUNICIPAL_WRITE_ROLES
+    http_method_names = ["post"]
+
+    @extend_schema(
+        tags=["registry"], request=DeactivationSerializer,
+        responses={200: VehicleSerializer, **ERROR_RESPONSES},
+        description="Désactive un véhicule sans supprimer son dossier.",
+    )
+    def post(self, request, pk):
+        serializer = DeactivationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        reason = serializer.validated_data["reason"]
+        vehicle = generics.get_object_or_404(Vehicle, pk=pk)
+        vehicle = deactivate_registry_object(obj=vehicle, actor=request.user, reason=reason)
+        return Response(VehicleSerializer(vehicle).data)
+
+
 class DocumentListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
     http_method_names = ["get", "post"]
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = (
-        UserRole.OWNER,
-        UserRole.DRIVER,
-        *MUNICIPAL_WRITE_ROLES,
-    )
+    write_roles = MUNICIPAL_WRITE_ROLES
     read_serializer_class = DocumentSerializer
     pagination_class = StandardPagination
     parser_classes = (MultiPartParser, FormParser, JSONParser)
@@ -410,11 +517,7 @@ class DocumentListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
 class DocumentDetailView(ReadOutputMixin, generics.RetrieveUpdateAPIView):
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = (
-        UserRole.OWNER,
-        UserRole.DRIVER,
-        *MUNICIPAL_WRITE_ROLES,
-    )
+    write_roles = MUNICIPAL_WRITE_ROLES
     read_serializer_class = DocumentSerializer
     http_method_names = ["get", "patch"]
     parser_classes = (MultiPartParser, FormParser, JSONParser)
@@ -442,6 +545,34 @@ class DocumentDetailView(ReadOutputMixin, generics.RetrieveUpdateAPIView):
         return super().partial_update(request, *args, **kwargs)
 
 
+class DocumentFileView(APIView):
+    permission_classes = (RegistryPermission,)
+    read_roles = READ_ROLES
+    write_roles = ()
+    http_method_names = ["get"]
+
+    @extend_schema(
+        tags=["registry"],
+        responses={200: OpenApiTypes.BINARY, **ERROR_RESPONSES},
+        description="Prévisualise ou télécharge le justificatif privé numérisé.",
+    )
+    def get(self, request, pk):
+        document = writable_documents_for(request.user).filter(pk=pk).first()
+        if document is None:
+            document = documents_for(request.user).filter(pk=pk).first()
+        if document is None:
+            raise NotFound()
+        try:
+            file_object = document.file.open("rb")
+        except (OSError, SuspiciousFileOperation) as exc:
+            raise DependencyUnavailable("Le stockage des justificatifs est indisponible.") from exc
+        return FileResponse(
+            file_object,
+            as_attachment=False,
+            filename=document.file.name.rsplit("/", 1)[-1],
+        )
+
+
 class DocumentValidateView(APIView):
     permission_classes = (RegistryPermission,)
     write_roles = MUNICIPAL_WRITE_ROLES
@@ -467,7 +598,7 @@ class AssignmentListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
     http_method_names = ["get", "post"]
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = (UserRole.OWNER, *MUNICIPAL_WRITE_ROLES)
+    write_roles = MUNICIPAL_WRITE_ROLES
     read_serializer_class = AssignmentSerializer
     pagination_class = StandardPagination
 
@@ -490,7 +621,7 @@ class AssignmentListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
         tags=["registry"],
         request=AssignmentCreateSerializer,
         responses={201: AssignmentSerializer, **ERROR_RESPONSES},
-        description="Associe un chauffeur actif à un véhicule actif.",
+        description="Affecte un chauffeur actif à un véhicule actif (municipalité uniquement).",
     )
     def post(self, request, *args, **kwargs):
         return super().post(request, *args, **kwargs)
@@ -499,11 +630,7 @@ class AssignmentListCreateView(ReadOutputMixin, generics.ListCreateAPIView):
 class AssignmentDetailView(ReadOutputMixin, generics.RetrieveUpdateAPIView):
     permission_classes = (RegistryPermission,)
     read_roles = READ_ROLES
-    write_roles = (
-        UserRole.OWNER,
-        UserRole.DRIVER,
-        *MUNICIPAL_WRITE_ROLES,
-    )
+    write_roles = MUNICIPAL_WRITE_ROLES
     read_serializer_class = AssignmentSerializer
     http_method_names = ["get", "patch"]
 

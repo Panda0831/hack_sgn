@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth import views as auth_views
+from django.core.exceptions import PermissionDenied
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, TemplateView
@@ -13,6 +14,9 @@ class SignUpView(CreateView):
     form_class = SignUpForm
     template_name = "accounts/signup.html"
     success_url = reverse_lazy("accounts:profile")
+
+    def post(self, request, *args, **kwargs):
+        raise PermissionDenied("La création de comptes est réservée à l’administration.")
 
     def form_valid(self, form):
         response = super().form_valid(form)

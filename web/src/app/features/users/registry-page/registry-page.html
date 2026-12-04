@@ -71,6 +71,21 @@
           }
         </select>
       </label>
+      @if (canManage() && activeTab() === 'owners') {
+        <button class="primary-button" type="button" (click)="openOwnerForm()">
+          Nouveau propriétaire
+        </button>
+      }
+      @if (canManage() && activeTab() === 'drivers') {
+        <button class="primary-button" type="button" (click)="openDriverForm()">
+          Nouveau chauffeur
+        </button>
+      }
+      @if (canManage() && activeTab() === 'vehicles') {
+        <button class="primary-button" type="button" (click)="openVehicleForm()">
+          Nouveau véhicule
+        </button>
+      }
       @if (canManage() && activeTab() === 'assignments') {
         <button class="primary-button" type="button" (click)="openAssignmentForm()">
           Nouvelle affectation
@@ -486,6 +501,86 @@
     </div>
   }
 
+  @if (ownerFormOpen()) {
+    <div class="dialog-backdrop" (click)="closePersonForms()">
+      <section class="dialog" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+        <header class="dialog-heading">
+          <div><p>Registre</p><h2>Nouveau propriétaire</h2></div>
+          <button class="close-button" type="button" (click)="closePersonForms()">×</button>
+        </header>
+        <form class="dialog-form" (submit)="$event.preventDefault(); createPerson('owner')">
+          <label>Prénom<input required [value]="personFirstName()" (input)="setPersonFirstName($event)" /></label>
+          <label>Nom<input required [value]="personLastName()" (input)="setPersonLastName($event)" /></label>
+          <label>CIN<input required [value]="personCin()" (input)="setPersonCin($event)" /></label>
+          <label>Adresse<input required [value]="personAddress()" (input)="setPersonAddress($event)" /></label>
+          <label>Téléphone<input required [value]="personPhone()" (input)="setPersonPhone($event)" /></label>
+          <label>Photo d’identification<input type="file" accept="image/*" required (change)="setPersonPhoto($event)" /></label>
+          <div class="dialog-actions">
+            <button type="button" (click)="closePersonForms()">Annuler</button>
+            <button class="primary-button" type="submit" [disabled]="pendingId() === 'new-owner' || !personPhoto()">Enregistrer</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  }
+
+  @if (driverFormOpen()) {
+    <div class="dialog-backdrop" (click)="closePersonForms()">
+      <section class="dialog" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+        <header class="dialog-heading">
+          <div><p>Registre</p><h2>Nouveau chauffeur</h2></div>
+          <button class="close-button" type="button" (click)="closePersonForms()">×</button>
+        </header>
+        <form class="dialog-form" (submit)="$event.preventDefault(); createPerson('driver')">
+          <label>Prénom<input required [value]="personFirstName()" (input)="setPersonFirstName($event)" /></label>
+          <label>Nom<input required [value]="personLastName()" (input)="setPersonLastName($event)" /></label>
+          <label>CIN<input required [value]="personCin()" (input)="setPersonCin($event)" /></label>
+          <label>Adresse<input required [value]="personAddress()" (input)="setPersonAddress($event)" /></label>
+          <label>Téléphone<input required [value]="personPhone()" (input)="setPersonPhone($event)" /></label>
+          <label>Photo d’identification<input type="file" accept="image/*" required (change)="setPersonPhoto($event)" /></label>
+          <div class="dialog-actions">
+            <button type="button" (click)="closePersonForms()">Annuler</button>
+            <button class="primary-button" type="submit" [disabled]="pendingId() === 'new-driver' || !personPhoto()">Enregistrer</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  }
+
+  @if (vehicleFormOpen()) {
+    <div class="dialog-backdrop" (click)="closeVehicleForm()">
+      <section class="dialog" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+        <header class="dialog-heading">
+          <div><p>Registre</p><h2>Nouveau véhicule</h2></div>
+          <button class="close-button" type="button" (click)="closeVehicleForm()">×</button>
+        </header>
+        <form class="dialog-form" (submit)="$event.preventDefault(); createVehicle()">
+          <label>Immatriculation<input required [value]="vehicleRegistration()" (input)="setVehicleRegistration($event)" /></label>
+          <label>Type
+            <select [value]="vehicleType()" (change)="setVehicleType($event)">
+              <option value="TUK_TUK">Tuk-tuk</option>
+              <option value="CYCLO_POUSSE">Cyclo-pousse</option>
+            </select>
+          </label>
+          <label>Propriétaire
+            <select required [value]="vehicleOwnerId()" (change)="setVehicleOwner($event)">
+              <option value="">Sélectionner</option>
+              @for (owner of owners(); track owner.id) {
+                <option [value]="owner.id">{{ fullName(owner.first_name, owner.last_name) }}</option>
+              }
+            </select>
+          </label>
+          <label>Zone d’exploitation<input [value]="vehicleZone()" (input)="setVehicleZone($event)" /></label>
+          <label>Photo du véhicule<input type="file" accept="image/*" (change)="setVehiclePhoto($event)" /></label>
+          <div class="dialog-actions">
+            <button type="button" (click)="closeVehicleForm()">Annuler</button>
+            <button class="primary-button" type="submit" [disabled]="pendingId() === 'new-vehicle'">Enregistrer</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  }
+
   @if (assignmentFormOpen()) {
     <div class="dialog-backdrop" (click)="closeAssignmentForm()">
       <section
@@ -594,6 +689,7 @@
             >
               <option value="vehicle">Véhicule</option>
               <option value="driver">Chauffeur</option>
+              <option value="owner">Propriétaire</option>
             </select></label
           >
           <label
@@ -605,10 +701,18 @@
                   <option [value]="vehicle.id">{{ vehicle.registration_number }}</option>
                 }
               } @else {
-                @for (driver of drivers(); track driver.id) {
-                  <option [value]="driver.id">
-                    {{ fullName(driver.first_name, driver.last_name) }}
-                  </option>
+                @if (uploadTargetType() === 'driver') {
+                  @for (driver of drivers(); track driver.id) {
+                    <option [value]="driver.id">
+                      {{ fullName(driver.first_name, driver.last_name) }}
+                    </option>
+                  }
+                } @else {
+                  @for (owner of owners(); track owner.id) {
+                    <option [value]="owner.id">
+                      {{ fullName(owner.first_name, owner.last_name) }}
+                    </option>
+                  }
                 }
               }
             </select>

@@ -52,12 +52,13 @@ def assert_error(response, status, code):
 
 
 @pytest.mark.parametrize("role", [UserRole.OWNER, UserRole.DRIVER])
-def test_register_login_and_me(client, role):
-    created = signup(client, role=role)
-    assert created.status_code == 201
-    account = created.json()
-    user = User.objects.get(pk=UUID(account["id"]))
-    assert account == {"id": str(user.pk), "email": "owner@example.test", "role": role}
+def test_existing_accounts_login_and_me(client, role):
+    user = User.objects.create_user(
+        username="owner", email="owner@example.test", password=PASSWORD, role=role
+    )
+    account = {"id": str(user.pk), "email": user.email, "role": role}
+    assert signup(client, role=role).status_code == 403
+    assert User.objects.count() == 1
     assert user.check_password(PASSWORD) and user.password != PASSWORD
     assert not user.is_superuser and not user.is_staff
     pair = client.post(LOGIN, {"email": " OWNER@example.TEST ", "password": PASSWORD}, format="json")
@@ -72,7 +73,7 @@ def test_register_login_and_me(client, role):
 
 @pytest.mark.parametrize("role", ["ADMIN", "POLICE", "MUNICIPAL_AGENT", "DECISION_MAKER", "unknown"])
 def test_public_roles(client, role):
-    assert "role" in assert_error(signup(client, role=role), 400, "VALIDATION_ERROR")
+    assert_error(signup(client, role=role), 403, "PERMISSION_DENIED")
     assert not User.objects.exists()
 
 
@@ -81,18 +82,20 @@ def test_public_roles(client, role):
     ("password", "12345678"), ("email", "invalid"),
 ])
 def test_invalid_registration(client, field, value):
-    assert field in assert_error(signup(client, **{field: value}), 400, "VALIDATION_ERROR")
+    assert_error(signup(client, **{field: value}), 403, "PERMISSION_DENIED")
     assert not User.objects.exists()
 
 
 def test_duplicate_email(client):
-    assert signup(client).status_code == 201
-    details = assert_error(signup(client, email=" OWNER@example.test "), 400, "VALIDATION_ERROR")
-    assert "email" in details and User.objects.count() == 1
+    User.objects.create_user(username="owner", email="owner@example.test", password=PASSWORD)
+    assert_error(signup(client, email=" OWNER@example.test "), 403, "PERMISSION_DENIED")
+    assert User.objects.count() == 1
 
 
 def test_invalid_credentials_and_inactive_account(client):
-    assert signup(client).status_code == 201
+    User.objects.create_user(
+        username="owner", email="owner@example.test", password=PASSWORD
+    )
     for email in ("unknown@example.test", "owner@example.test"):
         response = client.post(LOGIN, {"email": email, "password": "incorrect"}, format="json")
         assert assert_error(response, 401, "AUTHENTICATION_ERROR") == {}
@@ -176,8 +179,8 @@ def test_concurrent_requests(operation):
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         statuses = sorted(pool.map(lambda _: submit(), range(2)))
-    assert statuses == ([201, 400] if operation == "register" else [200, 401])
-    assert User.objects.count() == 1
+    assert statuses == ([403, 403] if operation == "register" else [200, 401])
+    assert User.objects.count() == (0 if operation == "register" else 1)
 
 
 def test_role_and_object_permissions_and_admin():

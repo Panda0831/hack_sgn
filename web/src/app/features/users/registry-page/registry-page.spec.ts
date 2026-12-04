@@ -15,6 +15,9 @@ describe('RegistryPage', () => {
     first_name: `Owner${index + 1}`,
     last_name: 'Test',
     phone: `+100000${index + 1}`,
+    cin: `CIN-${index + 1}`,
+    address: 'Antananarivo',
+    photo_available: true,
   }));
   const api = {
     owners: vi.fn(() => of(owners)),

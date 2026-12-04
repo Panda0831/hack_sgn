@@ -76,6 +76,52 @@ export class RegistryApiService {
     return this.http.get<RegistryDocument>(`${API}/documents/${id}/`);
   }
 
+  createOwner(payload: {
+    first_name: string;
+    last_name: string;
+    cin: string;
+    address: string;
+    phone: string;
+    photo: File;
+  }): Observable<OwnerProfile> {
+    const formData = new FormData();
+    for (const [key, value] of Object.entries(payload)) {
+      formData.set(key, value);
+    }
+    return this.http.post<OwnerProfile>(`${API}/owners/`, formData);
+  }
+
+  createDriver(payload: {
+    first_name: string;
+    last_name: string;
+    cin: string;
+    address: string;
+    phone: string;
+    photo: File;
+  }): Observable<DriverProfile> {
+    const formData = new FormData();
+    for (const [key, value] of Object.entries(payload)) {
+      formData.set(key, value);
+    }
+    return this.http.post<DriverProfile>(`${API}/drivers/`, formData);
+  }
+
+  createVehicle(payload: {
+    registration_number: string;
+    type: 'TUK_TUK' | 'CYCLO_POUSSE';
+    owner_id: string;
+    declared_zone: string;
+    photo?: File;
+  }): Observable<Vehicle> {
+    const formData = new FormData();
+    formData.set('registration_number', payload.registration_number);
+    formData.set('type', payload.type);
+    formData.set('owner_id', payload.owner_id);
+    formData.set('declared_zone', payload.declared_zone);
+    if (payload.photo) formData.set('photo', payload.photo);
+    return this.http.post<Vehicle>(`${API}/vehicles/`, formData);
+  }
+
   assignment(id: string): Observable<Assignment> {
     return this.http.get<Assignment>(`${API}/assignments/${id}/`);
   }
@@ -120,6 +166,7 @@ export class RegistryApiService {
   createDocument(payload: {
     vehicle_id?: string;
     driver_id?: string;
+    owner_id?: string;
     type: DocumentType;
     expires_on: string;
     file: File;
@@ -127,6 +174,7 @@ export class RegistryApiService {
     const formData = new FormData();
     if (payload.vehicle_id) formData.set('vehicle_id', payload.vehicle_id);
     if (payload.driver_id) formData.set('driver_id', payload.driver_id);
+    if (payload.owner_id) formData.set('owner_id', payload.owner_id);
     formData.set('type', payload.type);
     formData.set('expires_on', payload.expires_on);
     formData.set('file', payload.file);

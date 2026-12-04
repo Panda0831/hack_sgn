@@ -14,7 +14,7 @@ from django.utils import timezone
 from kombu.exceptions import OperationalError
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
-from apps.accounts.models import UserRole
+from apps.accounts.models import User, UserRole
 from apps.accounts.selectors import get_user_role
 from apps.control.signing import (
     TokenError,
@@ -42,6 +42,7 @@ from apps.registry.models import (
     Status,
     ValidationAudit,
     Vehicle,
+    VehicleType,
 )
 from apps.registry.selectors import (
     writable_assignments_for,
@@ -120,37 +121,91 @@ def _as_date(value):
 
 
 def register_owner(*, user):
-    _require_role(user, (UserRole.OWNER,))
-    try:
-        with transaction.atomic():
-            return Owner.objects.create(user=user)
-    except IntegrityError as exc:
-        raise Conflict() from exc
+    raise PermissionDenied("Les profils sont créés par la municipalité.")
 
 
 def register_driver(*, user):
-    _require_role(user, (UserRole.DRIVER,))
+    raise PermissionDenied("Les profils sont créés par la municipalité.")
+
+
+def _cin_key(value):
+    return re.sub(r"[^A-Z0-9]", "", (value or "").upper())
+
+
+def _check_profile_duplicates(cin, *, exclude=None):
+    key = _cin_key(cin)
+    if not key:
+        raise ValidationError({"cin": ["Le CIN est obligatoire."]})
+    for model in (Owner, Driver):
+        query = (
+            model.objects.exclude(pk=exclude.pk)
+            if exclude and isinstance(exclude, model)
+            else model.objects
+        )
+        if any(_cin_key(value) == key for value in query.values_list("cin", flat=True)):
+            raise Conflict("Un profil utilise déjà ce CIN.")
+
+
+def _validate_profile_photo(photo):
+    if photo is None:
+        return None
     try:
-        with transaction.atomic():
-            return Driver.objects.create(user=user)
-    except IntegrityError as exc:
-        raise Conflict() from exc
+        extension = validate_upload(photo, images_only=True)
+    except DjangoValidationError as exc:
+        raise ValidationError({"photo": exc.messages}) from exc
+    photo.name = f"profile{extension}"
+    return photo
 
 
-def create_vehicle(*, actor, registration_number, type, declared_zone=""):
-    _require_role(actor, (UserRole.OWNER,))
-    owner = Owner.objects.filter(user=actor).first()
+@transaction.atomic
+def create_municipal_profile(*, actor, profile_type, cin, address, phone,
+                             first_name, last_name, photo=None, user_id=None):
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
+    model = Owner if profile_type == "OWNER" else Driver if profile_type == "DRIVER" else None
+    if model is None:
+        raise ValidationError({"profile_type": ["Type de profil invalide."]})
+    _check_profile_duplicates(cin)
+    user = None
+    if user_id:
+        user = User.objects.filter(pk=user_id).first()
+        expected_role = UserRole.OWNER if profile_type == "OWNER" else UserRole.DRIVER
+        if user is None or user.role != expected_role:
+            raise ValidationError({"user_id": ["Compte de type correspondant introuvable."]})
+        if model.objects.filter(user=user).exists():
+            raise Conflict("Ce compte possède déjà un profil.")
+    photo = _validate_profile_photo(photo)
+    profile = model(
+        user=user, cin=cin.strip(), address=address.strip(), phone=phone.strip(),
+        first_name=first_name.strip(), last_name=last_name.strip(), photo=photo or "",
+    )
+    with cleanup_failed_upload(profile.photo):
+        profile.save()
+    return profile
+
+
+def create_vehicle(*, actor, registration_number, type, declared_zone="", owner_id=None, photo=None):
+    role = get_user_role(actor)
+    if role not in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
+        raise PermissionDenied()
+    owner = Owner.objects.filter(pk=owner_id).first() if owner_id else None
     if owner is None:
+        if role in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
+            raise NotFound()
         raise Conflict()
     plate = _clean_plate(registration_number)
     _ensure_unique_plate(plate)
+    photo = _validate_profile_photo(photo)
     try:
-        return Vehicle.objects.create(
+        vehicle = Vehicle(
             owner=owner,
             registration_number=plate,
             type=type,
             declared_zone=(declared_zone or "").strip(),
+            photo=photo or "",
         )
+        with cleanup_failed_upload(vehicle.photo):
+            vehicle.save()
+        return vehicle
     except IntegrityError as exc:
         raise Conflict() from exc
 
@@ -164,12 +219,23 @@ def update_vehicle(
     declared_zone=None,
     type=None,
     photo=None,
+    owner_id=None,
 ):
+    role = get_user_role(actor)
     if not writable_vehicles_for(actor).filter(pk=vehicle.pk).exists():
         raise NotFound()
     vehicle = Vehicle.objects.select_for_update().get(pk=vehicle.pk)
-    if type is not None and type != vehicle.type:
+    if type is not None and type != vehicle.type and role not in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
         raise ValidationError({"type": ["Le type n’est pas modifiable."]})
+    if owner_id is not None:
+        if role not in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
+            raise PermissionDenied()
+        owner = Owner.objects.filter(pk=owner_id).first()
+        if owner is None:
+            raise NotFound()
+        vehicle.owner = owner
+    if type is not None:
+        vehicle.type = type
     if registration_number is not None:
         plate = _clean_plate(registration_number)
         if _plate_key(plate) != _plate_key(vehicle.registration_number):
@@ -193,12 +259,23 @@ def update_vehicle(
     return vehicle
 
 
-def create_document(*, actor, type, expires_on, file, vehicle_id=None, driver_id=None):
-    if (vehicle_id is None) == (driver_id is None):
+def create_document(*, actor, type, expires_on, file, owner_id=None,
+                    vehicle_id=None, driver_id=None):
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
+    if sum(value is not None for value in (owner_id, vehicle_id, driver_id)) != 1:
         raise ValidationError(
-            {"target": ["Indiquer un véhicule ou un chauffeur, pas les deux."]}
+            {"target": ["Indiquer exactement un propriétaire, véhicule ou chauffeur."]}
         )
-    if vehicle_id is not None:
+    owner = None
+    if owner_id is not None:
+        owner = Owner.objects.filter(pk=owner_id).first()
+        if owner is None or (
+            get_user_role(actor) not in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN)
+            and owner.user_id != actor.pk
+        ):
+            raise NotFound()
+        vehicle = driver = None
+    elif vehicle_id is not None:
         vehicle = writable_vehicles_for(actor).filter(pk=vehicle_id).first()
         if vehicle is None:
             raise NotFound()
@@ -214,7 +291,7 @@ def create_document(*, actor, type, expires_on, file, vehicle_id=None, driver_id
     extension = _validate_file(file)
     file.name = f"upload{extension}"
     document = Document(
-        vehicle=vehicle, driver=driver, type=type, expires_on=expires_on,
+        owner=owner, vehicle=vehicle, driver=driver, type=type, expires_on=expires_on,
         file=file, uploaded_by=actor,
     )
     try:
@@ -255,7 +332,7 @@ def create_assignment(
     starts_at,
     ends_at=None,
 ):
-    _require_role(actor, (UserRole.OWNER, UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
     vehicle = writable_vehicles_for(actor).filter(pk=vehicle_id).first()
     if vehicle is None:
         raise NotFound()
@@ -288,17 +365,10 @@ def update_assignment(
     starts_at=None,
     ends_at=UNSET,
 ):
+    _require_role(actor, (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN))
     if not writable_assignments_for(actor).filter(pk=assignment.pk).exists():
         raise NotFound()
     assignment = Assignment.objects.select_for_update().get(pk=assignment.pk)
-    if get_user_role(actor) == UserRole.DRIVER:
-        if starts_at is not None:
-            raise PermissionDenied()
-        if ends_at is not UNSET:
-            if ends_at is None or ends_at > timezone.now():
-                raise PermissionDenied()
-            if assignment.ends_at is not None and ends_at > assignment.ends_at:
-                raise PermissionDenied()
     if starts_at is not None:
         assignment.starts_at = starts_at
     if ends_at is not UNSET:
@@ -316,7 +386,7 @@ def validate_registry_object(*, obj, actor, decision, reason=""):
     if decision not in Decision.values:
         raise ValidationError({"decision": ["Décision inconnue."]})
     reason = (reason or "").strip()
-    if decision == Decision.REJECT and not reason:
+    if decision in (Decision.REJECT, Decision.DEACTIVATE) and not reason:
         raise ValidationError({"reason": ["Un motif est obligatoire en cas de refus."]})
     if len(reason) > 500:
         raise ValidationError({"reason": ["Le motif dépasse 500 caractères."]})
@@ -324,17 +394,20 @@ def validate_registry_object(*, obj, actor, decision, reason=""):
     entity_type = model.__name__.upper()
     with transaction.atomic():
         locked = model.objects.select_for_update().get(pk=obj.pk)
-        if locked.status != Status.PENDING:
+        if decision == Decision.DEACTIVATE:
+            if locked.status == Status.SUSPENDED:
+                raise Conflict()
+            locked.status = Status.SUSPENDED
+        elif locked.status != Status.PENDING:
             raise Conflict()
-        if (
+        if decision == Decision.APPROVE and (
             isinstance(locked, Document)
             and decision == Decision.APPROVE
             and locked.expires_on < timezone.now().date()
         ):
             raise Conflict()
-        locked.status = (
-            Status.ACTIVE if decision == Decision.APPROVE else Status.REJECTED
-        )
+        if decision != Decision.DEACTIVATE:
+            locked.status = Status.ACTIVE if decision == Decision.APPROVE else Status.REJECTED
         locked.save(update_fields=["status", "updated_at"])
         ValidationAudit.objects.create(
             entity_type=entity_type,
@@ -344,34 +417,130 @@ def validate_registry_object(*, obj, actor, decision, reason=""):
             actor=actor,
         )
         emit_validation(locked, decision)
+        if decision == Decision.APPROVE and isinstance(locked, (Driver, Vehicle)):
+            from apps.control.services import issue_qr_if_missing
+
+            issue_qr_if_missing(
+                actor=actor,
+                subject_type="DRIVER" if isinstance(locked, Driver) else "VEHICLE",
+                subject_id=locked.pk,
+            )
     return locked
 
 
 def get_compliance_status(vehicle, at=None):
     documents = list(vehicle.documents.all())
-    moment = _as_datetime(at)
     today = _as_date(at)
-    issued_authorization = any(
-        document.document_type == IssuedDocumentType.OPERATING_AUTHORIZATION
-        and document.status == IssuedDocumentStatus.ISSUED
-        and not document.is_demo
-        and document.revoked_at is None
-        and (document.expires_at is None or document.expires_at > moment)
-        for document in vehicle.issued_documents.all()
-    )
-    if not documents and not issued_authorization:
+    if not documents:
         return None
     if vehicle.status != Status.ACTIVE:
         return False
-    active = [document for document in documents if document.status == Status.ACTIVE]
-    if any(document.expires_on < today for document in active):
-        return False
-    has_legacy_authorization = any(
-        document.type == DocumentType.OPERATING_PERMIT for document in active
+    valid_types = {
+        document.type
+        for document in documents
+        if document.status == Status.ACTIVE
+        and document.expires_on >= today
+    }
+    if DocumentType.OPERATING_PERMIT in valid_types:
+        valid_types.add(DocumentType.OPERATING_AUTHORIZATION)
+    required = (
+        {
+            DocumentType.REGISTRATION_CARD,
+            DocumentType.PATENTE,
+            DocumentType.PURPLE_CARD,
+            DocumentType.INSPECTION,
+            DocumentType.CONFORMITY,
+            DocumentType.INSURANCE,
+            DocumentType.PROVISIONAL_LICENSE_1,
+            DocumentType.PROVISIONAL_LICENSE_2,
+            DocumentType.OPERATING_AUTHORIZATION,
+        }
+        if vehicle.type == "TUK_TUK"
+        else {DocumentType.VIGNETTE}
     )
-    if not has_legacy_authorization and not issued_authorization:
+    return required.issubset(valid_types)
+
+
+def get_vehicle_compliance_reasons(vehicle, at=None):
+    today = _as_date(at)
+    if vehicle.status != Status.ACTIVE:
+        return ["VEHICLE_INACTIVE"]
+
+    required = (
+        (
+            DocumentType.REGISTRATION_CARD,
+            DocumentType.PATENTE,
+            DocumentType.PURPLE_CARD,
+            DocumentType.INSPECTION,
+            DocumentType.CONFORMITY,
+            DocumentType.INSURANCE,
+            DocumentType.PROVISIONAL_LICENSE_1,
+            DocumentType.PROVISIONAL_LICENSE_2,
+            DocumentType.OPERATING_AUTHORIZATION,
+        )
+        if vehicle.type == VehicleType.TUK_TUK
+        else (DocumentType.VIGNETTE,)
+    )
+
+    reasons = []
+    for document_type in required:
+        documents = [document for document in vehicle.documents.all() if document.type == document_type]
+        if document_type == DocumentType.OPERATING_AUTHORIZATION:
+            documents = [
+                document
+                for document in vehicle.documents.all()
+                if document.type in (DocumentType.OPERATING_AUTHORIZATION, DocumentType.OPERATING_PERMIT)
+            ]
+        if not documents:
+            reasons.append(f"DOCUMENT_MISSING:{document_type}")
+            continue
+        latest = max(documents, key=lambda document: (document.expires_on, document.created_at))
+        if latest.status == Status.REJECTED:
+            reasons.append(f"DOCUMENT_REJECTED:{document_type}")
+        elif latest.status != Status.ACTIVE:
+            reasons.append(f"DOCUMENT_PENDING:{document_type}")
+        elif latest.expires_on < today:
+            reasons.append(f"DOCUMENT_EXPIRED:{document_type}")
+    return reasons
+
+
+def get_driver_compliance_status(driver, *, for_vehicle_type=None, at=None):
+    today = _as_date(at)
+    if driver.status != Status.ACTIVE:
         return False
-    return True
+    valid_types = set(
+        driver.documents.filter(status=Status.ACTIVE, expires_on__gte=today)
+        .values_list("type", flat=True)
+    )
+    required = {DocumentType.IDENTITY_CARD}
+    if for_vehicle_type == "TUK_TUK":
+        required.add(DocumentType.CAPACITY_CERTIFICATE)
+    return required.issubset(valid_types)
+
+
+def get_driver_compliance_reasons(driver, *, for_vehicle_type=None, at=None):
+    today = _as_date(at)
+    if driver.status != Status.ACTIVE:
+        return ["DRIVER_INACTIVE"]
+
+    required = {DocumentType.IDENTITY_CARD}
+    if for_vehicle_type == VehicleType.TUK_TUK:
+        required.add(DocumentType.CAPACITY_CERTIFICATE)
+
+    reasons = []
+    for document_type in sorted(required):
+        documents = [document for document in driver.documents.all() if document.type == document_type]
+        if not documents:
+            reasons.append(f"DOCUMENT_MISSING:{document_type}")
+            continue
+        latest = max(documents, key=lambda document: (document.expires_on, document.created_at))
+        if latest.status == Status.REJECTED:
+            reasons.append(f"DOCUMENT_REJECTED:{document_type}")
+        elif latest.status != Status.ACTIVE:
+            reasons.append(f"DOCUMENT_PENDING:{document_type}")
+        elif latest.expires_on < today:
+            reasons.append(f"DOCUMENT_EXPIRED:{document_type}")
+    return reasons
 
 
 def _document_snapshot(document):
@@ -400,7 +569,7 @@ def get_vehicle_snapshot(vehicle):
 def get_driver_snapshot(driver):
     return {
         "id": str(driver.pk),
-        "user_id": str(driver.user_id),
+        "user_id": str(driver.user_id) if driver.user_id else None,
         "status": driver.status,
         "documents": [
             _document_snapshot(document) for document in driver.documents.all()
@@ -431,6 +600,12 @@ def _assignment_details(vehicle, driver, at=None):
         reasons.append("VEHICLE_INACTIVE")
     if driver.status != Status.ACTIVE:
         reasons.append("DRIVER_INACTIVE")
+    if get_compliance_status(vehicle, at=at) is not True:
+        reasons.extend(
+            reason
+            for reason in get_vehicle_compliance_reasons(vehicle, at=at)
+            if reason not in reasons
+        )
     queryset = Assignment.objects.filter(vehicle=vehicle, driver=driver)
     active = (
         queryset.filter(starts_at__lte=moment)
@@ -439,6 +614,16 @@ def _assignment_details(vehicle, driver, at=None):
         .first()
     )
     if active is not None:
+        if not get_driver_compliance_status(
+            driver, for_vehicle_type=vehicle.type, at=at
+        ):
+            reasons.extend(
+                reason
+                for reason in get_driver_compliance_reasons(
+                    driver, for_vehicle_type=vehicle.type, at=at
+                )
+                if reason not in reasons
+            )
         return {
             "is_valid": not reasons,
             "assignment_id": str(active.pk),
@@ -466,12 +651,16 @@ def find_duplicate_records():
     ]
 
     document_groups = defaultdict(list)
-    for pk, vehicle_id, driver_id, type in (
+    for pk, owner_id, vehicle_id, driver_id, type in (
         Document.objects.filter(status__in=ACTIVE_DOCUMENT_STATUSES)
         .order_by("type", "pk")
-        .values_list("pk", "vehicle_id", "driver_id", "type")
+        .values_list("pk", "owner_id", "vehicle_id", "driver_id", "type")
     ):
-        target = f"vehicle:{vehicle_id}" if vehicle_id else f"driver:{driver_id}"
+        target = (
+            f"owner:{owner_id}" if owner_id else
+            f"vehicle:{vehicle_id}" if vehicle_id else
+            f"driver:{driver_id}"
+        )
         document_groups[(target, type)].append(str(pk))
     documents = [
         {"entity_type": "DOCUMENT", "key": f"{target}:{type}", "ids": sorted(ids)}
@@ -499,7 +688,7 @@ def find_duplicate_records():
                 )
 
     owner_groups = defaultdict(list)
-    for pk, user_id in Owner.objects.order_by("user_id", "pk").values_list(
+    for pk, user_id in Owner.objects.exclude(user__isnull=True).order_by("user_id", "pk").values_list(
         "pk", "user_id"
     ):
         owner_groups[user_id].append(str(pk))
@@ -509,7 +698,7 @@ def find_duplicate_records():
         if len(ids) > 1
     ]
     driver_groups = defaultdict(list)
-    for pk, user_id in Driver.objects.order_by("user_id", "pk").values_list(
+    for pk, user_id in Driver.objects.exclude(user__isnull=True).order_by("user_id", "pk").values_list(
         "pk", "user_id"
     ):
         driver_groups[user_id].append(str(pk))
@@ -518,12 +707,27 @@ def find_duplicate_records():
         for user_id, ids in sorted(driver_groups.items())
         if len(ids) > 1
     ]
+    profile_groups = defaultdict(list)
+    for profile_type, queryset in (("OWNER", Owner.objects), ("DRIVER", Driver.objects)):
+        for pk, cin in queryset.exclude(cin="").values_list("pk", "cin"):
+            profile_groups[_cin_key(cin)].append((profile_type, str(pk)))
+    profiles = [
+        {
+            "entity_type": "PROFILE",
+            "key": cin,
+            "ids": sorted(profile_id for _, profile_id in entries),
+            "profile_types": sorted({profile_type for profile_type, _ in entries}),
+        }
+        for cin, entries in sorted(profile_groups.items())
+        if len(entries) > 1
+    ]
     return {
         "vehicles": vehicles,
         "documents": documents,
         "assignments": assignments,
         "owners": owners,
         "drivers": drivers,
+        "profiles": profiles,
     }
 
 
@@ -537,23 +741,40 @@ def get_expiring_documents(days=30, at=None):
             expires_on__gte=today,
             expires_on__lte=today + timedelta(days=days),
         )
-        .select_related("vehicle__owner__user", "driver__user")
+        .select_related("owner__user", "vehicle__owner__user", "driver__user")
         .order_by("expires_on", "pk")
     )
 
 
 @transaction.atomic
 def update_profile(*, actor, profile, **fields):
-    queryset = writable_owners_for(actor) if isinstance(profile, Owner) else writable_drivers_for(actor)
+    role = get_user_role(actor)
+    if role not in (UserRole.MUNICIPAL_AGENT, UserRole.ADMIN):
+        raise PermissionDenied()
+    queryset = Owner.objects.all() if isinstance(profile, Owner) else Driver.objects.all()
     locked = queryset.select_for_update().filter(pk=profile.pk).first()
     if locked is None:
         raise NotFound()
+    if "cin" in fields and _cin_key(fields["cin"]) != _cin_key(locked.cin):
+        _check_profile_duplicates(fields["cin"], exclude=locked)
+    if "photo" in fields:
+        previous_photo = locked.photo.name
+        fields["photo"] = _validate_profile_photo(fields["photo"])
+    else:
+        previous_photo = None
     for field, value in fields.items():
-        if field not in {"first_name", "last_name", "phone"}:
+        if field not in {"first_name", "last_name", "phone", "cin", "address", "photo"}:
             raise ValidationError({field: ["Champ non autorisé."]})
         setattr(locked, field, value)
-    locked.save(update_fields=[*fields, "updated_at"])
+    with cleanup_failed_upload(locked.photo, previous_photo or ""):
+        locked.save(update_fields=[*fields, "updated_at"])
     return locked
+
+
+def deactivate_registry_object(*, obj, actor, reason):
+    return validate_registry_object(
+        obj=obj, actor=actor, decision=Decision.DEACTIVATE, reason=reason
+    )
 
 
 def _issued_document_policy(document_type):

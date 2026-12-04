@@ -57,8 +57,22 @@ export class RegistryPage {
   protected readonly qrError = signal<string | null>(null);
   protected readonly assignmentFormOpen = signal(false);
   protected readonly uploadFormOpen = signal(false);
+  protected readonly ownerFormOpen = signal(false);
+  protected readonly driverFormOpen = signal(false);
+  protected readonly vehicleFormOpen = signal(false);
+  protected readonly personFirstName = signal('');
+  protected readonly personLastName = signal('');
+  protected readonly personCin = signal('');
+  protected readonly personAddress = signal('');
+  protected readonly personPhone = signal('');
+  protected readonly personPhoto = signal<File | null>(null);
+  protected readonly vehicleRegistration = signal('');
+  protected readonly vehicleType = signal<'TUK_TUK' | 'CYCLO_POUSSE'>('TUK_TUK');
+  protected readonly vehicleOwnerId = signal('');
+  protected readonly vehicleZone = signal('');
+  protected readonly vehiclePhoto = signal<File | null>(null);
   protected readonly selectedFile = signal<File | null>(null);
-  protected readonly uploadTargetType = signal<'vehicle' | 'driver'>('vehicle');
+  protected readonly uploadTargetType = signal<'vehicle' | 'driver' | 'owner'>('vehicle');
   protected readonly uploadTargetId = signal('');
   protected readonly uploadType = signal<DocumentType>('OPERATING_PERMIT');
   protected readonly uploadExpiry = signal('');
@@ -112,10 +126,20 @@ export class RegistryPage {
     Math.max(1, Math.ceil(this.currentItemCount() / 20)),
   );
   protected readonly documentTypes: Array<{ value: DocumentType; label: string }> = [
-    { value: 'OPERATING_PERMIT', label: 'Autorisation d’exploitation' },
+    { value: 'IDENTITY_CARD', label: 'Pièce d’identité' },
+    { value: 'PATENTE', label: 'Patente' },
+    { value: 'PURPLE_CARD', label: 'Carte violette' },
+    { value: 'INSPECTION', label: 'Visite technique' },
+    { value: 'CONFORMITY', label: 'Attestation de conformité' },
     { value: 'INSURANCE', label: 'Assurance' },
     { value: 'REGISTRATION_CARD', label: 'Carte grise' },
+    { value: 'VIGNETTE', label: 'Vignette' },
     { value: 'DRIVER_LICENSE', label: 'Permis de conduire' },
+    { value: 'PROVISIONAL_LICENSE_1', label: 'Première licence provisoire' },
+    { value: 'PROVISIONAL_LICENSE_2', label: 'Deuxième licence provisoire' },
+    { value: 'CAPACITY_CERTIFICATE', label: 'Certificat de capacité' },
+    { value: 'OPERATING_AUTHORIZATION', label: 'Autorisation d’exploitation' },
+    { value: 'OPERATING_PERMIT', label: 'Autorisation d’exploitation (legacy)' },
     { value: 'OTHER', label: 'Autre' },
   ];
 
@@ -336,6 +360,140 @@ export class RegistryPage {
     this.detailError.set(null);
   }
 
+  protected openOwnerForm(): void {
+    this.ownerFormOpen.set(true);
+  }
+
+  protected setPersonFirstName(event: Event): void {
+    this.personFirstName.set((event.target as HTMLInputElement).value);
+  }
+
+  protected setPersonLastName(event: Event): void {
+    this.personLastName.set((event.target as HTMLInputElement).value);
+  }
+
+  protected setPersonCin(event: Event): void {
+    this.personCin.set((event.target as HTMLInputElement).value);
+  }
+
+  protected setPersonAddress(event: Event): void {
+    this.personAddress.set((event.target as HTMLInputElement).value);
+  }
+
+  protected setPersonPhone(event: Event): void {
+    this.personPhone.set((event.target as HTMLInputElement).value);
+  }
+
+  protected closePersonForms(): void {
+    this.ownerFormOpen.set(false);
+    this.driverFormOpen.set(false);
+    this.personFirstName.set('');
+    this.personLastName.set('');
+    this.personCin.set('');
+    this.personAddress.set('');
+    this.personPhone.set('');
+    this.personPhoto.set(null);
+  }
+
+  protected openDriverForm(): void {
+    this.driverFormOpen.set(true);
+  }
+
+  protected setPersonPhoto(event: Event): void {
+    this.personPhoto.set((event.target as HTMLInputElement).files?.[0] ?? null);
+  }
+
+  protected createPerson(kind: 'owner' | 'driver'): void {
+    const photo = this.personPhoto();
+    if (
+      !this.canManage() ||
+      !photo ||
+      !this.personFirstName().trim() ||
+      !this.personLastName().trim() ||
+      !this.personCin().trim() ||
+      !this.personAddress().trim() ||
+      !this.personPhone().trim()
+    ) return;
+    const payload = {
+      first_name: this.personFirstName().trim(),
+      last_name: this.personLastName().trim(),
+      cin: this.personCin().trim(),
+      address: this.personAddress().trim(),
+      phone: this.personPhone().trim(),
+      photo,
+    };
+    this.pendingId.set(`new-${kind}`);
+    const request = kind === 'owner'
+      ? this.api.createOwner(payload)
+      : this.api.createDriver(payload);
+    request.pipe(finalize(() => this.pendingId.set(null))).subscribe({
+      next: () => {
+        this.closePersonForms();
+        this.notice.set(kind === 'owner' ? 'Le propriétaire a été enregistré.' : 'Le chauffeur a été enregistré.');
+        this.load();
+      },
+      error: (error: unknown) =>
+        this.error.set(this.errorMessage(error, 'Enregistrement impossible.')),
+    });
+  }
+
+  protected openVehicleForm(): void {
+    this.vehicleFormOpen.set(true);
+  }
+
+  protected closeVehicleForm(): void {
+    this.vehicleFormOpen.set(false);
+    this.vehicleRegistration.set('');
+    this.vehicleType.set('TUK_TUK');
+    this.vehicleOwnerId.set('');
+    this.vehicleZone.set('');
+    this.vehiclePhoto.set(null);
+  }
+
+  protected setVehiclePhoto(event: Event): void {
+    this.vehiclePhoto.set((event.target as HTMLInputElement).files?.[0] ?? null);
+  }
+
+  protected setVehicleRegistration(event: Event): void {
+    this.vehicleRegistration.set((event.target as HTMLInputElement).value);
+  }
+
+  protected setVehicleType(event: Event): void {
+    this.vehicleType.set((event.target as HTMLSelectElement).value as 'TUK_TUK' | 'CYCLO_POUSSE');
+  }
+
+  protected setVehicleOwner(event: Event): void {
+    this.vehicleOwnerId.set((event.target as HTMLSelectElement).value);
+  }
+
+  protected setVehicleZone(event: Event): void {
+    this.vehicleZone.set((event.target as HTMLInputElement).value);
+  }
+
+  protected createVehicle(): void {
+    if (
+      !this.canManage() ||
+      !this.vehicleRegistration().trim() ||
+      !this.vehicleOwnerId()
+    ) return;
+    this.pendingId.set('new-vehicle');
+    this.api.createVehicle({
+      registration_number: this.vehicleRegistration().trim(),
+      type: this.vehicleType(),
+      owner_id: this.vehicleOwnerId(),
+      declared_zone: this.vehicleZone().trim(),
+      photo: this.vehiclePhoto() ?? undefined,
+    }).pipe(finalize(() => this.pendingId.set(null))).subscribe({
+      next: () => {
+        this.closeVehicleForm();
+        this.notice.set('Le véhicule a été enregistré.');
+        this.load();
+      },
+      error: (error: unknown) =>
+        this.error.set(this.errorMessage(error, 'Enregistrement du véhicule impossible.')),
+    });
+  }
+
   protected openAssignmentForm(): void {
     this.assignmentFormOpen.set(true);
     this.assignmentStartsAt.set(new Date().toISOString().slice(0, 16));
@@ -415,7 +573,9 @@ export class RegistryPage {
     const target =
       this.uploadTargetType() === 'vehicle'
         ? { vehicle_id: this.uploadTargetId() }
-        : { driver_id: this.uploadTargetId() };
+        : this.uploadTargetType() === 'driver'
+          ? { driver_id: this.uploadTargetId() }
+          : { owner_id: this.uploadTargetId() };
     this.pendingId.set('new-document');
     this.api
       .createDocument({
@@ -437,11 +597,11 @@ export class RegistryPage {
   }
 
   protected targetTypeLabel(document: RegistryDocument): string {
-    return document.vehicle_id ? 'Véhicule' : 'Chauffeur';
+    return document.vehicle_id ? 'Véhicule' : document.driver_id ? 'Chauffeur' : 'Propriétaire';
   }
 
   protected targetId(document: RegistryDocument): string {
-    return document.vehicle_id ?? document.driver_id ?? '—';
+    return document.vehicle_id ?? document.driver_id ?? document.owner_id ?? '—';
   }
 
   protected documentLabel(type: DocumentType): string {
@@ -449,7 +609,7 @@ export class RegistryPage {
   }
 
   protected setUploadTargetType(event: Event): void {
-    this.uploadTargetType.set((event.target as HTMLSelectElement).value as 'vehicle' | 'driver');
+    this.uploadTargetType.set((event.target as HTMLSelectElement).value as 'vehicle' | 'driver' | 'owner');
     this.uploadTargetId.set('');
   }
 
