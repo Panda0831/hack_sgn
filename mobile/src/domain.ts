@@ -7,6 +7,7 @@ export type Vehicle = {
   color: string;
   plate: string;
   zone: string;
+  qrToken?: string;
 };
 
 export type Driver = {
@@ -14,6 +15,7 @@ export type Driver = {
   displayName: string;
   cardNumber: string;
   certificate: 'Valide' | 'À renouveler';
+  qrToken?: string;
 };
 
 export type ControlDraft = {
@@ -21,12 +23,14 @@ export type ControlDraft = {
   driver: Driver;
   infractions: InfractionCode[];
   note: string;
+  location?: { longitude: number; latitude: number };
 };
 
 export type QueuedControl = ControlDraft & {
   id: string;
   createdAt: string;
-  syncState: 'pending' | 'demo_accepted';
+  syncState: 'pending' | 'accepted' | 'demo_accepted';
+  syncError?: string;
 };
 
 export type Screen =

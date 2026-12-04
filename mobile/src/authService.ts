@@ -153,3 +153,30 @@ export async function restoreControlAgentSession(): Promise<AgentAccount | null>
 export async function logoutControlAgent() {
   await SecureStore.deleteItemAsync(sessionKey);
 }
+
+export async function requestControlAgentJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const savedTokens = await SecureStore.getItemAsync(sessionKey);
+  if (!savedTokens) throw new AuthRequestError('Session absente.', 401);
+  let tokens: TokenPair;
+  try {
+    tokens = JSON.parse(savedTokens) as TokenPair;
+  } catch {
+    await SecureStore.deleteItemAsync(sessionKey);
+    throw new AuthRequestError('Session invalide.', 401);
+  }
+
+  try {
+    return await requestJson<T>(path, {
+      ...init,
+      headers: { ...init.headers, Authorization: `Bearer ${tokens.access}` },
+    });
+  } catch (error) {
+    if (!(error instanceof AuthRequestError) || error.status !== 401) throw error;
+    const renewed = await refreshTokenPair(tokens.refresh);
+    await SecureStore.setItemAsync(sessionKey, JSON.stringify(renewed));
+    return requestJson<T>(path, {
+      ...init,
+      headers: { ...init.headers, Authorization: `Bearer ${renewed.access}` },
+    });
+  }
+}

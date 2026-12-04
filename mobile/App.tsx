@@ -28,6 +28,7 @@ import {
 } from './src/authService';
 import { mockDriver, mockVehicle } from './src/mockData';
 import { createQueuedControl, formatControlDate, simulateAcknowledgement } from './src/mockControlService';
+import { pushControl } from './src/controlService';
 import { TukTukRide } from './src/TukTukRide';
 import { colors, radius, spacing, typeScale } from './src/theme';
 
@@ -231,6 +232,26 @@ function AppContent() {
     );
   }
 
+  async function syncControl(controlId: string) {
+    const control = queue.find((item) => item.id === controlId);
+    if (!control) return;
+    setLoadingLabel('Envoi du contrôle…');
+    try {
+      const result = await pushControl(control);
+      if (result.status === 'ACCEPTED' || result.status === 'DUPLICATE') {
+        setQueue((current) => current.map((item) => item.id === controlId ? { ...item, syncState: 'accepted', syncError: undefined } : item));
+      } else {
+        setQueue((current) => current.map((item) => item.id === controlId ? { ...item, syncError: result.reason_code ?? 'Le serveur a refusé le contrôle.' } : item));
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Échec de la synchronisation.';
+      setQueue((current) => current.map((item) => item.id === controlId ? { ...item, syncError: message } : item));
+      Alert.alert('Contrôle non envoyé', message);
+    } finally {
+      setLoadingLabel(null);
+    }
+  }
+
   function openControl(control: QueuedControl) {
     setSelectedControlId(control.id);
     navigate('controlDetail');
@@ -305,7 +326,7 @@ function AppContent() {
               <QueueScreen
                 queue={queue}
                 onOpen={openControl}
-                onAcknowledge={acknowledgeDemo}
+                onAcknowledge={syncControl}
                 onStart={startControl}
               />
             )}
@@ -313,7 +334,7 @@ function AppContent() {
               <ControlDetailScreen
                 control={selectedControl}
                 onBack={() => navigate('queue')}
-                onAcknowledge={() => acknowledgeDemo(selectedControl.id)}
+                onAcknowledge={() => syncControl(selectedControl.id)}
               />
             )}
           </Animated.ScrollView>
@@ -597,9 +618,11 @@ function ControlDetailScreen({ control, onBack, onAcknowledge }: { control: Queu
       <View style={styles.detailStateCard}>
         <QueueState state={control.syncState} />
         <Text style={styles.detailStateNote}>
-          {control.syncState === 'demo_accepted'
-            ? 'Cet acquittement est simulé. Le serveur ne l’a pas confirmé.'
-            : 'En attente locale. Aucun envoi serveur n’est effectué dans cette version.'}
+          {control.syncState === 'accepted'
+            ? 'Le serveur a accepté ce contrôle.'
+            : control.syncState === 'demo_accepted'
+              ? 'Cet acquittement est simulé. Le serveur ne l’a pas confirmé.'
+              : control.syncError ?? 'En attente locale. Utilisez Envoyer pour synchroniser ce contrôle.'}
         </Text>
       </View>
 
@@ -645,7 +668,7 @@ function ControlDetailScreen({ control, onBack, onAcknowledge }: { control: Queu
       )}
       {control.note ? <View style={styles.notePreview}><Text style={styles.notePreviewLabel}>Note de terrain</Text><Text style={styles.notePreviewText}>{control.note}</Text></View> : null}
       {control.syncState === 'pending' ? (
-        <Pressable style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]} onPress={onAcknowledge} accessibilityRole="button"><Text style={styles.secondaryButtonText}>Simuler un accusé de réception</Text></Pressable>
+        <Pressable style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]} onPress={onAcknowledge} accessibilityRole="button"><Text style={styles.secondaryButtonText}>Envoyer au serveur</Text></Pressable>
       ) : null}
     </>
   );
@@ -665,12 +688,12 @@ function StatusRow({ label, value, valueColor = colors.textPrimary, dotColor }: 
 }
 
 function QueueState({ state }: { state: QueuedControl['syncState'] }) {
-  const demoAccepted = state === 'demo_accepted';
+  const accepted = state === 'accepted' || state === 'demo_accepted';
   return (
-    <View style={[styles.queueState, demoAccepted ? styles.queueStateAccepted : styles.queueStatePending]}>
-      <View style={[styles.stateDot, demoAccepted ? styles.stateDotAccepted : styles.stateDotPending]} />
-      <Text style={[styles.queueStateText, demoAccepted ? styles.queueStateTextAccepted : styles.queueStateTextPending]}>
-        {demoAccepted ? 'Acquitté en simulation' : 'En attente locale'}
+    <View style={[styles.queueState, accepted ? styles.queueStateAccepted : styles.queueStatePending]}>
+      <View style={[styles.stateDot, accepted ? styles.stateDotAccepted : styles.stateDotPending]} />
+      <Text style={[styles.queueStateText, accepted ? styles.queueStateTextAccepted : styles.queueStateTextPending]}>
+        {state === 'accepted' ? 'Acquitté par le serveur' : state === 'demo_accepted' ? 'Acquitté en simulation' : 'En attente locale'}
       </Text>
     </View>
   );

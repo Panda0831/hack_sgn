@@ -38,12 +38,11 @@ npm start
 5. Enregistrer le contrôle et le consulter dans la file d’envoi.
 6. Simuler, avec confirmation explicite, un accusé de réception.
 
-Les données sont fictives. Les contrôles vivent en mémoire pendant la session :
-ils ne survivent pas au redémarrage de l’application. Le lecteur caméra, le
-stockage chiffré du registre, la signature appareil et la synchronisation des
-contrôles ne sont pas encore branchés. L’authentification appelle l’API Django
-et conserve les jetons dans SecureStore; l’accusé simulé ne contacte aucun
-endpoint de synchronisation.
+Les données de démonstration vivent en mémoire pendant la session. Le lecteur
+caméra, le stockage chiffré du registre et la signature appareil ne sont pas
+encore branchés. L’authentification appelle l’API Django et conserve les jetons
+dans SecureStore. Un contrôle issu de vrais QR signés peut être envoyé au
+backend; les contrôles de démonstration restent locaux.
 
 Le backend ne fournit pas de compte agent de démonstration. Un administrateur
 doit créer un compte et lui attribuer le rôle `POLICE` dans Django Admin. Les
@@ -58,10 +57,11 @@ la paire JWT après expiration et stocke la paire dans le Keychain/Keystore via
 Expo SecureStore. Le serveur ne proposant pas encore de route de déconnexion,
 « Déconnexion » supprime les jetons de l’appareil.
 
-Le parcours de contrôle utilise les types dans `src/domain.ts` et les données
-de démo dans `src/mockData.ts`. `src/mockControlService.ts` isole la création
-locale du contrôle et l’état d’accusé simulé. Cette couche pourra être remplacée
-par la synchronisation backend quand son contrat sera confirmé.
+Le parcours de contrôle utilise les types dans `src/domain.ts`. `src/controlService.ts`
+envoie les contrôles issus de vrais QR signés vers `POST /api/v1/sync/push/` et
+renouvelle automatiquement le JWT après expiration. Les données de démo dans
+`src/mockData.ts` n’ont ni tokens QR ni position GPS et sont donc refusées par
+l’envoi serveur.
 
 La démo traite les instantanés de plus de 24 heures comme « à vérifier » et
 ne les présente jamais comme une validation actuelle.

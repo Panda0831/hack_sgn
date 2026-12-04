@@ -48,7 +48,7 @@ services:
     depends_on:
       db: {condition: service_healthy}
     ports:
-      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+      - "${BACKEND_BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-8000}:8000"
     volumes:
       - media:/app/media
       - private_media:/app/private_media
@@ -84,7 +84,7 @@ services:
       timeout: 3s
       retries: 5
   frontend:
-    build: ./frontend
+    build: ./web
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-4200}:4200"
     depends_on:
