@@ -109,7 +109,7 @@ class TrafficCountListCreateView(generics.ListCreateAPIView):
     @extend_schema(
         tags=["mobility"],
         responses={200: TrafficCountSerializer(many=True), **ERROR_RESPONSES},
-        description="Liste paginée des comptages Mobility Pulse.",
+        description="Liste paginée des observations et anciens comptages Mobility Pulse.",
     )
     def get(self, request, *args, **kwargs):
         return super().get(request, *args, **kwargs)
@@ -119,7 +119,8 @@ class TrafficCountListCreateView(generics.ListCreateAPIView):
         request=TrafficCountCreateSerializer,
         responses={201: TrafficCountSerializer, **ERROR_RESPONSES},
         description=(
-            "Enregistre un comptage géolocalisé pour une durée de 5, 10 ou 15 minutes."
+            "Enregistre une observation qualitative géolocalisée (FLUID, NORMAL, DENSE, BLOCKED) "
+            "ou accepte un ancien comptage chiffré pour compatibilité."
         ),
     )
     def post(self, request, *args, **kwargs):

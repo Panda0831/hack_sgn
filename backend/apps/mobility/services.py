@@ -9,7 +9,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from apps.accounts.models import UserRole
 from apps.accounts.selectors import get_user_role
 from apps.core.errors import Conflict
-from apps.mobility.models import Shift, TrafficCount
+from apps.mobility.models import Shift, TrafficCount, TrafficLevel
 from apps.registry.models import Assignment, Driver, Vehicle
 from apps.registry.services import verify_assignment
 
@@ -170,11 +170,13 @@ def create_traffic_count(
     *,
     actor,
     started_at,
-    duration_minutes,
-    tuk_count,
-    cyclo_count,
     location,
+    duration_minutes=None,
+    tuk_count=0,
+    cyclo_count=0,
     zone="",
+    traffic_level="",
+    note="",
 ):
     _require_role(actor, TRAFFIC_WRITE_ROLES)
     if timezone.is_naive(started_at):
@@ -185,6 +187,8 @@ def create_traffic_count(
         duration_minutes=duration_minutes,
         tuk_count=tuk_count,
         cyclo_count=cyclo_count,
+        traffic_level=traffic_level,
+        note=note.strip(),
         zone=zone.strip().casefold(),
         location=location,
     )
@@ -196,7 +200,7 @@ def aggregate_traffic_counts(
     started_before=None,
     zone=None,
 ):
-    """Aggregate Mobility Pulse records only; inspections are not traffic counts."""
+    """Aggregate legacy numeric counts only; qualitative observations are separate."""
     queryset = TrafficCount.objects.all()
     if started_from is not None:
         queryset = queryset.filter(started_at__gte=started_from)
@@ -204,9 +208,24 @@ def aggregate_traffic_counts(
         queryset = queryset.filter(started_at__lt=started_before)
     if zone is not None:
         queryset = queryset.filter(zone=zone.strip().casefold())
-    return queryset.aggregate(
+    numeric_counts = queryset.filter(traffic_level="").aggregate(
         count=Count("id"),
         duration_minutes=Coalesce(Sum("duration_minutes"), 0),
         tuk_count=Coalesce(Sum("tuk_count"), 0),
         cyclo_count=Coalesce(Sum("cyclo_count"), 0),
     )
+    return numeric_counts
+
+
+def aggregate_traffic_levels(*, started_from=None, started_before=None, zone=None):
+    queryset = TrafficCount.objects.exclude(traffic_level="")
+    if started_from is not None:
+        queryset = queryset.filter(started_at__gte=started_from)
+    if started_before is not None:
+        queryset = queryset.filter(started_at__lt=started_before)
+    if zone is not None:
+        queryset = queryset.filter(zone=zone.strip().casefold())
+    levels = {level: 0 for level, _label in TrafficLevel.choices}
+    for row in queryset.values("traffic_level").annotate(total=Count("id")):
+        levels[row["traffic_level"]] = row["total"]
+    return {"count": queryset.count(), "traffic_levels": levels}

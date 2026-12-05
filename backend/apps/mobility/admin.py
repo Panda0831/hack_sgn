@@ -42,12 +42,11 @@ class TrafficCountAdmin(admin.ModelAdmin):
         "id",
         "agent",
         "started_at",
+        "traffic_summary",
         "duration_minutes",
-        "tuk_count",
-        "cyclo_count",
         "zone",
     )
-    list_filter = ("duration_minutes", "zone", "started_at")
+    list_filter = ("traffic_level", "duration_minutes", "zone", "started_at")
     search_fields = ("id", "agent__email")
     readonly_fields = (
         "id",
@@ -56,6 +55,8 @@ class TrafficCountAdmin(admin.ModelAdmin):
         "duration_minutes",
         "tuk_count",
         "cyclo_count",
+        "traffic_level",
+        "note",
         "zone",
         "location",
         "created_at",
@@ -63,6 +64,12 @@ class TrafficCountAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False
+
+    @admin.display(description="Trafic")
+    def traffic_summary(self, obj):
+        if obj.traffic_level:
+            return obj.get_traffic_level_display()
+        return f"{obj.tuk_count} tuk-tuk · {obj.cyclo_count} cyclo"
 
     def has_delete_permission(self, request, obj=None):
         return False

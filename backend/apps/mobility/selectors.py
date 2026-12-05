@@ -43,6 +43,7 @@ def traffic_counts_for_analytics(
         "started_at",
         "tuk_count",
         "cyclo_count",
+        "traffic_level",
         "zone",
         "location",
     )

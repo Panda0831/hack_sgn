@@ -17,15 +17,26 @@ Depuis ce dossier, copier puis modifier l’adresse du backend dans `.env` :
 cp .env.example .env
 ```
 
-Remplace `192.168.1.10` par l’adresse IP de l’ordinateur qui héberge Django,
-accessible depuis le téléphone. Pour un téléphone physique, configure aussi la
-racine `.env` avec `BACKEND_BIND_ADDRESS=0.0.0.0` et ajoute cette même IP à
-`DJANGO_ALLOWED_HOSTS`, puis redémarre le service backend. Lance ensuite l’app :
+Pour un téléphone physique, mets l’adresse Wi-Fi de l’ordinateur qui héberge
+Django dans `EXPO_PUBLIC_API_URL` (par exemple
+`http://192.168.88.45:8000/api/v1`). Le téléphone et l’ordinateur doivent être
+sur le même réseau Wi-Fi. Le `.env` racine doit contenir
+`BACKEND_BIND_ADDRESS=0.0.0.0` et la même adresse doit figurer dans
+`DJANGO_ALLOWED_HOSTS`. Le backend doit publier le port `8000` sur toutes les
+interfaces. Pour Android Emulator, utilise `http://10.0.2.2:8000/api/v1`; pour
+iOS Simulator, utilise `http://127.0.0.1:8000/api/v1`. Les QR de vérification
+ouvrent le frontend sur `http://192.168.88.45:4200`; adapte aussi
+`PUBLIC_QR_BASE_URL` si l’IP Wi-Fi change.
+
+Lance Expo en mode LAN afin que le téléphone puisse joindre Metro :
 
 ```bash
 npm install
-npm start
+npm run start -- --host lan
 ```
+
+Après un changement d’URL, arrête Expo puis relance-le; recharge ensuite le
+projet dans Expo Go.
 
 ## Parcours disponible
 

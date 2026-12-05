@@ -141,6 +141,7 @@ export class AnalyticsPanels {
     } else {
       const tr = this.traffic();
       if (!tr) return null;
+      if ((tr.legacy_observations ?? 0) === 0) return null;
       observed = tr.tuk_count + tr.cyclo_count;
       unit = 'passages';
       context = `${this.formatNumber(tr.observed_minutes)} min observées`;
@@ -181,7 +182,7 @@ export class AnalyticsPanels {
         );
       }
       hints.push(
-        'Programmer des comptages répétés (5/10/15 min) pour vérifier si la concentration est ponctuelle ou récurrente.',
+        'Comparer les observations de trafic à plusieurs heures pour vérifier si la concentration est ponctuelle ou récurrente.',
       );
       hints.push(
         'Envisager un rééquilibrage des nouvelles autorisations vers les zones moins chargées (soumis à validation humaine).',
@@ -274,10 +275,16 @@ export class AnalyticsPanels {
     }
     if (this.traffic()) {
       const result = this.traffic()!;
-      addMetric('Passages tuk-tuk', result.tuk_count, 'passages');
-      addMetric('Passages cyclo-pousse', result.cyclo_count, 'passages');
       addMetric('Observations trafic', result.observations, 'observations');
-      addMetric('Minutes observées', result.observed_minutes, 'minutes');
+      addMetric('Trafic fluide', result.traffic_levels?.FLUID ?? 0, 'observations');
+      addMetric('Trafic normal', result.traffic_levels?.NORMAL ?? 0, 'observations');
+      addMetric('Trafic dense', result.traffic_levels?.DENSE ?? 0, 'observations');
+      addMetric('Trafic bloqué', result.traffic_levels?.BLOCKED ?? 0, 'observations');
+      if ((result.legacy_observations ?? 0) > 0) {
+        addMetric('Passages tuk-tuk (anciens comptages)', result.tuk_count, 'passages');
+        addMetric('Passages cyclo-pousse (anciens comptages)', result.cyclo_count, 'passages');
+        addMetric('Minutes observées (anciens comptages)', result.observed_minutes, 'minutes');
+      }
     }
     for (const point of this.sortedPoints()) {
       rows.push([

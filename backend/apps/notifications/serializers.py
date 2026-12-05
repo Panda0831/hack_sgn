@@ -27,3 +27,17 @@ class UnreadCountSerializer(serializers.Serializer):
 
 class ReadAllSerializer(serializers.Serializer):
     updated_count = serializers.IntegerField(min_value=0)
+
+
+class UssdExpirySimulationRequestSerializer(serializers.Serializer):
+    document_id = serializers.UUIDField()
+    days_until_expiry = serializers.ChoiceField(choices=(30, 7, 1, 0))
+
+
+class UssdExpirySimulationResponseSerializer(serializers.Serializer):
+    notification = NotificationSerializer()
+    recipient_name = serializers.CharField()
+    phone_number = serializers.CharField(allow_blank=True)
+    document_label = serializers.CharField()
+    expires_on = serializers.DateField()
+    days_until_expiry = serializers.IntegerField()

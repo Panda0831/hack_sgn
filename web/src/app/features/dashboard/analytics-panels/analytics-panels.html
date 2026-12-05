@@ -25,7 +25,7 @@
         <span>Source des points</span>
         <select formControlName="source">
           <option value="inspections">Contrôles</option>
-          <option value="traffic_counts">Comptages de trafic</option>
+          <option value="traffic_counts">Observations de trafic</option>
         </select>
       </label>
       <label>
@@ -41,7 +41,7 @@
       <label>
         <span>Base du seuil</span>
         <select formControlName="thresholdBasis" (change)="updateThresholdPreview()">
-          <option value="traffic">Passages observés</option>
+          <option value="traffic">Anciens comptages chiffrés</option>
           <option value="fleet">Parc actif déclaré</option>
         </select>
       </label>
@@ -137,21 +137,22 @@
     </article>
 
     <article class="analytics-card" [hidden]="!isVisible('pulse')">
-      <h3>Comptages de trafic</h3>
+      <h3>Observations de trafic</h3>
       @if (trafficLoading()) {
-        <p role="status">Chargement des comptages…</p>
+        <p role="status">Chargement des observations…</p>
       } @else if (trafficError()) {
         <p class="analytics-message--error" role="alert">{{ trafficError() }}</p>
       } @else if (traffic(); as result) {
-        <p class="analytics-card__metric">
-          {{ formatNumber(result.tuk_count) }} tuk-tuk ·
-          {{ formatNumber(result.cyclo_count) }} cyclo-pousses
-        </p>
+        <p class="analytics-card__metric">{{ formatNumber(result.observations) }} observations</p>
         <p>
-          {{ formatNumber(result.tuk_count + result.cyclo_count) }} passages ·
-          {{ formatNumber(result.observations) }} observations ·
-          {{ formatNumber(result.observed_minutes) }} min observées
+          Fluide {{ formatNumber(result.traffic_levels?.FLUID ?? 0) }} ·
+          Normal {{ formatNumber(result.traffic_levels?.NORMAL ?? 0) }} ·
+          Dense {{ formatNumber(result.traffic_levels?.DENSE ?? 0) }} ·
+          Bloqué {{ formatNumber(result.traffic_levels?.BLOCKED ?? 0) }}
         </p>
+        @if ((result.legacy_observations ?? 0) > 0) {
+          <p>{{ formatNumber(result.tuk_count) }} tuk-tuk · {{ formatNumber(result.cyclo_count) }} cyclo-pousses · {{ formatNumber(result.observed_minutes) }} min (anciens comptages chiffrés)</p>
+        }
         @for (limitation of result.limitations; track limitation) {
           <p class="analytics-card__limitation">{{ limitation }}</p>
         }

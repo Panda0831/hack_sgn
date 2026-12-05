@@ -40,12 +40,16 @@ export type SyncSnapshot = {
 export type TrafficCount = {
   id: string;
   started_at: string;
-  duration_minutes: 5 | 10 | 15;
+  duration_minutes: 5 | 10 | 15 | null;
   tuk_count: number;
   cyclo_count: number;
+  traffic_level: TrafficLevel | '';
+  note: string;
   zone: string;
   location: { type: 'Point'; coordinates: [number, number] };
 };
+
+export type TrafficLevel = 'FLUID' | 'NORMAL' | 'DENSE' | 'BLOCKED';
 
 export type NotificationItem = {
   id: string;
@@ -131,9 +135,8 @@ export async function uploadAuthorityReportEvidence(reportId: string, files: Rep
 
 export async function createTrafficCount(payload: {
   started_at: string;
-  duration_minutes: 5 | 10 | 15;
-  tuk_count: number;
-  cyclo_count: number;
+  traffic_level: TrafficLevel;
+  note?: string;
   zone?: string;
   location: { type: 'Point'; coordinates: [number, number] };
 }) {

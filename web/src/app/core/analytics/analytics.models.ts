@@ -43,9 +43,11 @@ export interface AnalyticsTraffic {
   period: AnalyticsPeriod;
   limitations: string[];
   observations: number;
+  legacy_observations?: number;
   tuk_count: number;
   cyclo_count: number;
   observed_minutes: number;
+  traffic_levels?: Partial<Record<'FLUID' | 'NORMAL' | 'DENSE' | 'BLOCKED', number>>;
 }
 
 export interface AnalyticsHeatmapFeature {

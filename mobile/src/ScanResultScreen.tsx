@@ -224,8 +224,8 @@ export function ScanResultScreen({
     return 'Aperçu démonstration · En attente du socle QR/Registre';
   }, [activeVerification]);
 
-  const secondaryIconHex = isDark ? '#A5B0AB' : '#697571';
-  const primaryHex = isDark ? '#80C8AE' : '#176B57';
+  const secondaryIconHex = isDark ? '#A5B0A9' : '#66736C';
+  const primaryHex = isDark ? '#8BCBB1' : '#17624F';
   const errorHex = isDark ? '#F08080' : '#C94C4C';
 
   return (
@@ -498,7 +498,7 @@ export function ScanResultScreen({
           accessibilityRole="button"
           accessibilityLabel="Saisir le constat de contrôle"
         >
-          <Ionicons name="clipboard-outline" size={20} color="#FFFFFF" />
+          <Ionicons name="clipboard-outline" size={20} color={isDark ? '#17342A' : '#FFFFFF'} />
           <Text style={styles.primaryButtonText}>Saisir le contrôle</Text>
         </Pressable>
 
@@ -520,7 +520,7 @@ export function ScanResultScreen({
 
 const styles = StyleSheet.create({
   container: {
-    gap: spacing.md,
+    gap: spacing.lg,
   },
   backButton: {
     minHeight: 44,
@@ -576,7 +576,7 @@ const styles = StyleSheet.create({
   },
   demoSegment: {
     flex: 1,
-    minHeight: 38,
+    minHeight: 44,
     borderRadius: radius.control,
     alignItems: 'center',
     justifyContent: 'center',
@@ -831,7 +831,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   primaryButtonText: {
-    color: '#FFFFFF',
+    color: colors.onPrimary,
     fontSize: typeScale.body,
     fontWeight: '600',
   },

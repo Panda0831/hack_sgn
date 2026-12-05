@@ -99,7 +99,7 @@ services:
   frontend:
     build: ./web
     ports:
-      - "127.0.0.1:${FRONTEND_PORT:-4200}:4200"
+      - "${FRONTEND_BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-4200}:4200"
     depends_on:
       backend: {condition: service_healthy}
     healthcheck:

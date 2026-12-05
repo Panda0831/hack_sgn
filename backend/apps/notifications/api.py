@@ -3,17 +3,30 @@ from django.http import Http404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, status
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.models import UserRole
 from apps.notifications.selectors import notification_for, notifications_for
 from apps.notifications.serializers import (
     NotificationQuerySerializer,
     NotificationSerializer,
     ReadAllSerializer,
     UnreadCountSerializer,
+    UssdExpirySimulationRequestSerializer,
+    UssdExpirySimulationResponseSerializer,
 )
+from apps.notifications.services import simulate_ussd_expiry_reminder
+
+
+class AdminRolePermission(BasePermission):
+    def has_permission(self, request, view):
+        return bool(
+            request.user.is_authenticated
+            and request.user.is_active
+            and request.user.role == UserRole.ADMIN
+        )
 
 
 class NotificationListView(generics.ListAPIView):
@@ -71,3 +84,24 @@ class NotificationReadAllView(APIView):
             read_at__isnull=True
         ).update(read_at=timezone.now())
         return Response({"updated_count": updated_count}, status=status.HTTP_200_OK)
+
+
+class UssdExpirySimulationView(APIView):
+    permission_classes = (AdminRolePermission,)
+    http_method_names = ["post"]
+
+    @extend_schema(
+        tags=["notifications"],
+        request=UssdExpirySimulationRequestSerializer,
+        responses={200: UssdExpirySimulationResponseSerializer},
+        description=(
+            "Simule un rappel USSD en créant une notification interne. "
+            "Aucun opérateur n’est contacté et aucune date de document n’est modifiée."
+        ),
+    )
+    @transaction.atomic
+    def post(self, request):
+        serializer = UssdExpirySimulationRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = simulate_ussd_expiry_reminder(**serializer.validated_data)
+        return Response(UssdExpirySimulationResponseSerializer(result).data)

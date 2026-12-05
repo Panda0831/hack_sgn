@@ -101,6 +101,16 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'simulation-ussd',
+        canActivate: [adminGuard],
+        pathMatch: 'full',
+        title: 'Simulateur USSD | Mobi’501',
+        loadComponent: () =>
+          import('./features/users/ussd-simulator-page/ussd-simulator-page').then(
+            (component) => component.UssdSimulatorPage,
+          ),
+      },
+      {
         path: 'assistance',
         pathMatch: 'full',
         title: 'Assistance IA | Mobi’501',

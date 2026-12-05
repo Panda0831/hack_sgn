@@ -18,6 +18,15 @@ export interface NotificationPage {
   results: NotificationItem[];
 }
 
+export interface UssdSimulationResult {
+  notification: NotificationItem;
+  recipient_name: string;
+  phone_number: string;
+  document_label: string;
+  expires_on: string;
+  days_until_expiry: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class NotificationApiService {
   private readonly http = inject(HttpClient);
@@ -53,5 +62,12 @@ export class NotificationApiService {
 
   readAll(): Observable<{ updated_count: number }> {
     return this.http.post<{ updated_count: number }>('/api/v1/notifications/read-all/', {});
+  }
+
+  simulateUssdExpiry(documentId: string, daysUntilExpiry: number): Observable<UssdSimulationResult> {
+    return this.http.post<UssdSimulationResult>('/api/v1/notifications/ussd-simulation/', {
+      document_id: documentId,
+      days_until_expiry: daysUntilExpiry,
+    });
   }
 }

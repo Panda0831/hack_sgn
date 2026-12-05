@@ -11,7 +11,7 @@
       </div>
       <h1 id="dashboard-title">Tableau de bord</h1>
       <p class="dashboard-intro-card__description">
-        Le parc, les anomalies et les comptages de mobilité urbaine.
+        Le parc, les anomalies et les observations de mobilité urbaine.
       </p>
       <a class="dashboard-analytics-link" routerLink="/mobilite-ia">
         Ouvrir les analyses
@@ -325,7 +325,7 @@
     >
       <div class="panel-heading">
         <div>
-          <h2 id="traffic-title">Comptages de trafic</h2>
+          <h2 id="traffic-title">État du trafic</h2>
           <p>Totaux observés, sans extrapolation</p>
         </div>
         <span class="traffic__glyph" aria-hidden="true"
@@ -334,7 +334,7 @@
       </div>
       @if (trafficLoading()) {
         <div class="message-state" role="status">
-          <span class="loading-mark" aria-hidden="true"></span>Chargement des comptages…
+          <span class="loading-mark" aria-hidden="true"></span>Chargement des observations…
         </div>
       } @else if (trafficError()) {
         <div class="message-state message-state--error" role="alert">
@@ -344,26 +344,29 @@
       } @else if (traffic(); as data) {
         @if (data.observations === 0) {
           <div class="empty-state">
-            <strong>Aucun comptage sur cette période</strong>
-            <p>Les données apparaîtront dès qu’un comptage aura été enregistré.</p>
+            <strong>Aucune observation sur cette période</strong>
+            <p>Les niveaux de circulation apparaîtront après les premiers relevés mobiles.</p>
           </div>
         } @else {
           <div class="traffic__summary">
             <strong>{{ formatNumber(data.observations) }}</strong>
-            <span>observations<br />{{ formatNumber(data.observed_minutes) }} min observées</span>
+            <span>observations de trafic</span>
           </div>
           <div class="traffic__counts">
             <div>
-              <span class="traffic__dot traffic__dot--tuk" aria-hidden="true"></span
-              ><span>Tuk-tuk</span><strong>{{ formatNumber(data.tuk_count) }}</strong>
+              <span>Fluide</span><strong>{{ formatNumber(data.traffic_levels?.['FLUID'] ?? 0) }}</strong>
             </div>
             <div>
-              <span class="traffic__dot traffic__dot--cyclo" aria-hidden="true"></span
-              ><span>Cyclo-pousse</span><strong>{{ formatNumber(data.cyclo_count) }}</strong>
+              <span>Normal</span><strong>{{ formatNumber(data.traffic_levels?.['NORMAL'] ?? 0) }}</strong>
             </div>
+            <div><span>Dense</span><strong>{{ formatNumber(data.traffic_levels?.['DENSE'] ?? 0) }}</strong></div>
+            <div><span>Bloqué</span><strong>{{ formatNumber(data.traffic_levels?.['BLOCKED'] ?? 0) }}</strong></div>
           </div>
+          @if ((data.legacy_observations ?? 0) > 0) {
+            <p class="traffic__legacy">Anciens comptages chiffrés : {{ formatNumber(data.tuk_count) }} tuk-tuks et {{ formatNumber(data.cyclo_count) }} cyclo-pousses sur {{ formatNumber(data.observed_minutes) }} minutes.</p>
+          }
           <details class="data-limits">
-            <summary>Limites des comptages</summary>
+            <summary>À propos des données</summary>
             <ul>
               @for (limitation of data.limitations; track limitation) {
                 <li>{{ limitation }}</li>

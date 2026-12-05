@@ -21,4 +21,9 @@ urlpatterns = [
         name="read",
     ),
     path("notifications/", api.NotificationListView.as_view(), name="list"),
+    path(
+        "notifications/ussd-simulation/",
+        api.UssdExpirySimulationView.as_view(),
+        name="ussd-simulation",
+    ),
 ]

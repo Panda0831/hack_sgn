@@ -1,9 +1,11 @@
 from datetime import timedelta
+from uuid import uuid4
 
 from django.utils import timezone
+from rest_framework.exceptions import ValidationError
 
 from apps.notifications.models import Notification, NotificationType
-from apps.registry.models import IssuedDocument, IssuedDocumentStatus
+from apps.registry.models import Document, IssuedDocument, IssuedDocumentStatus, Status
 from apps.registry.services import get_expiring_documents
 
 REMINDER_DAYS = frozenset((30, 7, 1, 0))
@@ -35,11 +37,16 @@ def create_expiry_reminders(*, today):
         if days_until_expiry not in REMINDER_DAYS:
             continue
 
-        if document.vehicle_id:
+        if document.owner_id:
+            recipient = document.owner.user
+        elif document.vehicle_id:
             recipient = document.vehicle.owner.user
         elif document.driver_id:
             recipient = document.driver.user
         else:
+            continue
+
+        if recipient is None or not recipient.is_active:
             continue
 
         if days_until_expiry:
@@ -100,3 +107,57 @@ def create_expiry_reminders(*, today):
         )
         created_count += int(created)
     return created_count
+
+
+def simulate_ussd_expiry_reminder(*, document_id, days_until_expiry):
+    """Create a visible demo notification without changing dates or contacting a gateway."""
+    document = (
+        Document.objects.select_related(
+            "owner__user", "vehicle__owner__user", "driver__user"
+        )
+        .filter(pk=document_id, status=Status.ACTIVE)
+        .first()
+    )
+    if document is None:
+        raise ValidationError({"document_id": ["Document actif introuvable."]})
+
+    if document.owner_id:
+        profile = document.owner
+        recipient = profile.user
+    elif document.vehicle_id:
+        profile = document.vehicle.owner
+        recipient = profile.user
+    else:
+        profile = document.driver
+        recipient = profile.user
+
+    if recipient is None or not recipient.is_active:
+        raise ValidationError(
+            {"document_id": ["Le bénéficiaire n’a pas de compte actif pour recevoir la simulation."]}
+        )
+
+    if days_until_expiry == 0:
+        timing = "expire aujourd’hui"
+    else:
+        day_word = "jour" if days_until_expiry == 1 else "jours"
+        timing = f"expire dans {days_until_expiry} {day_word}"
+    document_name = document.get_type_display()
+    message = (
+        f"[SIMULATION USSD] Votre document {document_name} {timing} "
+        f"({document.expires_on:%d/%m/%Y}). Renouvelez-le auprès du service municipal."
+    )
+    notification, _ = create_notification(
+        recipient=recipient,
+        notification_type=NotificationType.USSD_SIMULATION,
+        message=message,
+        reference_id=document.pk,
+        deduplication_key=f"ussd-simulation:{uuid4()}",
+    )
+    return {
+        "notification": notification,
+        "recipient_name": f"{profile.first_name} {profile.last_name}".strip(),
+        "phone_number": profile.phone,
+        "document_label": document_name,
+        "expires_on": document.expires_on,
+        "days_until_expiry": days_until_expiry,
+    }

@@ -116,9 +116,11 @@ def _report_context(*, actor, payload):
             key: traffic[key]
             for key in (
                 "observations",
+                "legacy_observations",
                 "tuk_count",
                 "cyclo_count",
                 "observed_minutes",
+                "traffic_levels",
             )
         },
         "suspected_anomalies": {

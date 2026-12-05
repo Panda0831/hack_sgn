@@ -12,6 +12,7 @@ class NotificationType(models.TextChoices):
     ANOMALY_DETECTED = "ANOMALY_DETECTED", "Anomalie suspectée"
     REPORT_READY = "REPORT_READY", "Rapport disponible"
     DOCUMENT_EXPIRING = "DOCUMENT_EXPIRING", "Document proche de l'échéance"
+    USSD_SIMULATION = "USSD_SIMULATION", "Simulation USSD"
     ISSUED_DOCUMENT_READY = "ISSUED_DOCUMENT_READY", "Document administratif disponible"
     ISSUED_DOCUMENT_REVOKED = "ISSUED_DOCUMENT_REVOKED", "Document administratif révoqué"
     ISSUED_DOCUMENT_GENERATION_FAILED = (

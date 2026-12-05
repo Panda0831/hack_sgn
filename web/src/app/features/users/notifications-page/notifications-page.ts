@@ -63,4 +63,8 @@ export class NotificationsPage {
   protected date(value: string): string {
     return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
   }
+
+  protected typeLabel(type: string): string {
+    return type === 'USSD_SIMULATION' ? 'SIMULATION USSD · démonstration' : type.replaceAll('_', ' ');
+  }
 }

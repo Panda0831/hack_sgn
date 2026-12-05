@@ -296,6 +296,8 @@ def test_traffic_count_create_read_and_aggregate(
         "duration_minutes",
         "tuk_count",
         "cyclo_count",
+        "traffic_level",
+        "note",
         "zone",
         "location",
     }

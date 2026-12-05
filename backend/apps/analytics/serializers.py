@@ -145,9 +145,13 @@ class TrafficSummarySerializer(serializers.Serializer):
     period = PeriodSerializer()
     limitations = serializers.ListField(child=serializers.CharField())
     observations = serializers.IntegerField(min_value=0)
+    legacy_observations = serializers.IntegerField(min_value=0)
     tuk_count = serializers.IntegerField(min_value=0)
     cyclo_count = serializers.IntegerField(min_value=0)
     observed_minutes = serializers.IntegerField(min_value=0)
+    traffic_levels = serializers.DictField(
+        child=serializers.IntegerField(min_value=0)
+    )
 
 
 class SimulationResponseSerializer(serializers.Serializer):

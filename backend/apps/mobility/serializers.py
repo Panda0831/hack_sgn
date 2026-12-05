@@ -4,7 +4,7 @@ from django.contrib.gis.geos import Point
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from apps.mobility.models import Shift, TrafficCount, TrafficDuration
+from apps.mobility.models import Shift, TrafficCount, TrafficDuration, TrafficLevel
 
 
 class StrictInputMixin:
@@ -93,9 +93,21 @@ class ShiftSerializer(serializers.ModelSerializer):
 
 class TrafficCountCreateSerializer(StrictInputMixin, serializers.Serializer):
     started_at = serializers.DateTimeField()
-    duration_minutes = serializers.ChoiceField(choices=TrafficDuration.choices)
-    tuk_count = serializers.IntegerField(min_value=0)
-    cyclo_count = serializers.IntegerField(min_value=0)
+    duration_minutes = serializers.ChoiceField(
+        choices=TrafficDuration.choices, required=False
+    )
+    tuk_count = serializers.IntegerField(min_value=0, required=False)
+    cyclo_count = serializers.IntegerField(min_value=0, required=False)
+    traffic_level = serializers.ChoiceField(
+        choices=TrafficLevel.choices, required=False
+    )
+    note = serializers.CharField(
+        required=False,
+        default="",
+        max_length=280,
+        allow_blank=True,
+        trim_whitespace=True,
+    )
     zone = serializers.CharField(
         required=False,
         default="",
@@ -107,6 +119,23 @@ class TrafficCountCreateSerializer(StrictInputMixin, serializers.Serializer):
 
     def validate_zone(self, value):
         return value.casefold()
+
+    def validate(self, attrs):
+        count_fields = {"duration_minutes", "tuk_count", "cyclo_count"}
+        if attrs.get("traffic_level"):
+            conflicts = count_fields.intersection(attrs)
+            if conflicts:
+                raise serializers.ValidationError(
+                    {field: ["Ne pas mélanger le niveau de trafic et un comptage."] for field in sorted(conflicts)}
+                )
+            return attrs
+
+        missing = count_fields - attrs.keys()
+        if missing:
+            raise serializers.ValidationError(
+                {field: ["Ce champ est requis pour un comptage chiffré."] for field in sorted(missing)}
+            )
+        return attrs
 
 
 class TrafficCountSerializer(serializers.ModelSerializer):
@@ -120,6 +149,8 @@ class TrafficCountSerializer(serializers.ModelSerializer):
             "duration_minutes",
             "tuk_count",
             "cyclo_count",
+            "traffic_level",
+            "note",
             "zone",
             "location",
         )

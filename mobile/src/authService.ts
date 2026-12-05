@@ -73,6 +73,16 @@ type ApiErrorBody = {
   details?: Record<string, unknown>;
 };
 
+function formatApiDetails(details?: Record<string, unknown>) {
+  if (!details) return '';
+  return Object.entries(details)
+    .map(([field, value]) => {
+      const message = Array.isArray(value) ? value.join(', ') : String(value);
+      return `${field}: ${message}`;
+    })
+    .join(' · ');
+}
+
 export class AuthRequestError extends Error {
   constructor(
     message: string,
@@ -111,7 +121,9 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
   const payload = (await response.json().catch(() => null)) as T | ApiErrorBody | null;
   if (!response.ok) {
     const errorBody = payload as ApiErrorBody | null;
-    throw new AuthRequestError(errorBody?.message ?? 'La requête n’a pas abouti.', response.status);
+    const details = formatApiDetails(errorBody?.details);
+    const message = errorBody?.message ?? 'La requête n’a pas abouti.';
+    throw new AuthRequestError(details ? `${message} · ${details}` : message, response.status);
   }
   return payload as T;
 }

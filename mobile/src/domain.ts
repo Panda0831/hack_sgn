@@ -77,6 +77,7 @@ export type Screen =
   | 'notifications'
   | 'inspectionHistory'
   | 'scanVehicle'
+  | 'vehicleScanConfirmation'
   | 'scanDriver'
   | 'result'
   | 'newControl'

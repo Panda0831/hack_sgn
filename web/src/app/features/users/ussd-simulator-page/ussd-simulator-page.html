@@ -1,0 +1,154 @@
+<main class="ussd-page">
+  <header class="page-heading">
+    <div>
+      <p class="eyebrow">Terrain · démonstration locale</p>
+      <nav aria-label="Fil d’Ariane">
+        <a routerLink="/dashboard">Administration</a><span>/</span><strong>Simulateur USSD</strong>
+      </nav>
+      <h1>Une échéance, un rappel.</h1>
+      <p class="intro">
+        Simulez le parcours que Rakoto ou Rabe recevrait sur son téléphone, sans appeler de
+        passerelle ni modifier son dossier.
+      </p>
+    </div>
+    <div class="dial-code" aria-label="Code USSD simulé">
+      <span>CODE DE DÉMO</span><strong>*501#</strong><small>session locale</small>
+    </div>
+  </header>
+
+  <div class="simulation-notice" role="note">
+    <span class="notice-mark">i</span>
+    <p>
+      <strong>Mode simulation.</strong> Le rappel est ajouté à la boîte de notifications du
+      bénéficiaire. Aucun SMS/USSD réel n’est envoyé et l’échéance du document reste inchangée.
+    </p>
+  </div>
+
+  @if (error()) {
+    <div class="error-banner" role="alert">{{ error() }}</div>
+  }
+  @if (loading()) {
+    <section class="loading-card" role="status">Chargement des documents actifs…</section>
+  } @else {
+    <section class="simulator-grid">
+      <article class="setup-card">
+        <div class="card-kicker"><span>01</span> Préparer la session</div>
+        <h2>Choisir la personne et son document</h2>
+        <p class="card-copy">
+          Seuls les documents actifs associés à un compte bénéficiaire apparaissent ici.
+        </p>
+
+        @if (eligibleDocuments().length) {
+          <label for="sim-document">Bénéficiaire · document</label>
+          <select id="sim-document" [value]="selectedDocumentId()" (change)="setDocument($event)">
+            @for (item of eligibleDocuments(); track item.document.id) {
+              <option [value]="item.document.id">
+                {{ item.recipientName }} · {{ item.recipientType }} —
+                {{ documentLabel(item.document.type) }}
+              </option>
+            }
+          </select>
+
+          @if (selected(); as item) {
+            <div class="recipient-card">
+              <div class="avatar">{{ item.recipientName.charAt(0) }}</div>
+              <div>
+                <strong>{{ item.recipientName }}</strong
+                ><span
+                  >{{ item.recipientType }} · {{ item.phone || 'Téléphone non renseigné' }}</span
+                >
+              </div>
+              <span class="active-tag">ACTIF</span>
+            </div>
+            <div class="document-detail">
+              <span>Document suivi</span><strong>{{ documentLabel(item.document.type) }}</strong>
+              <span>Échéance réelle</span><strong>{{ date(item.document.expires_on) }}</strong>
+            </div>
+          }
+
+          <label for="sim-delay">Scénario d’échéance</label>
+          <select id="sim-delay" [value]="selectedDays()" (change)="setDays($event)">
+            <option [value]="30">J−30 · dans 30 jours</option>
+            <option [value]="7">J−7 · dans 7 jours</option>
+            <option [value]="1">J−1 · demain</option>
+            <option [value]="0">J0 · aujourd’hui</option>
+          </select>
+          <p class="field-hint">
+            Le scénario accélère le temps uniquement pour cette démonstration.
+          </p>
+          <button
+            class="simulate-button"
+            type="button"
+            [disabled]="!selected() || submitting()"
+            (click)="simulate()"
+          >
+            @if (submitting()) {
+              Préparation du rappel…
+            } @else {
+              <span aria-hidden="true">↗</span> Lancer la simulation
+            }
+          </button>
+        } @else {
+          <div class="empty-state">
+            <strong>Aucun document simulable</strong>
+            <p>Ajoutez un profil relié à un compte et un document actif dans le registre.</p>
+            <a routerLink="/registre">Ouvrir le registre <span>→</span></a>
+          </div>
+        }
+      </article>
+
+      <article class="phone-card" aria-live="polite">
+        <div class="phone-topline">
+          <span>APERÇU DE SESSION</span><span class="signal"><i></i><i></i><i></i></span>
+        </div>
+        <div class="phone-screen">
+          <div class="phone-status"><span>RÉSEAU LOCAL</span><span>● ● ●</span></div>
+          <div class="terminal-brand">
+            <span class="brand-seal">501</span>
+            <div><strong>Mobi’501</strong><small>Service municipal · Toamasina</small></div>
+          </div>
+          @if (result(); as session) {
+            <div class="terminal-message">
+              <span class="terminal-label">RAPPEL · DOCUMENT</span>
+              <p>Bonjour {{ session.recipient_name }},</p>
+              <p>
+                Votre <strong>{{ session.document_label }}</strong> arrive à échéance
+                {{
+                  session.days_until_expiry === 0
+                    ? 'aujourd’hui'
+                    : 'dans ' +
+                      session.days_until_expiry +
+                      ' jour' +
+                      (session.days_until_expiry > 1 ? 's' : '')
+                }}.
+              </p>
+              <p>Date enregistrée : {{ date(session.expires_on) }}.</p>
+              <p>Présentez-vous au service municipal pour le renouveler.</p>
+              <span class="terminal-foot">Répondez 0 pour revenir au menu</span>
+            </div>
+            <div class="delivery-state">
+              <span>✓</span>
+              <div>
+                <strong>Rappel simulé remis</strong
+                ><small>Notification ajoutée au compte de {{ session.recipient_name }}</small>
+              </div>
+            </div>
+          } @else {
+            <div class="terminal-message terminal-message--idle">
+              <span class="terminal-label">SIMULATION EN ATTENTE</span>
+              <p>Composez <strong>*501#</strong></p>
+              <p>1. Mes documents</p>
+              <p>2. Échéances à venir</p>
+              <p class="muted-line">
+                Choisissez un profil puis lancez la session pour afficher le rappel.
+              </p>
+            </div>
+          }
+        </div>
+        <footer class="phone-footer">
+          <span>SESSION FICTIVE</span><span>USSD · NON CONNECTÉ</span>
+        </footer>
+      </article>
+    </section>
+  }
+</main>

@@ -12,6 +12,13 @@ class TrafficDuration(models.IntegerChoices):
     FIFTEEN = 15, "15 minutes"
 
 
+class TrafficLevel(models.TextChoices):
+    FLUID = "FLUID", "Fluide"
+    NORMAL = "NORMAL", "Normal"
+    DENSE = "DENSE", "Dense"
+    BLOCKED = "BLOCKED", "Bloqué"
+
+
 class Shift(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     assignment = models.ForeignKey(
@@ -54,9 +61,20 @@ class TrafficCount(models.Model):
         related_name="traffic_counts",
     )
     started_at = models.DateTimeField()
-    duration_minutes = models.PositiveSmallIntegerField(choices=TrafficDuration)
+    duration_minutes = models.PositiveSmallIntegerField(
+        choices=TrafficDuration,
+        null=True,
+        blank=True,
+    )
     tuk_count = models.PositiveIntegerField()
     cyclo_count = models.PositiveIntegerField()
+    traffic_level = models.CharField(
+        max_length=8,
+        choices=TrafficLevel.choices,
+        blank=True,
+        default="",
+    )
+    note = models.CharField(max_length=280, blank=True, default="")
     zone = models.CharField(max_length=120, blank=True, default="")
     location = gis_models.PointField(srid=4326)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -65,7 +83,8 @@ class TrafficCount(models.Model):
         ordering = ("-started_at", "id")
         constraints = [
             models.CheckConstraint(
-                condition=Q(duration_minutes__in=TrafficDuration.values),
+                condition=Q(duration_minutes__isnull=True)
+                | Q(duration_minutes__in=TrafficDuration.values),
                 name="mobility_traffic_duration_valid",
             ),
             models.CheckConstraint(

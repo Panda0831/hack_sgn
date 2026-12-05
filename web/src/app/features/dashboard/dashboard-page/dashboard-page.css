@@ -695,17 +695,26 @@ app-dashboard-page {
   border-top: 1px solid #eee5dc;
 }
 .traffic__counts > div {
-  display: grid;
-  grid-template-columns: 9px 1fr auto;
+  display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 13px 10px 8px 0;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 10px 10px 0;
   color: #66564a;
   font-size: 11px;
 }
-.traffic__counts > div + div {
+.traffic__counts > div:nth-child(even) {
   padding-left: 12px;
   border-left: 1px solid #eee5dc;
+}
+.traffic__counts > div:nth-child(n + 3) {
+  border-top: 1px solid #eee5dc;
+}
+.traffic__legacy {
+  margin: 10px 0 0;
+  color: #818a81;
+  font-size: 11px;
+  line-height: 1.5;
 }
 .traffic__counts strong {
   color: var(--color-ink);

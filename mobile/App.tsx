@@ -57,6 +57,7 @@ import {
   type Inspection,
   type NotificationItem,
   type TrafficCount,
+  type TrafficLevel,
 } from './src/policeService';
 
 function createUuid() {
@@ -339,7 +340,7 @@ function AppContent() {
     }
     setVehicleTokenInput(signedToken);
     setVehicle({ id: 'pending-vehicle', code: 'QR véhicule', type: 'Tuk-tuk', color: 'Inconnu', plate: 'À vérifier', zone: 'Inconnue', qrToken: signedToken });
-    navigate('scanDriver');
+    navigate('vehicleScanConfirmation');
   }
 
   async function submitDriverToken(token: string) {
@@ -503,24 +504,22 @@ function AppContent() {
     if (!result.updated_count) await refreshEndpointData();
   }
 
-  async function submitTrafficCount(duration: 5 | 10 | 15, tukCount: number, cycloCount: number, zone: string) {
-    setLoadingLabel('Enregistrement du comptage…');
+  async function submitTrafficObservation(trafficLevel: TrafficLevel, note: string) {
+    setLoadingLabel('Enregistrement de l’observation…');
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
-      if (!permission.granted) throw new Error('Autorisez la position pour enregistrer un comptage.');
+      if (!permission.granted) throw new Error('Autorisez la position pour enregistrer l’observation.');
       const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       await createTrafficCount({
         started_at: new Date().toISOString(),
-        duration_minutes: duration,
-        tuk_count: tukCount,
-        cyclo_count: cycloCount,
-        zone,
+        traffic_level: trafficLevel,
+        note: note.trim(),
         location: { type: 'Point', coordinates: [position.coords.longitude, position.coords.latitude] },
       });
       await refreshEndpointData();
-      Alert.alert('Comptage enregistré', 'Le relevé a été envoyé au serveur.');
+      Alert.alert('Observation enregistrée', 'Le niveau de trafic et la position ont été envoyés.');
     } catch (error) {
-      Alert.alert('Comptage non enregistré', error instanceof Error ? error.message : 'Échec de l’envoi.');
+      Alert.alert('Observation non enregistrée', error instanceof Error ? error.message : 'Échec de l’envoi.');
     } finally {
       setLoadingLabel(null);
     }
@@ -727,10 +726,13 @@ function AppContent() {
                 onOpenQueue={() => navigate('queue')}
               />
             )}
-            {screen === 'traffic' && <TrafficScreen counts={trafficCounts} onSubmit={submitTrafficCount} onRefresh={refreshEndpointData} onBack={() => navigate('home')} />}
+            {screen === 'traffic' && <TrafficScreen counts={trafficCounts} onSubmit={submitTrafficObservation} onRefresh={refreshEndpointData} onBack={() => navigate('home')} />}
             {screen === 'notifications' && <NotificationsScreen items={notifications} unreadCount={unreadNotifications} onRead={readNotification} onReadAll={readAllNotifications} onRefresh={refreshEndpointData} onBack={() => navigate('home')} />}
             {screen === 'inspectionHistory' && <InspectionHistoryScreen items={inspectionHistory} onRefresh={refreshEndpointData} onBack={() => navigate('home')} />}
             {screen === 'scanVehicle' && <ScanScreen kind="vehicle" onSubmitToken={submitVehicleToken} onBack={() => navigate('home')} />}
+            {screen === 'vehicleScanConfirmation' && vehicle && (
+              <VehicleScanConfirmationScreen onContinue={() => navigate('scanDriver')} onRescan={() => navigate('scanVehicle')} />
+            )}
             {screen === 'scanDriver' && (
               <ScanScreen
                 kind="driver"
@@ -830,27 +832,26 @@ function AppContent() {
 }
 
 function HomeScreen({ isControlAgent, pendingCount, syncSnapshotAt, onStart, onOpenQueue }: { isControlAgent: boolean; pendingCount: number; syncSnapshotAt: string | null; onStart: () => void; onOpenQueue: () => void }) {
+  const isDark = useColorScheme() === 'dark';
   return (
     <>
       <View style={styles.heroCard}>
         <Text style={styles.heroTitle}>Bonjour</Text>
-        <Text style={styles.heroCopy}>Votre session est active. Vous pouvez commencer un contrôle.</Text>
+        <Text style={styles.heroCopy}>Prêt à effectuer un contrôle ?</Text>
         <Pressable
           style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
           onPress={onStart}
           accessibilityRole="button"
         >
-          <AppIcon name="scan-outline" size={20} tone="inverse" />
+          <Ionicons name="scan-outline" size={20} color={isDark ? '#17342A' : '#FFFFFF'} />
           <Text style={styles.primaryButtonText}>Commencer un contrôle</Text>
         </Pressable>
       </View>
 
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Compte et synchronisation</Text>
+        <Text style={styles.sectionTitle}>État du poste</Text>
       </View>
       <View style={styles.statusCard}>
-        <StatusRow label="Compte" value="Connecté" valueColor={colors.success} dotColor={colors.success} />
-        <View style={styles.divider} />
         <StatusRow label="Habilitation" value={isControlAgent ? 'Agent de contrôle' : 'Non reconnue'} />
         <View style={styles.divider} />
         <StatusRow label="Envoi terrain" value={pendingCount ? `${pendingCount} élément(s) en attente` : 'À jour'} valueColor={pendingCount ? colors.warningText : colors.success} />
@@ -876,24 +877,47 @@ function HomeScreen({ isControlAgent, pendingCount, syncSnapshotAt, onStart, onO
   );
 }
 
-function TrafficScreen({ counts, onSubmit, onRefresh, onBack }: { counts: TrafficCount[]; onSubmit: (duration: 5 | 10 | 15, tuk: number, cyclo: number, zone: string) => Promise<void>; onRefresh: () => Promise<void>; onBack: () => void }) {
-  const [duration, setDuration] = useState<5 | 10 | 15>(5);
-  const [tuk, setTuk] = useState('0');
-  const [cyclo, setCyclo] = useState('0');
-  const [zone, setZone] = useState('');
+const trafficLevelOptions: Array<{ value: TrafficLevel; label: string; detail: string }> = [
+  { value: 'FLUID', label: 'Fluide', detail: 'Circulation légère' },
+  { value: 'NORMAL', label: 'Normal', detail: 'Circulation habituelle' },
+  { value: 'DENSE', label: 'Dense', detail: 'Circulation ralentie' },
+  { value: 'BLOCKED', label: 'Bloqué', detail: 'Circulation presque à l’arrêt' },
+];
+
+function TrafficScreen({ counts, onSubmit, onRefresh, onBack }: { counts: TrafficCount[]; onSubmit: (level: TrafficLevel, note: string) => Promise<void>; onRefresh: () => Promise<void>; onBack: () => void }) {
+  const [level, setLevel] = useState<TrafficLevel | null>(null);
+  const [note, setNote] = useState('');
   return <>
     <BackButton label="Retour" onPress={onBack} />
-    <Text style={styles.pageEyebrow}>Mobilité</Text><Text style={styles.pageTitle}>Comptage de trafic</Text>
-    <Text style={styles.sectionTitle}>Durée</Text>
-    <View style={{ flexDirection: 'row', gap: spacing.sm }}>{([5, 10, 15] as const).map((value) => <Pressable key={value} style={[styles.secondaryButton, { flex: 1 }, duration === value && styles.optionRowActive]} onPress={() => setDuration(value)}><Text style={styles.secondaryButtonText}>{value} min</Text></Pressable>)}</View>
-    <Text style={[styles.sectionTitle, styles.spacedSection]}>Véhicules observés</Text>
-    <TextInput style={styles.noteInput} value={tuk} onChangeText={setTuk} keyboardType="number-pad" placeholder="Nombre de tuk-tuks" />
-    <TextInput style={[styles.noteInput, { marginTop: spacing.sm }]} value={cyclo} onChangeText={setCyclo} keyboardType="number-pad" placeholder="Nombre de cyclo-pousses" />
-    <TextInput style={[styles.noteInput, { marginTop: spacing.sm }]} value={zone} onChangeText={setZone} placeholder="Zone (facultatif)" />
-    <Pressable style={[styles.primaryButton, { marginTop: spacing.md }]} onPress={() => void onSubmit(duration, Number(tuk) || 0, Number(cyclo) || 0, zone.trim())}><Text style={styles.primaryButtonText}>Envoyer le comptage</Text></Pressable>
-    <Pressable style={[styles.secondaryButton, { marginTop: spacing.sm }]} onPress={() => void onRefresh()}><Text style={styles.secondaryButtonText}>Actualiser les derniers relevés</Text></Pressable>
-    <Text style={[styles.sectionTitle, styles.spacedSection]}>Derniers relevés</Text>
-    {counts.map((count) => <View key={count.id} style={styles.queueItem}><Text style={styles.queueItemTitle}>{count.tuk_count} tuk-tuk · {count.cyclo_count} cyclo</Text><Text style={styles.queueItemMeta}>{count.duration_minutes} min · {count.zone || 'Sans zone'}</Text></View>)}
+    <Text style={styles.pageEyebrow}>Mobilité</Text>
+    <Text style={styles.pageTitle}>État du trafic</Text>
+    <Text style={styles.pageSubtitle}>Choisissez le niveau observé. La position est ajoutée automatiquement.</Text>
+    <Text style={styles.sectionTitle}>Comment circule-t-on ?</Text>
+    <View style={styles.trafficLevelGrid}>
+      {trafficLevelOptions.map((option) => {
+        const selected = level === option.value;
+        return <Pressable key={option.value} style={({ pressed }) => [styles.trafficLevelOption, selected && styles.trafficLevelSelected, pressed && styles.rowPressed]} onPress={() => setLevel(option.value)} accessibilityRole="radio" accessibilityState={{ selected }}>
+          <Text style={[styles.trafficLevelLabel, selected && styles.trafficLevelLabelSelected]}>{option.label}</Text>
+          <Text style={styles.trafficLevelDetail}>{option.detail}</Text>
+        </Pressable>;
+      })}
+    </View>
+    <Text style={[styles.sectionTitle, styles.spacedSection]}>Précision <Text style={styles.optionalText}>· facultative</Text></Text>
+    <TextInput style={[styles.noteInput, styles.trafficNoteInput]} value={note} onChangeText={setNote} maxLength={280} multiline placeholder="Ex. travaux, marché, accident…" placeholderTextColor="#89948E" accessibilityLabel="Précision facultative sur le trafic" />
+    <Pressable style={({ pressed }) => [styles.primaryButton, !level && styles.disabledButton, pressed && styles.pressed]} onPress={() => level && void onSubmit(level, note)} disabled={!level} accessibilityRole="button">
+      <Text style={styles.primaryButtonText}>Enregistrer l’observation</Text>
+    </Pressable>
+    <View style={styles.trafficHistoryHeader}>
+      <Text style={styles.sectionTitle}>Dernières observations</Text>
+      <Pressable onPress={() => void onRefresh()} accessibilityRole="button"><Text style={styles.backText}>Actualiser</Text></Pressable>
+    </View>
+    {counts.map((count) => {
+      const observedLevel = trafficLevelOptions.find((option) => option.value === count.traffic_level);
+      return <View key={count.id} style={styles.queueItem}>
+        <Text style={styles.queueItemTitle}>{observedLevel?.label ?? `${count.tuk_count} tuk-tuk · ${count.cyclo_count} cyclo`}</Text>
+        <Text style={styles.queueItemMeta}>{formatControlDate(count.started_at)}{count.zone ? ` · ${count.zone}` : ''}{count.note ? ` · ${count.note}` : ''}</Text>
+      </View>;
+    })}
   </>;
 }
 
@@ -915,6 +939,25 @@ function InspectionHistoryScreen({ items, onRefresh, onBack }: { items: Inspecti
     {items.map((item) => <View key={item.id} style={styles.queueItem}><Text style={styles.queueItemTitle}>{item.result}</Text><Text style={styles.queueItemMeta}>{formatControlDate(item.inspected_at)} · {item.reason_codes.join(', ') || 'Aucune anomalie'}</Text></View>)}
     {items.length === 0 ? <View style={styles.emptyCard}><Text style={styles.emptyTitle}>Aucun contrôle</Text><Text style={styles.emptyCopy}>Les contrôles du serveur apparaîtront ici.</Text></View> : null}
   </>;
+}
+
+function VehicleScanConfirmationScreen({ onContinue, onRescan }: { onContinue: () => void; onRescan: () => void }) {
+  const isDark = useColorScheme() === 'dark';
+  return (
+    <>
+      <BackButton label="Rescanner le véhicule" onPress={onRescan} />
+      <Text style={styles.pageTitle}>QR véhicule lu</Text>
+      <View style={styles.vehicleScanFeedback}>
+        <Ionicons name="checkmark-circle" size={22} color={isDark ? '#63C28B' : '#25845A'} />
+        <Text style={styles.vehicleScanTitle}>Le code correspond à un QR véhicule.</Text>
+      </View>
+      <Text style={styles.pageSubtitle}>La vérification complète sera faite après le scan du badge chauffeur. Présentez maintenant son QR.</Text>
+      <Pressable style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]} onPress={onContinue} accessibilityRole="button">
+        <Text style={styles.primaryButtonText}>Continuer vers le chauffeur</Text>
+        <Ionicons name="arrow-forward" size={19} color={isDark ? '#17342A' : '#FFFFFF'} />
+      </Pressable>
+    </>
+  );
 }
 
 function ScanScreen({
@@ -1364,34 +1407,35 @@ function AppIcon({
     ? '#FFFFFF'
     : tone === 'secondary'
       ? (isDark ? '#A5B0AB' : '#697571')
-      : (isDark ? '#80C8AE' : '#176B57');
+      : (isDark ? '#8BCBB1' : '#17624F');
   return <Ionicons name={name} size={size} color={color} />;
 }
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
   appShell: { flex: 1, backgroundColor: colors.background },
-  topBar: { width: '100%', maxWidth: 680, minHeight: 60, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.xl, paddingVertical: spacing.sm, gap: spacing.md },
-  topBarLogo: { width: 42, height: 42, borderRadius: radius.control },
-  topBarTitleWrap: { flex: 1, gap: 2 },
+  topBar: { width: '100%', maxWidth: 680, minHeight: 64, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.xl, paddingVertical: spacing.sm, gap: spacing.md, backgroundColor: colors.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  topBarLogo: { width: 40, height: 40, borderRadius: radius.control },
+  topBarTitleWrap: { flex: 1, gap: 3 },
   topBarTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: '700' },
   topBarSubtitle: { color: colors.textSecondary, fontSize: typeScale.caption },
-  settingsButton: { width: 44, height: 44, borderRadius: radius.round, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight },
+  settingsButton: { width: 44, height: 44, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
   sessionLoading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   rideOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 20, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xl, backgroundColor: 'rgba(0, 0, 0, 0.18)' },
-  rideCard: { width: '100%', maxWidth: 360, minHeight: 82, justifyContent: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.panel, backgroundColor: colors.surface, shadowColor: '#000000', shadowOpacity: 0.1, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 4 },
-  content: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: spacing.xl, paddingTop: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.lg },
-  heroCard: { paddingTop: spacing.xs, paddingBottom: spacing.sm },
-  heroTitle: { color: colors.textPrimary, fontSize: 30, lineHeight: 36, fontWeight: '700', letterSpacing: -0.4 },
-  heroCopy: { color: colors.textSecondary, fontSize: typeScale.body, lineHeight: 22, marginTop: spacing.xs, maxWidth: 340 },
+  rideCard: { width: '100%', maxWidth: 360, minHeight: 82, justifyContent: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.card, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  content: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: spacing.xl, paddingTop: spacing.xxl, paddingBottom: spacing.xxl, gap: spacing.xl },
+  heroCard: { gap: spacing.xs, paddingBottom: spacing.sm },
+  heroTitle: { color: colors.textPrimary, fontSize: 30, lineHeight: 36, fontWeight: '700', letterSpacing: -0.5 },
+  heroCopy: { color: colors.textSecondary, fontSize: typeScale.body, lineHeight: 22, marginTop: spacing.xs },
   primaryButton: { minHeight: 56, borderRadius: radius.control, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg, marginTop: spacing.lg },
-  primaryButtonText: { color: '#FFFFFF', fontSize: typeScale.body, fontWeight: '600' },
+  primaryButtonText: { color: colors.onPrimary, fontSize: typeScale.body, fontWeight: '700' },
+  disabledButton: { opacity: 0.45 },
   pressed: { opacity: 0.82 },
   iconPressed: { opacity: 0.72 },
   rowPressed: { backgroundColor: colors.primaryLight },
   navPressed: { opacity: 0.72 },
   calloutPressed: { backgroundColor: colors.primaryLight },
-  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: spacing.xs },
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.xs },
   sectionTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: '600' },
   statusCard: { backgroundColor: colors.surface, borderRadius: radius.card, paddingHorizontal: spacing.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   statusRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
@@ -1400,17 +1444,17 @@ const styles = StyleSheet.create({
   statusValue: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '500', textAlign: 'right', flexShrink: 1 },
   statusDot: { width: 8, height: 8, borderRadius: 4 },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
-  queueCallout: { minHeight: 70, flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: colors.surface, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  queueCallout: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: colors.surface, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   queueCopy: { flex: 1, gap: 3 },
   queueTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '600' },
   queueSubtitle: { color: colors.textSecondary, fontSize: typeScale.footnote },
   demoNotice: { color: colors.textSecondary, fontSize: typeScale.caption, lineHeight: 17, paddingHorizontal: spacing.xs },
-  bottomNav: { width: '100%', maxWidth: 680, minHeight: 62, alignSelf: 'center', flexDirection: 'row', backgroundColor: colors.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: spacing.xs, paddingHorizontal: spacing.sm },
-  navButton: { flex: 1, minHeight: 54, alignItems: 'center', justifyContent: 'center' },
+  bottomNav: { width: '100%', maxWidth: 680, minHeight: 70, alignSelf: 'center', flexDirection: 'row', backgroundColor: colors.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: spacing.xs, paddingHorizontal: spacing.sm },
+  navButton: { flex: 1, minHeight: 58, alignItems: 'center', justifyContent: 'center' },
   navIndicatorWrap: { height: 3, width: 48, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.xs },
   navIndicator: { height: 3, width: 28, borderRadius: radius.round, backgroundColor: colors.primary },
-  navContent: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
-  navLabel: { color: colors.textSecondary, fontSize: typeScale.caption, fontWeight: '500' },
+  navContent: { minHeight: 42, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2 },
+  navLabel: { color: colors.textSecondary, fontSize: 10, fontWeight: '600' },
   navActive: { color: colors.primary, fontWeight: '700' },
   navBadge: { minWidth: 20, height: 20, overflow: 'hidden', borderRadius: radius.round, textAlign: 'center', textAlignVertical: 'center', paddingHorizontal: spacing.xs, color: colors.warning, backgroundColor: colors.warningLight, fontSize: 11, fontWeight: '700' },
   backButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: spacing.xs, paddingRight: spacing.md },
@@ -1424,6 +1468,16 @@ const styles = StyleSheet.create({
   scannedStrip: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.control, backgroundColor: colors.successLight },
   scannedCheck: { color: colors.success, fontSize: 16, fontWeight: '700' },
   scannedText: { flex: 1, color: colors.success, fontSize: typeScale.footnote, fontWeight: '600' },
+  vehicleScanFeedback: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm },
+  vehicleScanTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '600', flex: 1 },
+  trafficLevelGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  trafficLevelOption: { width: '48%', minHeight: 72, justifyContent: 'center', gap: 3, paddingHorizontal: spacing.md, borderRadius: radius.card, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  trafficLevelSelected: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
+  trafficLevelLabel: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '600' },
+  trafficLevelLabelSelected: { color: colors.primary, fontWeight: '700' },
+  trafficLevelDetail: { color: colors.textSecondary, fontSize: typeScale.caption },
+  trafficNoteInput: { minHeight: 76 },
+  trafficHistoryHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.md },
   spacedSection: { marginTop: spacing.sm },
   inlineWarning: { backgroundColor: colors.warningLight, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.control },
   inlineWarningText: { color: colors.textPrimary, fontSize: typeScale.footnote, lineHeight: 19 },
@@ -1431,7 +1485,7 @@ const styles = StyleSheet.create({
   optionRowActive: { backgroundColor: colors.primaryLight, borderColor: colors.primary },
   checkbox: { width: 24, height: 24, borderRadius: 6, borderWidth: 1.5, borderColor: colors.textSecondary, alignItems: 'center', justifyContent: 'center' },
   checkboxActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  checkboxTick: { color: '#FFFFFF', fontSize: 14, fontWeight: '700', lineHeight: 17 },
+  checkboxTick: { color: colors.onPrimary, fontSize: 14, fontWeight: '700', lineHeight: 17 },
   optionCopy: { flex: 1, gap: spacing.xs },
   optionTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '500' },
   optionDetail: { color: colors.textSecondary, fontSize: typeScale.footnote, lineHeight: 19 },

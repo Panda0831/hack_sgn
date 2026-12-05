@@ -5,7 +5,7 @@ from django.utils import timezone
 
 from apps.analytics import selectors
 from apps.mobility.models import Shift
-from apps.mobility.services import aggregate_traffic_counts
+from apps.mobility.services import aggregate_traffic_counts, aggregate_traffic_levels
 from apps.registry.models import Assignment, Document, DocumentType, Status, Vehicle
 from apps.registry.services import find_duplicate_records, get_compliance_status
 
@@ -80,9 +80,10 @@ def get_heatmap(*, actor, from_date, to_date, source, zone=None):
         ):
             point = count.location
             key = (point.x, point.y)
-            locations[key] = locations.get(key, 0) + count.tuk_count + count.cyclo_count
+            weight = 1 if count.traffic_level else count.tuk_count + count.cyclo_count
+            locations[key] = locations.get(key, 0) + weight
         source_limitations = [
-            "Le compte est la somme des deux catégories aux coordonnées identiques."
+            "Les observations qualitatives valent une observation ; les comptages chiffrés additionnent les deux catégories."
         ]
 
     features = [
@@ -246,22 +247,31 @@ def get_anomalies(*, from_date, to_date):
 
 def get_traffic_summary(*, from_date, to_date, zone=None):
     start, until = selectors.period_bounds(from_date, to_date)
+    filters = {
+        "started_from": start,
+        "started_before": until,
+        "zone": zone,
+    }
     totals = aggregate_traffic_counts(
-        started_from=start,
-        started_before=until,
-        zone=zone,
+        **filters,
+    )
+    levels = aggregate_traffic_levels(
+        **filters,
     )
     return {
         "period": _period(from_date, to_date),
         "limitations": [
             *OBSERVATION_LIMITATIONS,
-            "Totaux limités aux minutes observées ; aucune extrapolation n'est calculée.",
-            "La zone est l'identifiant déclaré lors du comptage, sans découpage par polygone.",
+            "Les niveaux de trafic sont des observations qualitatives, pas des nombres de véhicules.",
+            "Les passages et minutes observées proviennent uniquement des anciens comptages chiffrés.",
+            "La position correspond au GPS de l'agent ; les zones déclarées restent facultatives.",
         ],
-        "observations": totals["count"],
+        "observations": totals["count"] + levels["count"],
+        "legacy_observations": totals["count"],
         "tuk_count": totals["tuk_count"],
         "cyclo_count": totals["cyclo_count"],
         "observed_minutes": totals["duration_minutes"],
+        "traffic_levels": levels["traffic_levels"],
     }
 
 

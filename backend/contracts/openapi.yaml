@@ -3853,6 +3853,34 @@ paths:
               schema:
                 $ref: '#/components/schemas/UnreadCount'
           description: ''
+  /api/v1/notifications/ussd-simulation/:
+    post:
+      operationId: v1_notifications_ussd_simulation_create
+      description: Simule un rappel USSD en créant une notification interne. Aucun
+        opérateur n’est contacté et aucune date de document n’est modifiée.
+      tags:
+      - notifications
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UssdExpirySimulationRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/UssdExpirySimulationRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UssdExpirySimulationRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UssdExpirySimulationResponse'
+          description: ''
   /api/v1/owners/:
     get:
       operationId: v1_owners_list
@@ -6132,6 +6160,18 @@ components:
         * `OWNER` - Propriétaire
         * `DOCUMENT` - Document
         * `ASSIGNMENT` - Association
+    DaysUntilExpiryEnum:
+      enum:
+      - 30
+      - 7
+      - 1
+      - 0
+      type: integer
+      description: |-
+        * `30` - 30
+        * `7` - 7
+        * `1` - 1
+        * `0` - 0
     Deactivation:
       type: object
       description: Refuse les champs non prévus au contrat.
@@ -6801,6 +6841,7 @@ components:
       - ANOMALY_DETECTED
       - REPORT_READY
       - DOCUMENT_EXPIRING
+      - USSD_SIMULATION
       - ISSUED_DOCUMENT_READY
       - ISSUED_DOCUMENT_REVOKED
       - ISSUED_DOCUMENT_GENERATION_FAILED
@@ -6815,6 +6856,7 @@ components:
         * `ANOMALY_DETECTED` - Anomalie suspectée
         * `REPORT_READY` - Rapport disponible
         * `DOCUMENT_EXPIRING` - Document proche de l'échéance
+        * `USSD_SIMULATION` - Simulation USSD
         * `ISSUED_DOCUMENT_READY` - Document administratif disponible
         * `ISSUED_DOCUMENT_REVOKED` - Document administratif révoqué
         * `ISSUED_DOCUMENT_GENERATION_FAILED` - Échec de génération du document administratif
@@ -7912,12 +7954,25 @@ components:
         duration_minutes:
           allOf:
           - $ref: '#/components/schemas/DurationMinutesEnum'
+          nullable: true
           readOnly: true
         tuk_count:
           type: integer
           readOnly: true
         cyclo_count:
           type: integer
+          readOnly: true
+        traffic_level:
+          type: string
+          enum:
+          - ''
+          - FLUID
+          - NORMAL
+          - DENSE
+          - BLOCKED
+          readOnly: true
+        note:
+          type: string
           readOnly: true
         zone:
           type: string
@@ -7944,7 +7999,9 @@ components:
       - duration_minutes
       - id
       - location
+      - note
       - started_at
+      - traffic_level
       - tuk_count
       - zone
     TrafficCountCreate:
@@ -7956,6 +8013,16 @@ components:
           format: date-time
         duration_minutes:
           $ref: '#/components/schemas/DurationMinutesEnum'
+        traffic_level:
+          type: string
+          enum:
+          - FLUID
+          - NORMAL
+          - DENSE
+          - BLOCKED
+        note:
+          type: string
+          maxLength: 280
         tuk_count:
           type: integer
           minimum: 0
@@ -7983,11 +8050,8 @@ components:
           - type
           - coordinates
       required:
-      - cyclo_count
-      - duration_minutes
       - location
       - started_at
-      - tuk_count
     TrafficSummary:
       type: object
       properties:
@@ -8000,6 +8064,9 @@ components:
         observations:
           type: integer
           minimum: 0
+        legacy_observations:
+          type: integer
+          minimum: 0
         tuk_count:
           type: integer
           minimum: 0
@@ -8009,13 +8076,20 @@ components:
         observed_minutes:
           type: integer
           minimum: 0
+        traffic_levels:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
       required:
       - cyclo_count
       - limitations
+      - legacy_observations
       - observations
       - observed_minutes
       - period
       - tuk_count
+      - traffic_levels
     Type3faEnum:
       enum:
       - TUK_TUK
@@ -8032,6 +8106,40 @@ components:
           minimum: 0
       required:
       - count
+    UssdExpirySimulationRequest:
+      type: object
+      properties:
+        document_id:
+          type: string
+          format: uuid
+        days_until_expiry:
+          $ref: '#/components/schemas/DaysUntilExpiryEnum'
+      required:
+      - days_until_expiry
+      - document_id
+    UssdExpirySimulationResponse:
+      type: object
+      properties:
+        notification:
+          $ref: '#/components/schemas/Notification'
+        recipient_name:
+          type: string
+        phone_number:
+          type: string
+        document_label:
+          type: string
+        expires_on:
+          type: string
+          format: date
+        days_until_expiry:
+          type: integer
+      required:
+      - days_until_expiry
+      - document_label
+      - expires_on
+      - notification
+      - phone_number
+      - recipient_name
     Validation:
       type: object
       description: Refuse les champs non prévus au contrat.
