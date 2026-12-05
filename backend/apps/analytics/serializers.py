@@ -166,6 +166,24 @@ class DriversQuerySerializer(OverviewQuerySerializer):
     pass
 
 
+class InspectionFrequencyQuerySerializer(OverviewQuerySerializer):
+    pass
+
+
+class InspectionFrequencyZoneSerializer(serializers.Serializer):
+    zone = serializers.CharField()
+    tuk_tuk_count = serializers.IntegerField(min_value=0)
+    cyclo_count = serializers.IntegerField(min_value=0)
+    unidentified_count = serializers.IntegerField(min_value=0)
+    total = serializers.IntegerField(min_value=0)
+
+
+class InspectionFrequencySerializer(serializers.Serializer):
+    period = PeriodSerializer()
+    limitations = serializers.ListField(child=serializers.CharField())
+    zones = InspectionFrequencyZoneSerializer(many=True)
+
+
 class DriversSummarySerializer(serializers.Serializer):
     period = PeriodSerializer()
     limitations = serializers.ListField(child=serializers.CharField())

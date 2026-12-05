@@ -19,74 +19,119 @@
     <section class="panel loading" role="status">Chargement des dossiers et justificatifs…</section>
   } @else if (!error()) {
     <section class="summary-grid" aria-label="Indicateurs de conformité">
-      <article><span>Chauffeurs non conformes</span><strong>{{ nonCompliantDrivers().length }}</strong></article>
-      <article><span>Véhicules non conformes</span><strong>{{ nonCompliantVehicles().length }}</strong></article>
-      <article><span>Documents expirés</span><strong>{{ expiredDocuments().length }}</strong></article>
-      <article><span>Conformité inconnue</span><strong>{{ unknownVehicles().length }}</strong></article>
+      <article class="metric-card metric-card--danger">
+        <span>Non conformes</span><strong>{{ nonCompliantCount() }}</strong>
+        <small>Chauffeurs et véhicules actifs</small>
+      </article>
+      <article class="metric-card metric-card--warning">
+        <span>Bientôt expirés</span><strong>{{ soonExpiringDocuments().length }}</strong>
+        <small>Dans les 30 prochains jours</small>
+      </article>
+      <article class="metric-card metric-card--muted">
+        <span>Restreints</span><strong>{{ restrictedCount() }}</strong>
+        <small>Profils suspendus</small>
+      </article>
+      <article class="metric-card">
+        <span>Conformité inconnue</span><strong>{{ unknownVehicles().length }}</strong>
+        <small>Véhicules à examiner</small>
+      </article>
     </section>
 
-    <section class="panel">
+    <section class="panel compliance-chart-panel">
       <header class="section-heading">
-        <div><h2>Chauffeurs à régulariser</h2><p>Motifs retournés par l’API du registre.</p></div>
+        <div>
+          <h2>Vue graphique de la conformité</h2>
+          <p>Indicateurs calculés en direct depuis les dossiers du registre.</p>
+        </div>
+        <span class="chart-period">Données actuelles</span>
+      </header>
+      <div class="compliance-chart" role="img" aria-label="Graphique des dossiers de conformité">
+        @for (bar of chartBars(); track bar.label) {
+          <div class="chart-row">
+            <span class="chart-label">{{ bar.label }}</span>
+            <div class="chart-track">
+              <span
+                class="chart-bar"
+                [style.width.%]="bar.percentage"
+                [style.backgroundColor]="bar.color"
+              ></span>
+            </div>
+            <strong class="chart-value">{{ bar.value }}</strong>
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="panel tracking-panel">
+      <header class="section-heading">
+        <div><h2>Dossiers à suivre</h2><p>Recherche dans les dossiers chargés depuis le registre.</p></div>
         <a routerLink="/registre">Ouvrir le registre</a>
       </header>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Chauffeur</th><th>Motifs de non-conformité</th><th>Statut</th></tr></thead>
-          <tbody>
-            @for (driver of nonCompliantDrivers(); track driver.id) {
-              <tr>
-                <td><strong>{{ fullName(driver.first_name, driver.last_name) }}</strong><small>{{ driver.id }}</small></td>
-                <td>
-                  @if (driver.compliance_reasons.length) {
-                    {{ driver.compliance_reasons.join(', ') }}
-                  } @else {
-                    Motif détaillé non fourni par l’API.
+      <label class="tracking-search">
+        <span class="sr-only">Rechercher un chauffeur, un propriétaire ou un véhicule</span>
+        <input
+          type="search"
+          [value]="searchTerm()"
+          (input)="setSearch($event)"
+          placeholder="Rechercher un chauffeur, un propriétaire ou un véhicule..."
+        />
+      </label>
+      <div class="tracking-list">
+        @for (item of trackedCases(); track item.id) {
+          <article class="tracking-case">
+            <div class="tracking-case__content">
+              <div class="tracking-case__heading">
+                <div>
+                  <h3>{{ item.name }}</h3>
+                  <span>{{ item.kind }} · {{ item.reference }}</span>
+                </div>
+                <span
+                  class="case-status"
+                  [class.case-status--danger]="item.status === 'Non conforme'"
+                  [class.case-status--warning]="item.status === 'À surveiller'"
+                  [class.case-status--muted]="item.status === 'Restreint'"
+                >
+                  {{ item.status }}
+                </span>
+              </div>
+              <p class="tracking-reason">{{ item.reason }}</p>
+              <div class="tracking-actions">
+                @if (item.phone) {
+                  <button type="button" (click)="toggleContact(item.id)">
+                    {{ contactVisible(item.id) ? 'Masquer le numéro' : 'Contacter' }}
+                  </button>
+                  @if (contactVisible(item.id)) {
+                    <span class="contact-number">{{ item.phone }}</span>
                   }
-                </td>
-                <td>{{ driver.status }}</td>
-              </tr>
-            } @empty {
-              <tr><td colspan="3" class="empty">Aucun chauffeur actif signalé non conforme.</td></tr>
-            }
-          </tbody>
-        </table>
+                } @else {
+                  <span class="missing-phone">Numéro indisponible</span>
+                }
+                <a routerLink="/registre">Dossier</a>
+                <button
+                  type="button"
+                  class="restrict-action"
+                  disabled
+                  title="La restriction doit être appliquée depuis une API dédiée."
+                >
+                  Restreindre
+                </button>
+              </div>
+            </div>
+          </article>
+        } @empty {
+          <p class="empty">Aucun dossier ne correspond à cette recherche.</p>
+        }
       </div>
     </section>
 
     <section class="panel">
       <header class="section-heading">
-        <div><h2>Véhicules à régulariser</h2><p>Les raisons sont calculées côté backend.</p></div>
-        <a routerLink="/registre">Ouvrir le registre</a>
+        <div>
+          <h2>Analyse MobiVerify</h2>
+          <p>Priorisation basée sur les statuts et échéances du registre.</p>
+        </div>
       </header>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Véhicule</th><th>Type</th><th>Motifs de non-conformité</th></tr></thead>
-          <tbody>
-            @for (vehicle of nonCompliantVehicles(); track vehicle.id) {
-              <tr>
-                <td><strong>{{ vehicle.registration_number }}</strong><small>{{ vehicle.id }}</small></td>
-                <td>{{ vehicle.type === 'TUK_TUK' ? 'Tuk-tuk' : 'Cyclo-pousse' }}</td>
-                <td>
-                  @if (vehicle.compliance_reasons.length) {
-                    {{ vehicle.compliance_reasons.join(', ') }}
-                  } @else {
-                    Motif détaillé non fourni par l’API.
-                  }
-                </td>
-              </tr>
-            } @empty {
-              <tr><td colspan="3" class="empty">Aucun véhicule actif signalé non conforme.</td></tr>
-            }
-          </tbody>
-        </table>
-      </div>
-      @if (unknownVehicles().length) {
-        <p class="notice">
-          {{ unknownVehicles().length }} véhicule(s) actif(s) ont un état de conformité inconnu.
-          Ils ne sont pas classés conformes.
-        </p>
-      }
+      <p class="recommendation">{{ recommendation() }}</p>
     </section>
 
     <section class="panel">
@@ -113,9 +158,17 @@
       </div>
     </section>
 
+    @if (unknownVehicles().length) {
+      <p class="notice">
+        {{ unknownVehicles().length }} véhicule(s) actif(s) ont un état de conformité inconnu.
+        Ils ne sont pas classés conformes.
+      </p>
+    }
+
     <p class="limitation">
-      Le backend ne fournit pas d’API de suivi administratif, de prise de contact, de restriction
-      ou de régularisation. Aucune sanction ni modification de dossier n’est déclenchée ici.
+      Les compteurs et graphiques reflètent les données réellement chargées. Le numéro s’affiche
+      uniquement s’il existe dans le registre. La restriction reste désactivée tant qu’aucune API
+      dédiée n’est disponible.
     </p>
   }
 </main>

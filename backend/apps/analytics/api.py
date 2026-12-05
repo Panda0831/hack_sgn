@@ -13,6 +13,8 @@ from apps.analytics.serializers import (
     DriversSummarySerializer,
     HeatmapQuerySerializer,
     HeatmapSerializer,
+    InspectionFrequencyQuerySerializer,
+    InspectionFrequencySerializer,
     OverviewQuerySerializer,
     PaginatedAnomaliesSerializer,
     SimulationResponseSerializer,
@@ -85,6 +87,30 @@ class AnalyticsHeatmapView(APIView):
             zone=query.get("zone"),
         )
         return Response(HeatmapSerializer(result).data)
+
+
+class AnalyticsInspectionFrequencyView(APIView):
+    permission_classes = (AnalyticsPermission,)
+    http_method_names = ["get"]
+
+    @extend_schema(
+        tags=["analytics"],
+        parameters=[InspectionFrequencyQuerySerializer],
+        responses={200: InspectionFrequencySerializer, **ERROR_RESPONSES},
+        description=(
+            "Compte les inspections enregistrées par zone déclarée et type de véhicule, "
+            "sans exiger d'affectation active chauffeur-véhicule."
+        ),
+    )
+    def get(self, request):
+        query = _validated_query(InspectionFrequencyQuerySerializer, request)
+        result = services.get_inspection_frequency(
+            actor=request.user,
+            from_date=query["from"],
+            to_date=query["to"],
+            zone=query.get("zone"),
+        )
+        return Response(InspectionFrequencySerializer(result).data)
 
 
 class AnalyticsAnomaliesView(APIView):

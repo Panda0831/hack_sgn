@@ -15,6 +15,7 @@ from apps.registry.models import (
     Driver,
     Status,
     Vehicle,
+    VehicleType,
 )
 
 pytestmark = pytest.mark.django_db
@@ -85,9 +86,16 @@ def _create_traffic_count(
     )
 
 
-def _create_inspection(agent, *, inspected_at, location=(49.4, -18.15)):
+def _create_inspection(
+    agent,
+    *,
+    inspected_at,
+    location=(49.4, -18.15),
+    vehicle=None,
+):
     return Inspection.objects.create(
         client_id=uuid4(),
+        vehicle=vehicle,
         agent=agent,
         inspected_at=inspected_at,
         location=Point(*location, srid=4326),
@@ -95,6 +103,73 @@ def _create_inspection(agent, *, inspected_at, location=(49.4, -18.15)):
         reason_codes=[],
         payload_hash="a" * 64,
     )
+
+
+def test_inspection_frequency_groups_registered_zones_and_vehicle_types(
+    client,
+    municipal_user,
+    police_user,
+    vehicle,
+    owner,
+):
+    today = timezone.localdate()
+    moment = _date_start(today) + timedelta(hours=12)
+    cyclo = Vehicle.objects.create(
+        owner=owner,
+        registration_number="TM-720-CY01",
+        type=VehicleType.CYCLO_POUSSE,
+        status=Status.ACTIVE,
+        declared_zone="centre",
+    )
+    unknown_zone = Vehicle.objects.create(
+        owner=owner,
+        registration_number="TM-720-CY02",
+        type=VehicleType.CYCLO_POUSSE,
+        status=Status.ACTIVE,
+        declared_zone="",
+    )
+    _create_inspection(police_user, inspected_at=moment, vehicle=vehicle)
+    _create_inspection(
+        police_user,
+        inspected_at=moment + timedelta(minutes=1),
+        vehicle=cyclo,
+    )
+    _create_inspection(
+        police_user,
+        inspected_at=moment + timedelta(minutes=2),
+        vehicle=unknown_zone,
+    )
+    _create_inspection(
+        police_user,
+        inspected_at=moment + timedelta(minutes=3),
+    )
+    assert not Assignment.objects.exists()
+
+    client.force_authenticate(municipal_user)
+    response = client.get(
+        "/api/v1/analytics/inspection-frequency/",
+        _period(today, today),
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["zones"] == [
+        {
+            "zone": "centre",
+            "tuk_tuk_count": 1,
+            "cyclo_count": 1,
+            "unidentified_count": 0,
+            "total": 2,
+        },
+        {
+            "zone": "Zone non renseignée",
+            "tuk_tuk_count": 0,
+            "cyclo_count": 1,
+            "unidentified_count": 1,
+            "total": 2,
+        },
+    ]
+    assert any("association" in item.lower() for item in data["limitations"])
 
 
 def test_overview_counts_active_compliance_states_and_zone(
@@ -500,6 +575,7 @@ def test_analytics_permissions_are_municipal_only(
         "/api/v1/analytics/drivers/",
         "/api/v1/analytics/anomalies/",
         "/api/v1/analytics/traffic/",
+        "/api/v1/analytics/inspection-frequency/",
     ],
 )
 def test_dashboard_endpoints_permissions_by_role(
@@ -536,6 +612,7 @@ def test_dashboard_endpoints_permissions_by_role(
         "/api/v1/analytics/drivers/",
         "/api/v1/analytics/anomalies/",
         "/api/v1/analytics/traffic/",
+        "/api/v1/analytics/inspection-frequency/",
     ],
 )
 def test_dashboard_endpoints_reject_invalid_period(client, admin_user, endpoint):
@@ -608,6 +685,18 @@ def test_dashboard_endpoints_empty_data_contract_and_types(client, decision_user
         "observed_minutes",
     }
     assert traffic_data["period"] == query
+
+    frequency = client.get("/api/v1/analytics/inspection-frequency/", query)
+    assert frequency.status_code == 200
+    assert frequency.json() == {
+        "period": query,
+        "limitations": [
+            "Chaque contrôle enregistré compte une fois, y compris les contrôles non conformes.",
+            "La zone provient du libellé déclaré au dossier du véhicule; le GPS reste disponible sur la carte des contrôles.",
+            "Une association chauffeur-véhicule active n'est pas requise pour compter un contrôle.",
+        ],
+        "zones": [],
+    }
     assert isinstance(traffic_data["limitations"], list)
     assert all(
         isinstance(traffic_data[key], int) and traffic_data[key] == 0

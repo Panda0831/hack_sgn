@@ -1,10 +1,13 @@
 import json
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from celery.exceptions import Retry
+from django.contrib.gis.geos import Point
 from google.genai import errors
 
 from apps.accounts.models import UserRole
@@ -16,6 +19,7 @@ from apps.ai_agents.provider import (
     generate_answer,
 )
 from apps.ai_agents.tasks import generate_report
+from apps.control.models import Inspection, InspectionResult
 from apps.registry.models import Driver, Status
 
 pytestmark = pytest.mark.django_db
@@ -458,19 +462,34 @@ def test_mobility_rejects_invalid_period_and_advice_uses_deterministic_tool(
     )
     assert invalid.status_code == 400
 
+    Inspection.objects.create(
+        client_id=uuid4(),
+        vehicle=vehicle,
+        agent=admin_user,
+        inspected_at=datetime(2026, 12, 2, 10, tzinfo=ZoneInfo("Indian/Antananarivo")),
+        location=Point(49.4, -18.15, srid=4326),
+        result=InspectionResult.NON_COMPLIANT,
+        reason_codes=["DOCUMENT_EXPIRED"],
+        payload_hash="a" * 64,
+    )
+
     with patch(
         "apps.ai_agents.services.generate_answer",
         return_value=(
-            json.dumps({"answer": "Aucun comptage.", "limitations": []}),
+            json.dumps({"answer": "Un contrôle observé.", "limitations": []}),
             [],
         ),
-    ):
+    ) as mobility_generate:
         mobility = client.post(
             "/api/v1/ai/mobility/",
             {"from": "2026-12-01", "to": "2026-12-03", "zone": "centre"},
             format="json",
         )
     assert mobility.status_code == 200
+    mobility_data = mobility_generate.call_args.kwargs["source_data"]
+    assert mobility_data["summary"]["total_controls"] == 1
+    assert mobility_data["summary"]["tuk_tuk_controls"] == 1
+    assert "traffic" not in mobility_data
 
     with patch(
         "apps.ai_agents.services.generate_answer",
@@ -481,11 +500,17 @@ def test_mobility_rejects_invalid_period_and_advice_uses_deterministic_tool(
     ) as generate:
         advice = client.post(
             "/api/v1/ai/advice/",
-            {"proposed_quota": 3},
+            {
+                "proposed_quota": 3,
+                "from": "2026-12-01",
+                "to": "2026-12-03",
+            },
             format="json",
         )
     assert advice.status_code == 200, advice.data
-    assert generate.call_args.kwargs["source_data"]["difference"] == 2
+    advice_data = generate.call_args.kwargs["source_data"]
+    assert advice_data["quota_scenario"]["difference"] == 2
+    assert advice_data["inspection_observations"]["summary"]["total_controls"] == 1
     assert vehicle.__class__.objects.count() == 1
 
 

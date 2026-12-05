@@ -17,6 +17,7 @@ from apps.ai_agents.provider import (
 )
 from apps.ai_agents.serializers import ModelAnswerSerializer
 from apps.ai_agents.tools import execute_tool
+from apps.analytics import mobility_pulse as mobility_pulse_service
 from apps.analytics import services as analytics_services
 from apps.core.errors import DependencyUnavailable
 from apps.registry.models import Status, VehicleType
@@ -66,12 +67,16 @@ AGENT_INSTRUCTIONS = {
         "personne de fraudeuse et ne recommande aucune sanction automatique."
     ),
     AgentName.PULSE: (
-        "MobiPulse décrit uniquement les comptages observés et leur période. "
-        "Il ne calcule ni extrapolation ni saturation certaine."
+        "MobiPulse interprète uniquement les contrôles policiers enregistrés et "
+        "leurs agrégats. Les zones reflètent les libellés déclarés, les pics sont "
+        "des pics d'activité des contrôles et non du trafic total. N'invente aucun "
+        "axe routier ni chiffre et ne calcule ni extrapolation ni saturation."
     ),
     AgentName.ADVISOR: (
-        "MobiAdvisor explique un scénario arithmétique déterministe, sans "
-        "recommandation automatique ni mutation."
+        "MobiAdvisor explique un scénario arithmétique déterministe à la lumière "
+        "des contrôles observés fournis, s'ils existent. Les contrôles ne mesurent "
+        "pas seuls le trafic ou un quota optimal. N'émet aucune recommandation "
+        "automatique et ne modifie aucune donnée."
     ),
 }
 
@@ -89,7 +94,7 @@ AGENT_LIMITATIONS = {
         "les anciens fichiers sans empreinte et les copies modifiées peuvent manquer.",
     ],
     AgentName.PULSE: [
-        "Comptages observés uniquement ; aucune extrapolation n'est calculée."
+        "Contrôles policiers observés uniquement ; aucune extrapolation n'est calculée."
     ],
     AgentName.ADVISOR: [
         "Scénario arithmétique ; aucune recommandation automatique."
@@ -385,79 +390,87 @@ def prepare_agent(*, agent, actor, payload, is_report=False):
         )
     elif agent == AgentName.PULSE:
         from_date, to_date = _period_dates(payload)
-        traffic_arguments = {
-            "from_date": payload["from"],
-            "to_date": payload["to"],
-        }
-        if payload.get("zone") is not None:
-            traffic_arguments["zone"] = payload["zone"]
-        traffic, traffic_sources = _append_source_data(
-            name="get_traffic_summary",
-            arguments=traffic_arguments,
-            actor=actor,
-        )
-        overview = analytics_services.get_overview(
+        pulse = mobility_pulse_service.get_mobility_pulse(
             actor=actor,
             from_date=from_date,
             to_date=to_date,
             zone=payload.get("zone"),
-        )
-        drivers = analytics_services.get_driver_statistics(
-            actor=actor,
-            from_date=from_date,
-            to_date=to_date,
-            zone=payload.get("zone"),
-        )
-        heatmap = analytics_services.get_heatmap(
-            actor=actor,
-            from_date=from_date,
-            to_date=to_date,
-            source="traffic_counts",
-            zone=payload.get("zone"),
-        )
-        hotspot = max(
-            heatmap["features"]["features"],
-            key=lambda feature: feature["properties"]["count"],
-            default=None,
+            granularity="day",
         )
         data = {
             "period": {"from": from_date.isoformat(), "to": to_date.isoformat()},
             "zone": payload.get("zone"),
-            "traffic": traffic,
-            "fleet": {
-                key: overview[key]
-                for key in ("active_vehicles", "compliant", "non_compliant", "unknown")
-            },
-            "drivers": {
-                key: drivers[key]
-                for key in ("active_drivers", "assigned_drivers", "compliant", "non_compliant", "unknown")
-            },
-            "hotspot": hotspot,
+            "summary": pulse["summary"],
+            "category_distribution": pulse["category_distribution"],
+            "hourly_activity": pulse["hourly_activity"],
+            "zone_concentration": pulse["zone_concentration"],
+            "compliance_by_category": pulse["compliance_by_category"],
+            "compliance_trend": pulse["compliance_trend"],
+            "limitations": pulse["limitations"],
         }
         sources = [
-            *traffic_sources,
-            {"tool": "get_vehicle_statistics", "count": overview["active_vehicles"]},
-            {"tool": "get_driver_statistics", "count": drivers["active_drivers"]},
-            {"tool": "get_traffic_heatmap", "count": len(heatmap["features"]["features"])},
+            {
+                "tool": "get_mobility_pulse",
+                "count": pulse["summary"]["total_controls"],
+                "from": from_date.isoformat(),
+                "to": to_date.isoformat(),
+            }
         ]
         limitations = [
-            *traffic.get("limitations", []),
-            "Le point chaud indique une concentration observée, pas une saturation certaine.",
+            *pulse["limitations"],
+            "Les résultats dépendent du déploiement des agents de contrôle.",
         ]
         tool_names = ()
-        question = "Interprète les faits, le niveau de concentration, le point chaud et les options de vérification à proposer au décideur."
+        question = (
+            "Interprète les nombres de contrôles, leur répartition par catégorie, "
+            "zone déclarée et heure ainsi que les résultats de conformité. Indique "
+            "la période, le volume, les limites et des observations complémentaires "
+            "utiles. Distingue clairement l'activité de contrôle de la circulation."
+        )
     elif agent == AgentName.ADVISOR:
         quota_arguments = {"proposed_quota": payload["proposed_quota"]}
         if payload.get("zone") is not None:
             quota_arguments["zone"] = payload["zone"]
-        data, sources = _append_source_data(
+        scenario, sources = _append_source_data(
             name="simulate_quota",
             arguments=quota_arguments,
             actor=actor,
         )
-        limitations = list(data.get("limitations", []))
+        data = scenario
+        limitations = list(scenario.get("limitations", []))
+        if "from" in payload and "to" in payload:
+            pulse = mobility_pulse_service.get_mobility_pulse(
+                actor=actor,
+                from_date=payload["from"],
+                to_date=payload["to"],
+                zone=payload.get("zone"),
+                granularity="month",
+            )
+            data = {
+                "quota_scenario": scenario,
+                "inspection_observations": {
+                    "period": pulse["period"],
+                    "summary": pulse["summary"],
+                    "zone_concentration": pulse["zone_concentration"],
+                    "compliance_by_category": pulse["compliance_by_category"],
+                },
+            }
+            sources.append(
+                {
+                    "tool": "get_mobility_pulse",
+                    "count": pulse["summary"]["total_controls"],
+                    "from": pulse["period"]["from"],
+                    "to": pulse["period"]["to"],
+                }
+            )
+            limitations.extend(pulse["limitations"])
         tool_names = ()
-        question = "Explique ce scénario de quota sans émettre de recommandation."
+        question = (
+            "Explique le scénario arithmétique fourni sans présenter le quota comme "
+            "optimal. Si des contrôles sont disponibles, mets-les en contexte en "
+            "précisant qu'ils reflètent le déploiement des agents, pas tout le trafic. "
+            "Ne propose aucune décision automatique."
+        )
     else:
         raise ValueError(f"Unknown AI agent: {agent}")
 

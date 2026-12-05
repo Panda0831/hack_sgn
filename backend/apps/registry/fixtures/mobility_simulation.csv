@@ -1,0 +1,61 @@
+id,owner_first_name,owner_last_name,owner_phone,driver_first_name,driver_last_name,driver_phone,registration_number,vehicle_type,declared_zone,vehicle_issue,driver_issue
+1,Andry,Rakoto,034 00 000 01,Mialy,Rabe,032 00 000 01,TMM-9001,TUK_TUK,Tanambao V,NONE,NONE
+2,Hery,Randria,034 00 000 02,Fara,Razafindrakoto,032 00 000 02,TMM-9002,CYCLO_POUSSE,Ankirihiry,NONE,NONE
+3,Tojo,Rakotomalala,034 00 000 03,Lova,Andriamihaja,032 00 000 03,TMM-9003,TUK_TUK,Morafeno,NONE,NONE
+4,Hanitra,Rasoanaivo,034 00 000 04,Tahina,Ramanantsoa,032 00 000 04,TMM-9004,CYCLO_POUSSE,Ampasimazava,NONE,NONE
+5,Voahirana,Randriamampianina,034 00 000 05,Njaka,Rakotovao,032 00 000 05,TMM-9005,TUK_TUK,Ambolomadinika,NONE,NONE
+6,Sarobidy,Razafindrazaka,034 00 000 06,Fenosoa,Andrianarisoa,032 00 000 06,TMM-9006,CYCLO_POUSSE,Mangarano,NONE,NONE
+7,Nirina,Raveloson,034 00 000 07,Soa,Ramaroson,032 00 000 07,TMM-9007,TUK_TUK,Barikadimy,NONE,NONE
+8,Tiana,Rasamimanana,034 00 000 08,Rija,Rakotondrabe,032 00 000 08,TMM-9008,CYCLO_POUSSE,Andranomadio,NONE,NONE
+9,Mamy,Andriantsilavo,034 00 000 09,Lanto,Randrianasolo,032 00 000 09,TMM-9009,TUK_TUK,Toamasina Centre,NONE,NONE
+10,Miora,Razafimahatratra,034 00 000 10,Feno,Rabetokotany,032 00 000 10,TMM-9010,CYCLO_POUSSE,Ambolomangabe,NONE,NONE
+11,Ando,Rakotozafy,034 00 000 11,Hanta,Raharimanana,032 00 000 11,TMM-9011,TUK_TUK,Tanambao V,NONE,NONE
+12,Lalaina,Razafintsalama,034 00 000 12,Rivo,Andriatsiferana,032 00 000 12,TMM-9012,CYCLO_POUSSE,Ankirihiry,NONE,NONE
+13,Toky,Rasolofonirina,034 00 000 13,Noro,Rakotoniaina,032 00 000 13,TMM-9013,TUK_TUK,Morafeno,NONE,NONE
+14,Manoa,Randriatsiferana,034 00 000 14,Sahondra,Razafiarison,032 00 000 14,TMM-9014,CYCLO_POUSSE,Ampasimazava,NONE,NONE
+15,Hery,Rakotondrasoa,034 00 000 15,Fanja,Andriamahenina,032 00 000 15,TMM-9015,TUK_TUK,Ambolomadinika,NONE,NONE
+16,Mialy,Ramarolahy,034 00 000 16,Andry,Randrianantenaina,032 00 000 16,TMM-9016,CYCLO_POUSSE,Mangarano,NONE,NONE
+17,Fara,Rasoazanany,034 00 000 17,Tojo,Razafindrakoto,032 00 000 17,TMM-9017,TUK_TUK,Barikadimy,NONE,NONE
+18,Lova,Razafimamonjy,034 00 000 18,Hanitra,Rakotoarisoa,032 00 000 18,TMM-9018,CYCLO_POUSSE,Andranomadio,NONE,NONE
+19,Tahina,Rasoarahona,034 00 000 19,Voahirana,Ravelomanantsoa,032 00 000 19,TMM-9019,TUK_TUK,Toamasina Centre,NONE,NONE
+20,Njaka,Andriamampianina,034 00 000 20,Sarobidy,Rakotomalala,032 00 000 20,TMM-9020,CYCLO_POUSSE,Ambolomangabe,NONE,NONE
+21,Fenosoa,Rabezandrina,034 00 000 21,Nirina,Randriamaro,032 00 000 21,TMM-9021,TUK_TUK,Tanambao V,NONE,NONE
+22,Soa,Razafindramaro,034 00 000 22,Tiana,Andriamihaja,032 00 000 22,TMM-9022,CYCLO_POUSSE,Ankirihiry,NONE,NONE
+23,Rija,Razafindrakoto,034 00 000 23,Mamy,Rasoanaivo,032 00 000 23,TMM-9023,TUK_TUK,Morafeno,NONE,NONE
+24,Lanto,Rakotondrabe,034 00 000 24,Miora,Andrianarisoa,032 00 000 24,TMM-9024,CYCLO_POUSSE,Ampasimazava,NONE,NONE
+25,Feno,Ramanantsoa,034 00 000 25,Ando,Razafindrazaka,032 00 000 25,TMM-9025,TUK_TUK,Ambolomadinika,NONE,NONE
+26,Hanta,Randrianasolo,034 00 000 26,Lalaina,Ramaroson,032 00 000 26,TMM-9026,CYCLO_POUSSE,Mangarano,NONE,NONE
+27,Rivo,Rabetokotany,034 00 000 27,Toky,Rakotovao,032 00 000 27,TMM-9027,TUK_TUK,Barikadimy,NONE,NONE
+28,Noro,Andriatsiferana,034 00 000 28,Manoa,Rasamimanana,032 00 000 28,TMM-9028,CYCLO_POUSSE,Andranomadio,NONE,NONE
+29,Sahondra,Rakotoniaina,034 00 000 29,Hery,Andriantsilavo,032 00 000 29,TMM-9029,TUK_TUK,Toamasina Centre,NONE,NONE
+30,Fanja,Razafiarison,034 00 000 30,Mialy,Raveloson,032 00 000 30,TMM-9030,CYCLO_POUSSE,Ambolomangabe,NONE,NONE
+31,Rakoto,Andrianaivo,034 00 000 31,Andry,Ramamonjisoa,032 00 000 31,TMM-9031,TUK_TUK,Tanambao V,MISSING_INSURANCE,NONE
+32,Mialy,Rasolofo,034 00 000 32,Fara,Razanakoto,032 00 000 32,TMM-9032,TUK_TUK,Ankirihiry,MISSING_INSURANCE,NONE
+33,Hery,Razanakolona,034 00 000 33,Lova,Randriamahazo,032 00 000 33,TMM-9033,TUK_TUK,Morafeno,MISSING_INSURANCE,NONE
+34,Soa,Rakotobe,034 00 000 34,Tojo,Rakotondrainibe,032 00 000 34,TMM-9034,TUK_TUK,Ampasimazava,MISSING_INSURANCE,NONE
+35,Njaka,Razanadrakoto,034 00 000 35,Hanitra,Rasoloarison,032 00 000 35,TMM-9035,TUK_TUK,Ambolomadinika,MISSING_INSURANCE,NONE
+36,Voahirana,Rakotomalala,034 00 000 36,Tahina,Ramanambola,032 00 000 36,TMM-9036,TUK_TUK,Mangarano,MISSING_INSURANCE,NONE
+37,Ando,Rakotondrafara,034 00 000 37,Nirina,Randrianarivony,032 00 000 37,TMM-9037,TUK_TUK,Barikadimy,EXPIRED_INSPECTION,NONE
+38,Rija,Razafimandimby,034 00 000 38,Soa,Rakotondrazaka,032 00 000 38,TMM-9038,TUK_TUK,Andranomadio,EXPIRED_INSPECTION,NONE
+39,Miora,Andriamihaja,034 00 000 39,Mamy,Razanakolona,032 00 000 39,TMM-9039,TUK_TUK,Toamasina Centre,EXPIRED_INSPECTION,NONE
+40,Toky,Ramandimbiarison,034 00 000 40,Feno,Razafindrakoto,032 00 000 40,TMM-9040,TUK_TUK,Ambolomangabe,EXPIRED_INSPECTION,NONE
+41,Lalaina,Ravelomanantsoa,034 00 000 41,Hanta,Rakotondrabe,032 00 000 41,TMM-9041,TUK_TUK,Tanambao V,EXPIRED_INSPECTION,NONE
+42,Fenosoa,Rakotoarisoa,034 00 000 42,Rivo,Andriantsilavo,032 00 000 42,TMM-9042,TUK_TUK,Ankirihiry,EXPIRED_INSPECTION,NONE
+43,Tiana,Rasoanaivo,034 00 000 43,Sahondra,Rakotozafy,032 00 000 43,TMM-9043,CYCLO_POUSSE,Morafeno,PENDING_VIGNETTE,NONE
+44,Manoa,Razafiarison,034 00 000 44,Noro,Randriamampianina,032 00 000 44,TMM-9044,CYCLO_POUSSE,Ampasimazava,PENDING_VIGNETTE,NONE
+45,Andry,Ramaroson,034 00 000 45,Mialy,Rakotoniaina,032 00 000 45,TMM-9045,CYCLO_POUSSE,Ambolomadinika,PENDING_VIGNETTE,NONE
+46,Hanitra,Razanadrakoto,034 00 000 46,Fara,Rasolofo,032 00 000 46,TMM-9046,CYCLO_POUSSE,Mangarano,PENDING_VIGNETTE,NONE
+47,Rakoto,Raveloson,034 00 000 47,Tojo,Rakotobe,032 00 000 47,TMM-9047,CYCLO_POUSSE,Barikadimy,PENDING_VIGNETTE,NONE
+48,Mamy,Randriamaro,034 00 000 48,Lova,Razafimamonjy,032 00 000 48,TMM-9048,CYCLO_POUSSE,Andranomadio,PENDING_VIGNETTE,NONE
+49,Voahirana,Rakotondrasoa,034 00 000 49,Tahina,Rakotozafy,032 00 000 49,TMM-9049,TUK_TUK,Toamasina Centre,REJECTED_CONFORMITY,NONE
+50,Fanja,Rakotondrabe,034 00 000 50,Njaka,Razafintsalama,032 00 000 50,TMM-9050,TUK_TUK,Ambolomangabe,REJECTED_CONFORMITY,NONE
+51,Nirina,Rasoazanany,034 00 000 51,Rija,Randrianasolo,032 00 000 51,TMM-9051,TUK_TUK,Tanambao V,REJECTED_CONFORMITY,NONE
+52,Hery,Razafindramaro,034 00 000 52,Soa,Rakotovao,032 00 000 52,TMM-9052,TUK_TUK,Ankirihiry,REJECTED_CONFORMITY,NONE
+53,Mialy,Rabetokotany,034 00 000 53,Lanto,Rasoarahona,032 00 000 53,TMM-9053,TUK_TUK,Morafeno,REJECTED_CONFORMITY,NONE
+54,Toky,Andriamahenina,034 00 000 54,Ando,Rakotomalala,032 00 000 54,TMM-9054,TUK_TUK,Ampasimazava,REJECTED_CONFORMITY,NONE
+55,Rija,Rakotozafy,034 00 000 55,Manoa,Razafindrakoto,032 00 000 55,TMM-9055,TUK_TUK,Ambolomadinika,MISSING_PROVISIONAL_LICENSE_2,EXPIRED_CAPACITY_CERTIFICATE
+56,Hanta,Rakotondrabe,034 00 000 56,Miora,Randriatsiferana,032 00 000 56,TMM-9056,TUK_TUK,Mangarano,MISSING_PROVISIONAL_LICENSE_2,EXPIRED_CAPACITY_CERTIFICATE
+57,Lova,Razanakolona,034 00 000 57,Noro,Raveloson,032 00 000 57,TMM-9057,TUK_TUK,Barikadimy,MISSING_PROVISIONAL_LICENSE_2,EXPIRED_CAPACITY_CERTIFICATE
+58,Fenosoa,Rakotovao,034 00 000 58,Rivo,Razafiarison,032 00 000 58,TMM-9058,TUK_TUK,Andranomadio,MISSING_PROVISIONAL_LICENSE_2,EXPIRED_CAPACITY_CERTIFICATE
+59,Mamy,Razafindrakoto,034 00 000 59,Sahondra,Rakotondrasoa,032 00 000 59,TMM-9059,TUK_TUK,Toamasina Centre,MISSING_PROVISIONAL_LICENSE_2,EXPIRED_CAPACITY_CERTIFICATE
+60,Soa,Ramanantsoa,034 00 000 60,Andry,Andrianarisoa,032 00 000 60,TMM-9060,TUK_TUK,Ambolomangabe,MISSING_PROVISIONAL_LICENSE_2,EXPIRED_CAPACITY_CERTIFICATE

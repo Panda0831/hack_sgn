@@ -84,6 +84,27 @@ describe('AnalyticsApiService', () => {
     request.flush({ count: 0, next: null, previous: null, results: [] });
   });
 
+  it('requests inspection-backed Mobility Pulse aggregates with the shared filters', () => {
+    service
+      .getMobilityPulse(
+        { from: '2026-12-01', to: '2026-12-04' },
+        {
+          granularity: 'week',
+          category: 'TUK_TUK',
+          result: 'NON_COMPLIANT',
+          zone: 'centre',
+        },
+      )
+      .subscribe();
+
+    const request = http.expectOne(
+      '/api/v1/analytics/mobility-pulse/?from=2026-12-01&to=2026-12-04&granularity=week&category=TUK_TUK&result=NON_COMPLIANT&zone=centre',
+    );
+    expect(request.request.method).toBe('GET');
+    expect(request.request.headers.has('Authorization')).toBe(true);
+    request.flush({} as never);
+  });
+
   it('never sends a zone to the anomalies endpoint', () => {
     service.getAnomalies({ from: '2026-12-01', to: '2026-12-04' }).subscribe();
 
@@ -137,6 +158,30 @@ describe('AnalyticsApiService', () => {
       tuk_count: 0,
       cyclo_count: 0,
       observed_minutes: 0,
+    });
+  });
+
+  it('requests inspection frequency by registered zone and vehicle type', () => {
+    service
+      .getInspectionFrequency({ from: '2026-12-01', to: '2026-12-04' }, ' centre ')
+      .subscribe();
+
+    const request = http.expectOne(
+      '/api/v1/analytics/inspection-frequency/?from=2026-12-01&to=2026-12-04&zone=centre',
+    );
+    expect(request.request.method).toBe('GET');
+    request.flush({
+      period: { from: '2026-12-01', to: '2026-12-04' },
+      limitations: [],
+      zones: [
+        {
+          zone: 'centre',
+          tuk_tuk_count: 2,
+          cyclo_count: 3,
+          unidentified_count: 0,
+          total: 5,
+        },
+      ],
     });
   });
 
@@ -203,15 +248,20 @@ describe('AnalyticsApiService', () => {
       agent: 'MobiPulse',
       status: 'COMPLETED',
       answer: 'Synthèse observée.',
-      sources: ['traffic_counts:3'],
+      sources: ['get_mobility_pulse:3'],
       limitations: ['Aucune extrapolation.'],
       created_at: '2026-12-04T09:00:00Z',
     });
 
-    service.interpretQuota(15, 'centre').subscribe();
+    service.interpretQuota(15, 'centre', { from: '2026-12-01', to: '2026-12-04' }).subscribe();
     const adviceRequest = http.expectOne('/api/v1/ai/advice/');
     expect(adviceRequest.request.method).toBe('POST');
-    expect(adviceRequest.request.body).toEqual({ proposed_quota: 15, zone: 'centre' });
+    expect(adviceRequest.request.body).toEqual({
+      proposed_quota: 15,
+      zone: 'centre',
+      from: '2026-12-01',
+      to: '2026-12-04',
+    });
     adviceRequest.flush({
       id: 'run-2',
       agent: 'MobiAdvisor',

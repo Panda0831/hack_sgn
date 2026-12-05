@@ -77,7 +77,6 @@ export type QueuedReport = {
 
 export type Screen =
   | 'home'
-  | 'traffic'
   | 'notifications'
   | 'inspectionHistory'
   | 'scanVehicle'
@@ -87,4 +86,5 @@ export type Screen =
   | 'newControl'
   | 'newReport'
   | 'queue'
-  | 'controlDetail';
+  | 'controlDetail'
+  | 'traffic';

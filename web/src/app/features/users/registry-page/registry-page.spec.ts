@@ -150,7 +150,7 @@ describe('RegistryPage', () => {
       limitations: ['Aucune décision automatique n’a été prise.'],
     },
     contact_details: {
-      driver: null,
+      driver: { name: 'Chauffeur Test', phone: '+261341111111' },
       owner: { name: 'Propriétaire Test', phone: '+261340000000' },
     },
     status: 'IN_REVIEW',
@@ -675,10 +675,21 @@ describe('RegistryPage', () => {
     expect(element.textContent).toContain('MobiFraud');
     expect(element.textContent).toContain('Pièces à vérifier');
     expect(element.textContent).toContain('jamais une conclusion de fraude');
-    const ownerCallLink = Array.from(element.querySelectorAll('a')).find((link) =>
-      link.textContent?.includes('Appeler le propriétaire'),
+    expect(element.querySelectorAll('.contact-number')).toHaveLength(0);
+    const ownerContactButton = Array.from(element.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Contacter le propriétaire'),
     );
-    expect(ownerCallLink?.getAttribute('href')).toBe('tel:+261340000000');
+    ownerContactButton?.click();
+    fixture.detectChanges();
+    expect(element.querySelector('.contact-number')?.textContent).toContain('+261340000000');
+    const driverContactButton = Array.from(element.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Contacter le chauffeur'),
+    );
+    driverContactButton?.click();
+    fixture.detectChanges();
+    expect(element.querySelectorAll('.contact-number')).toHaveLength(2);
+    expect(element.textContent).toContain('+261341111111');
+    expect(element.querySelector('a[href^="tel:"]')).toBeNull();
     expect(element.querySelector('.tabs')).toBeNull();
 
     Array.from(element.querySelectorAll('button'))

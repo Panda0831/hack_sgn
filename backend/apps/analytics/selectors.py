@@ -41,6 +41,17 @@ def inspections_in_period(*, actor, from_date, to_date, zone=None):
     return queryset.order_by("inspected_at", "id")
 
 
+def inspection_frequency_rows(*, actor, from_date, to_date, zone=None):
+    start, until = period_bounds(from_date, to_date)
+    queryset = inspections_for(actor).filter(
+        inspected_at__gte=start,
+        inspected_at__lt=until,
+    )
+    if zone is not None:
+        queryset = queryset.filter(vehicle__declared_zone__iexact=zone.strip())
+    return queryset
+
+
 def traffic_counts_in_period(*, from_date, to_date, zone=None):
     start, until = period_bounds(from_date, to_date)
     return traffic_counts_for_analytics(
