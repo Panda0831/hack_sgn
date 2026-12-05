@@ -99,7 +99,6 @@ describe('DashboardPage', () => {
     getDrivers: ReturnType<typeof vi.fn>;
     getDashboardTrends: ReturnType<typeof vi.fn>;
     getMobilityPulse: ReturnType<typeof vi.fn>;
-    getDrivers: ReturnType<typeof vi.fn>;
     getAnomalies: ReturnType<typeof vi.fn>;
     getTraffic: ReturnType<typeof vi.fn>;
   };
@@ -108,20 +107,9 @@ describe('DashboardPage', () => {
   beforeEach(async () => {
     analyticsApi = {
       getOverview: vi.fn().mockReturnValue(of(overview)),
-      getDrivers: vi.fn().mockReturnValue(
-        of({
-          period,
-          limitations: [],
-          active_drivers: 2,
-          assigned_drivers: 1,
-          compliant: 1,
-          non_compliant: 1,
-          unknown: 0,
-        }),
-      ),
+      getDrivers: vi.fn().mockReturnValue(of(drivers)),
       getDashboardTrends: vi.fn().mockReturnValue(of(trends)),
       getMobilityPulse: vi.fn().mockReturnValue(of(pulse)),
-      getDrivers: vi.fn().mockReturnValue(of(drivers)),
       getTraffic: vi.fn().mockReturnValue(
         of({
           period,
@@ -412,11 +400,11 @@ describe('DashboardPage', () => {
       'input[formControlName="from"]',
     ) as HTMLInputElement;
     fromInput.value = nextDay.toISOString().slice(0, 10);
-    fromInput.dispatchEvent(new Event('input'));
+    fromInput.dispatchEvent(new Event('input', { bubbles: true }));
     fixture.detectChanges();
 
     const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
-    form.dispatchEvent(new Event('submit'));
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).toContain(

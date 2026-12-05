@@ -444,7 +444,6 @@ export class DashboardPage {
       })
       .join(' ');
   }
-
   protected trendBarScale(value: number, comparisonValue: number): number {
     const maximum = Math.max(value, comparisonValue);
     return maximum === 0 ? 0 : value / maximum;

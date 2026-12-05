@@ -29,7 +29,6 @@ interface ComplianceChartBar {
   percentage: number;
   color: string;
 }
-
 interface DocumentFollowUp extends RegistryDocument {
   daysRemaining: number;
   contactName: string;
@@ -317,7 +316,6 @@ export class CompliancePage implements OnDestroy {
     if (document.daysRemaining === 0) return 'Expire aujourd’hui';
     return `Expire dans ${document.daysRemaining} jour${document.daysRemaining === 1 ? '' : 's'}`;
   }
-
   protected messageFor(document: DocumentFollowUp): string {
     const deadline =
       document.daysRemaining < 0
@@ -735,7 +733,6 @@ export class CompliancePage implements OnDestroy {
     const day = String(date.getDate()).padStart(2, '0');
     return `${date.getFullYear()}-${month}-${day}`;
   }
-
   private tomorrow(): string {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 365);
