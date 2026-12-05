@@ -50,6 +50,18 @@ def _answer_response(answer="Réponse fondée sur les données.", limitations=No
     return SimpleNamespace(candidates=[SimpleNamespace(content=content)])
 
 
+def _text_response(text):
+    content = SimpleNamespace(
+        parts=[
+            SimpleNamespace(
+                text=text,
+                function_call=None,
+            )
+        ]
+    )
+    return SimpleNamespace(candidates=[SimpleNamespace(content=content)])
+
+
 def _tool_response(name, arguments):
     content = SimpleNamespace(
         parts=[
@@ -130,6 +142,47 @@ def test_chat_uses_typed_allowlisted_tool_and_never_mutates_data(
     config = client.models.calls[0]["config"]
     assert config.automatic_function_calling.disable is True
     assert config.tools[0].function_declarations[0].name == "get_vehicle_statistics"
+    assert (
+        config.tool_config.function_calling_config.mode
+        == "AUTO"
+    )
+    assert config.tool_config.function_calling_config.allowed_function_names is None
+    assert client.models.calls[1]["contents"][-1].role == "user"
+    assert client.models.calls[1]["config"].response_mime_type == "application/json"
+    assert client.models.calls[1]["config"].tools is None
+    assert client.closed
+
+
+def test_chat_without_tool_call_retries_with_constrained_json_response(
+    settings, make_user
+):
+    actor = make_user(UserRole.ADMIN)
+    client = FakeGeminiClient(
+        [
+            _text_response("La réponse est fondée sur les données disponibles."),
+            _answer_response(),
+        ]
+    )
+    settings.GEMINI_KEY = "test-key"
+    settings.GEMINI_MODEL = "gemini-test"
+
+    with patch("apps.ai_agents.provider.genai.Client", return_value=client):
+        answer, sources = generate_answer(
+            agent=AgentName.ASSISTANT,
+            prompt={
+                "instruction": "Réponds aux questions du registre.",
+                "question": "Combien de véhicules actifs ?",
+            },
+            actor=actor,
+            source_data={},
+            tool_names=("get_vehicle_statistics",),
+        )
+
+    assert json.loads(answer)["answer"] == "Réponse fondée sur les données."
+    assert sources == []
+    assert len(client.models.calls) == 2
+    assert client.models.calls[1]["config"].response_mime_type == "application/json"
+    assert client.models.calls[1]["config"].tools is None
     assert client.closed
 
 
@@ -190,25 +243,36 @@ def test_service_rejects_malformed_structured_output(make_user):
 
 
 @pytest.mark.parametrize(
-    ("provider_error", "attempts"),
+    ("provider_error", "attempts", "failure_code"),
     (
+        (
+            errors.APIError(
+                code=401,
+                response_json={"error": {"message": "unauthorized"}},
+            ),
+            1,
+            "GEMINI_AUTHENTICATION",
+        ),
         (
             errors.APIError(
                 code=429,
                 response_json={"error": {"message": "quota"}},
             ),
             1,
+            "GEMINI_QUOTA",
         ),
-        (TimeoutError("timeout"), 2),
+        (TimeoutError("timeout"), 2, "GEMINI_TIMEOUT"),
     ),
 )
-def test_provider_failures_are_bounded(settings, make_user, provider_error, attempts):
+def test_provider_failures_are_bounded(
+    settings, make_user, provider_error, attempts, failure_code
+):
     settings.GEMINI_KEY = "test-key"
     settings.GEMINI_MODEL = "gemini-test"
     client = FakeGeminiClient([provider_error, provider_error])
 
     with patch("apps.ai_agents.provider.genai.Client", return_value=client):
-        with pytest.raises(AIProviderUnavailable):
+        with pytest.raises(AIProviderUnavailable) as captured:
             generate_answer(
                 agent=AgentName.ASSISTANT,
                 prompt={"instruction": "Test.", "question": "Question."},
@@ -217,6 +281,7 @@ def test_provider_failures_are_bounded(settings, make_user, provider_error, atte
             )
     assert len(client.models.calls) == attempts
     assert client.closed
+    assert captured.value.failure_code == failure_code
 
 
 def test_missing_gemini_key_fails_without_a_success_shaped_fallback(
@@ -288,6 +353,49 @@ def test_invalid_model_output_returns_503_and_records_failed_run(
     run = AgentRun.objects.get(user=admin_user, agent=AgentName.ASSISTANT)
     assert run.status == AgentRunStatus.FAILED
     assert run.failure_code == "GEMINI_INVALID_RESPONSE"
+    assert run.answer is None
+
+
+@pytest.mark.parametrize(
+    ("provider_code", "expected_message"),
+    (
+        (
+            "GEMINI_AUTHENTICATION",
+            "Google refuse la clé Gemini. Vérifiez GEMINI_KEY et remplacez toute clé révoquée.",
+        ),
+        (
+            "GEMINI_PERMISSION_DENIED",
+            "Cette clé n’a pas accès à l’API Gemini ou au modèle configuré.",
+        ),
+        (
+            "GEMINI_MODEL_NOT_FOUND",
+            "Le modèle Gemini configuré est introuvable ou indisponible pour cette clé.",
+        ),
+    ),
+)
+def test_chat_provider_errors_return_actionable_safe_diagnostics(
+    client, admin_user, provider_code, expected_message
+):
+    client.force_authenticate(admin_user)
+    with patch(
+        "apps.ai_agents.services.generate_answer",
+        side_effect=AIProviderUnavailable(failure_code=provider_code),
+    ):
+        response = client.post(
+            "/api/v1/ai/chat/",
+            {"question": "Question"},
+            format="json",
+        )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "code": provider_code,
+        "message": expected_message,
+        "details": {},
+    }
+    run = AgentRun.objects.get(user=admin_user, agent=AgentName.ASSISTANT)
+    assert run.status == AgentRunStatus.FAILED
+    assert run.failure_code == provider_code
     assert run.answer is None
 
 
@@ -774,4 +882,3 @@ def test_mobility_tool_does_not_forward_untrusted_zone_text(
     )
     assert suspicious_zone not in json.dumps(data)
     assert data["observations"] == 0
-

@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -113,9 +114,28 @@ export class AssistancePage {
         if (clearChat) this.chatForm.reset({ question: '' });
         this.loadHistory();
       },
-      error: () =>
-        this.error.set('L’analyse IA est indisponible. Aucun résultat n’a été enregistré.'),
+      error: (error: unknown) =>
+        this.error.set(this.analysisError(error)),
     });
+  }
+
+  private analysisError(error: unknown): string {
+    if (error instanceof HttpErrorResponse && error.status === 401) {
+      return 'Votre session a expiré. Reconnectez-vous, puis relancez l’analyse.';
+    }
+    if (error instanceof HttpErrorResponse && error.status === 403) {
+      return 'Votre compte ne dispose pas des droits nécessaires pour cette analyse.';
+    }
+    if (error instanceof HttpErrorResponse && error.status === 503) {
+      const body: unknown = error.error;
+      if (typeof body === 'object' && body !== null) {
+        const message = (body as Record<string, unknown>)['message'];
+        if (typeof message === 'string') {
+          return `${message} Aucun résultat n’a été enregistré.`;
+        }
+      }
+    }
+    return 'L’analyse IA est indisponible. Aucun résultat n’a été enregistré.';
   }
 
   private loadProfiles(): void {

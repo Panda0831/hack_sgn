@@ -1,6 +1,6 @@
 :host {
   display: block;
-  height: calc(100% - 72px);
+  height: 100%;
   overflow: auto;
   background: #f7f2ed;
 }
@@ -652,7 +652,7 @@ td small {
 
 @media (max-width: 760px) {
   :host {
-    height: calc(100% - 64px);
+    height: 100%;
   }
 
   .registry-page {

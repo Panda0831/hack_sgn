@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { AiApiService, AgentRun } from '../../../core/admin/ai-api.service';
 import { RegistryApiService } from '../../../core/admin/registry-api.service';
@@ -17,6 +18,13 @@ describe('AssistancePage', () => {
     created_at: '2026-12-04T10:00:00Z',
   };
   const verifyDossier = vi.fn(() => of(run));
+  const chat = vi.fn(() => of(run));
+  const aiApi = {
+    history: vi.fn(() => of({ count: 1, next: null, previous: null, results: [run] })),
+    verifyDossier,
+    chat,
+    advice: vi.fn(() => of(run)),
+  };
   let fixture: ComponentFixture<AssistancePage>;
 
   beforeEach(async () => {
@@ -26,10 +34,7 @@ describe('AssistancePage', () => {
         provideRouter([]),
         {
           provide: AiApiService,
-          useValue: {
-            history: vi.fn(() => of({ count: 1, next: null, previous: null, results: [run] })),
-            verifyDossier,
-          },
+          useValue: aiApi,
         },
         {
           provide: RegistryApiService,
@@ -72,5 +77,57 @@ describe('AssistancePage', () => {
     fixture.detectChanges();
 
     expect(verifyDossier).toHaveBeenCalledWith('DRIVER', 'driver-1');
+  });
+
+  it('shows the safe provider diagnosis when an AI request fails', () => {
+    chat.mockReturnValueOnce(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 503,
+            error: {
+              code: 'GEMINI_AUTHENTICATION',
+              message: 'Google refuse la clé Gemini.',
+              details: {},
+            },
+          }),
+      ),
+    );
+    const form = (fixture.nativeElement as HTMLElement).querySelector('form');
+    const textarea = form?.querySelector('textarea');
+    if (!form || !textarea) throw new Error('Chat form was not rendered');
+    textarea.value = 'Question de test';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain(
+      'Google refuse la clé Gemini. Aucun résultat n’a été enregistré.',
+    );
+  });
+
+  it('asks the user to sign in again when the AI API returns 401', () => {
+    chat.mockReturnValueOnce(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 401,
+            error: { code: 'AUTHENTICATION_ERROR' },
+          }),
+      ),
+    );
+    const form = (fixture.nativeElement as HTMLElement).querySelector('form');
+    const textarea = form?.querySelector('textarea');
+    if (!form || !textarea) throw new Error('Chat form was not rendered');
+    textarea.value = 'Question de test';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain(
+      'Votre session a expiré. Reconnectez-vous, puis relancez l’analyse.',
+    );
   });
 });

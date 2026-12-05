@@ -1,6 +1,6 @@
 :host {
   display: block;
-  height: calc(100% - 72px);
+  height: 100%;
   overflow: auto;
   background: #f7f2ed;
 }
@@ -383,7 +383,7 @@
 
 :host {
   display: block;
-  height: calc(100% - 72px);
+  height: 100%;
   overflow: auto;
   background: #f7f2ed;
 }

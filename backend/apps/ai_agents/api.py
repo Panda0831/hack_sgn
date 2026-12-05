@@ -12,6 +12,7 @@ from apps.accounts.selectors import get_user_role
 from apps.ai_agents import selectors, services
 from apps.ai_agents.models import AgentName
 from apps.ai_agents.permissions import AI_AGENT_ROLES, AIAgentPermission
+from apps.ai_agents.provider import AIServiceError
 from apps.ai_agents.serializers import (
     AgentRunSerializer,
     DocumentQuerySerializer,
@@ -25,6 +26,7 @@ from apps.ai_agents.serializers import (
 )
 from apps.ai_agents.tasks import generate_report
 from apps.core.api import ErrorSerializer
+from apps.core.errors import DependencyUnavailable
 from apps.core.pagination import StandardPagination
 
 ERROR_RESPONSES = {
@@ -36,15 +38,44 @@ ERROR_RESPONSES = {
     503: ErrorSerializer,
 }
 
+AI_PROVIDER_MESSAGES = {
+    "GEMINI_INVALID_REQUEST": "Google refuse le format de la requête Gemini. Vérifiez le modèle et la configuration IA.",
+    "GEMINI_AUTHENTICATION": "Google refuse la clé Gemini. Vérifiez GEMINI_KEY et remplacez toute clé révoquée.",
+    "GEMINI_PERMISSION_DENIED": "Cette clé n’a pas accès à l’API Gemini ou au modèle configuré.",
+    "GEMINI_MODEL_NOT_FOUND": "Le modèle Gemini configuré est introuvable ou indisponible pour cette clé.",
+    "GEMINI_QUOTA": "Le quota Gemini est épuisé ou indisponible pour ce projet.",
+    "GEMINI_TIMEOUT": "Gemini ne répond pas pour le moment. Réessayez dans quelques instants.",
+    "GEMINI_REQUEST_FAILED": "Gemini a refusé la requête. Vérifiez les paramètres de l’API et du modèle.",
+    "GEMINI_UNAVAILABLE": "La configuration Gemini est incomplète.",
+    "GEMINI_INVALID_RESPONSE": "Gemini a renvoyé une réponse que l’application ne peut pas exploiter.",
+}
+
 
 def _run_sync(request, *, agent, serializer_class):
     serializer = serializer_class(data=request.data)
     serializer.is_valid(raise_exception=True)
-    run = services.run_synchronous_agent(
-        actor=request.user,
-        agent=agent,
-        payload=serializer.validated_data,
-    )
+    try:
+        run = services.run_synchronous_agent(
+            actor=request.user,
+            agent=agent,
+            payload=serializer.validated_data,
+        )
+    except DependencyUnavailable as error:
+        provider_error = error.__cause__
+        if not isinstance(provider_error, AIServiceError):
+            raise
+        code = provider_error.failure_code
+        return Response(
+            {
+                "code": code,
+                "message": AI_PROVIDER_MESSAGES.get(
+                    code,
+                    "Le service Gemini est indisponible.",
+                ),
+                "details": {},
+            },
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
     response_serializer = (
         FraudAgentRunSerializer if agent == AgentName.FRAUD else AgentRunSerializer
     )

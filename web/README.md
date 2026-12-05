@@ -41,6 +41,13 @@ l’intercepteur ajoute le jeton d’accès aux futures requêtes protégées so
   Les QR contiennent des jetons opaques, jamais les coordonnées ou l’identité
   en clair. Les deux types de véhicule (tuk-tuk et cyclo-pousse) utilisent le
   même parcours QR.
+- `/conformite` — classement automatique des justificatifs actifs arrivant à
+  échéance dans les 30 jours ou déjà expirés, avec le contact du chauffeur ou
+  du propriétaire responsable. Un administrateur peut simuler un rappel,
+  déposer et valider une pièce renouvelée (puis recharger le QR associé), ou
+  réémettre le QR s’il n’est plus actif. Un administrateur peut aussi révoquer
+  manuellement un QR après expiration et vérification de l’absence de réponse.
+  Le rappel est une simulation d’interface : aucun SMS réel n’est envoyé.
 - `/registre` > **Titres officiels** — consultation et cycle F14 : émission,
   téléchargement PDF privé, révocation et renouvellement. L’émission nécessite
   un modèle municipal approuvé et sa génération est asynchrone.

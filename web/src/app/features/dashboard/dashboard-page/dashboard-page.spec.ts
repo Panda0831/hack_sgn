@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { AiApiService } from '../../../core/admin/ai-api.service';
 import { RegistryApiService } from '../../../core/admin/registry-api.service';
@@ -15,6 +15,15 @@ describe('DashboardPage', () => {
     limitations: [],
     active_vehicles: 10,
     compliant: 7,
+    non_compliant: 2,
+    unknown: 1,
+  };
+  const drivers = {
+    period,
+    limitations: [],
+    active_drivers: 9,
+    assigned_drivers: 7,
+    compliant: 6,
     non_compliant: 2,
     unknown: 1,
   };
@@ -90,6 +99,7 @@ describe('DashboardPage', () => {
     getDrivers: ReturnType<typeof vi.fn>;
     getDashboardTrends: ReturnType<typeof vi.fn>;
     getMobilityPulse: ReturnType<typeof vi.fn>;
+    getDrivers: ReturnType<typeof vi.fn>;
     getAnomalies: ReturnType<typeof vi.fn>;
     getTraffic: ReturnType<typeof vi.fn>;
   };
@@ -111,21 +121,22 @@ describe('DashboardPage', () => {
       ),
       getDashboardTrends: vi.fn().mockReturnValue(of(trends)),
       getMobilityPulse: vi.fn().mockReturnValue(of(pulse)),
+      getDrivers: vi.fn().mockReturnValue(of(drivers)),
       getTraffic: vi.fn().mockReturnValue(
         of({
           period,
-          limitations: [],
-          observations: 0,
-          legacy_observations: 0,
-          tuk_count: 0,
-          cyclo_count: 0,
-          observed_minutes: 0,
+          limitations: ['Aucune extrapolation n’est calculée.'],
+          observations: 2,
+          legacy_observations: 2,
+          tuk_count: 5,
+          cyclo_count: 4,
+          observed_minutes: 15,
           traffic_levels: { FLUID: 0, NORMAL: 0, DENSE: 0, BLOCKED: 0 },
         }),
       ),
       getAnomalies: vi
         .fn()
-        .mockReturnValue(of({ count: 3, next: null, previous: null, results: [] })),
+        .mockReturnValue(of({ count: 0, next: null, previous: null, results: [] })),
     };
     aiApi = {
       chat: vi.fn().mockReturnValue(of({ answer: 'Synthèse générée par MobiAssistant.' })),
@@ -246,6 +257,7 @@ describe('DashboardPage', () => {
       zone: undefined,
       granularity: 'day',
     });
+    expect(analyticsApi.getDrivers).toHaveBeenCalledWith(selectedPeriod);
     expect(element.textContent).toContain('Commune urbaine de Toamasina');
     expect(element.textContent).toContain('Tuk-tuk');
     expect(element.textContent).toContain('4 contrôles');
@@ -259,6 +271,95 @@ describe('DashboardPage', () => {
     expect(element.querySelectorAll('.inspection-bar')).toHaveLength(6);
     expect(element.textContent).toContain('Autorisation d’exploitation');
     expect(element.textContent).toContain('Synthèse intelligente — MobiAssistant');
+    const content = fixture.nativeElement.textContent as string;
+    expect(content).toContain('Véhicules actifs');
+    expect(content).toContain('Conducteurs actifs');
+    expect(content).toContain('Affectés');
+    expect(content).toContain('9');
+    expect(content).toContain('Véhicules actifs créés pendant la période sélectionnée');
+    expect(content).toContain('Conformes');
+    expect(content).toContain('Conformité inconnue');
+    expect(fixture.nativeElement.querySelector('.dashboard-intro-card')).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('.dashboard-intro-illustration svg')
+        ?.getAttribute('aria-hidden'),
+    ).toBe('true');
+    expect(content).toContain('Aucun signalement détecté');
+    expect(content).toContain('tuk-tuk');
+    expect(content).toContain('cyclo-pousse');
+    expect(content).toContain('sur 15 minutes');
+  });
+
+  it('compares fleet, compliance and traffic with the immediately preceding period', () => {
+    const activePeriod = analyticsApi.getOverview.mock.calls[0][0] as {
+      from: string;
+      to: string;
+    };
+    const previousPeriod = analyticsApi.getOverview.mock.calls[1][0] as {
+      from: string;
+      to: string;
+    };
+    const dayBefore = new Date(`${activePeriod.from}T00:00:00Z`);
+    dayBefore.setUTCDate(dayBefore.getUTCDate() - 1);
+    expect(previousPeriod.to).toBe(dayBefore.toISOString().slice(0, 10));
+    const activeDays =
+      (new Date(`${activePeriod.to}T00:00:00Z`).getTime() -
+        new Date(`${activePeriod.from}T00:00:00Z`).getTime()) /
+        86_400_000 +
+      1;
+    const previousDays =
+      (new Date(`${previousPeriod.to}T00:00:00Z`).getTime() -
+        new Date(`${previousPeriod.from}T00:00:00Z`).getTime()) /
+        86_400_000 +
+      1;
+    expect(previousDays).toBe(activeDays);
+
+    fixture.destroy();
+    analyticsApi.getOverview.mockReset();
+    analyticsApi.getOverview.mockImplementation((requestPeriod: { from: string; to: string }) =>
+      of(
+        requestPeriod.from === activePeriod.from
+          ? {
+              ...overview,
+              period: requestPeriod,
+              active_vehicles: 30,
+              compliant: 20,
+            }
+          : {
+              ...overview,
+              period: requestPeriod,
+              active_vehicles: 3,
+              compliant: 1,
+            },
+      ),
+    );
+    analyticsApi.getTraffic.mockReset();
+    analyticsApi.getTraffic.mockImplementation((requestPeriod: { from: string; to: string }) =>
+      of({
+        period: requestPeriod,
+        limitations: [],
+        observations: requestPeriod.from === activePeriod.from ? 30 : 10,
+        tuk_count: 0,
+        cyclo_count: 0,
+        observed_minutes: 0,
+      }),
+    );
+    fixture = TestBed.createComponent(DashboardPage);
+    fixture.detectChanges();
+
+    const cards = fixture.nativeElement.querySelectorAll('.trend-card');
+    expect(cards).toHaveLength(3);
+    const comparisonContent = fixture.nativeElement.textContent as string;
+    expect(comparisonContent).toContain('Véhicules créés, conformité à date et observations enregistrées.');
+    expect(cards[0].textContent).toContain('+27 · 900%');
+    expect(cards[1].textContent).toContain('+33 points');
+    expect(cards[2].textContent).toContain('+20 · 200%');
+    expect(fixture.nativeElement.querySelectorAll('.trend-chart')).toHaveLength(3);
+    expect(fixture.nativeElement.querySelectorAll('.trend-chart__row')).toHaveLength(6);
+    expect(cards[1].textContent).toContain('33%');
+    expect(cards[1].textContent).toContain('67%');
+    expect(cards[0].querySelector('.trend-chart__bar--previous')?.getAttribute('style'))
+      .toContain('0.1');
   });
 
   it('requests a MobiAssistant summary only after explicit user action', () => {
@@ -270,5 +371,60 @@ describe('DashboardPage', () => {
 
     expect(aiApi.chat).toHaveBeenCalledOnce();
     expect(fixture.nativeElement.textContent).toContain('Synthèse générée par MobiAssistant.');
+  });
+
+  it('keeps the dashboard usable when the anomalies endpoint fails', () => {
+    fixture.destroy();
+    analyticsApi.getAnomalies.mockReturnValue(
+      throwError(() => new Error('anomalies unavailable')),
+    );
+    fixture = TestBed.createComponent(DashboardPage);
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.textContent as string;
+    expect(content).toContain('Impossible de charger les anomalies à vérifier.');
+    expect(content).toContain('Véhicules actifs');
+    expect(content).toContain('Conducteurs actifs');
+    expect(content).toContain('tuk-tuk');
+  });
+
+  it('keeps the dashboard usable when driver statistics fail', () => {
+    fixture.destroy();
+    analyticsApi.getDrivers.mockReturnValue(
+      throwError(() => new Error('drivers unavailable')),
+    );
+    fixture = TestBed.createComponent(DashboardPage);
+    fixture.detectChanges();
+
+    const content = fixture.nativeElement.textContent as string;
+    expect(content).toContain('Impossible de charger les statistiques conducteurs.');
+    expect(content).toContain('Véhicules actifs');
+    expect(content).toContain('tuk-tuk');
+  });
+
+  it('rejects a reversed date range without reloading the endpoints', () => {
+    const toInput = fixture.nativeElement.querySelector(
+      'input[formControlName="to"]',
+    ) as HTMLInputElement;
+    const nextDay = new Date(`${toInput.value}T00:00:00Z`);
+    nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+    const fromInput = fixture.nativeElement.querySelector(
+      'input[formControlName="from"]',
+    ) as HTMLInputElement;
+    fromInput.value = nextDay.toISOString().slice(0, 10);
+    fromInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    form.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain(
+      'La date de fin doit être postérieure ou égale à la date de début.',
+    );
+    expect(analyticsApi.getOverview).toHaveBeenCalledTimes(2);
+    expect(analyticsApi.getDrivers).toHaveBeenCalledTimes(1);
+    expect(analyticsApi.getAnomalies).toHaveBeenCalledTimes(1);
+    expect(analyticsApi.getTraffic).toHaveBeenCalledTimes(2);
   });
 });

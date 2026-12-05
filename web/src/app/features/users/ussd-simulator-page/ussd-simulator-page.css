@@ -1,6 +1,6 @@
 :host {
   display: block;
-  height: calc(100% - 72px);
+  height: 100%;
   overflow: auto;
   background: #f7f2ed;
 }
@@ -578,7 +578,7 @@
 
 @media (max-width: 900px) {
   :host {
-    height: calc(100% - 64px);
+    height: 100%;
   }
   .ussd-page {
     padding: 20px 14px 28px;

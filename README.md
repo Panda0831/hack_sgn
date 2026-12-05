@@ -97,6 +97,18 @@ Elles contiennent des identités fictives avec des mots de passe inutilisables.
 Créer des identifiants locaux de démonstration séparément ; ne pas réutiliser
 de secret réel.
 
+Pour peupler les écrans Mobi’501 avec un jeu étendu de scénarios fictifs
+(statuts de dossiers, échéances, QR révoqué, contrôles, signalements,
+notifications, titres officiels, comptages et états IA), lancer en mode DEBUG :
+
+```bash
+docker compose exec backend python manage.py seed_mobi501
+```
+
+Cette commande est répétable et ne supprime pas les données existantes. Elle
+crée des comptes et des enregistrements réservés au développement ; ne pas
+l’exécuter sur un environnement de production.
+
 La génération de clé QR de développement est disponible avec
 `python manage.py generate_control_qr_key --kid dev`. Conserver les clés
 anciennes dans `CONTROL_QR_KEYS` lors d’une rotation et choisir la nouvelle
