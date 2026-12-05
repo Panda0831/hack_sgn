@@ -120,6 +120,7 @@ function resolveTonePalette(tone: Tone, isDark: boolean) {
   if (tone === 'success') {
     return {
       bg: colors.successLight,
+      accent: colors.success,
       text: colors.success,
       iconHex: isDark ? '#63C28B' : '#25845A',
     };
@@ -127,12 +128,14 @@ function resolveTonePalette(tone: Tone, isDark: boolean) {
   if (tone === 'error') {
     return {
       bg: colors.errorLight,
+      accent: colors.error,
       text: colors.error,
       iconHex: isDark ? '#F08080' : '#C94C4C',
     };
   }
   return {
     bg: colors.warningLight,
+    accent: colors.warning,
     text: colors.warningText,
     iconHex: isDark ? '#E2B75D' : '#76500B',
   };
@@ -312,7 +315,7 @@ export function ScanResultScreen({
       <View
         style={[
           styles.verdictCard,
-          { backgroundColor: verdictPalette.bg, borderColor: verdictPalette.iconHex },
+          { backgroundColor: verdictPalette.bg, borderColor: verdictPalette.accent },
         ]}
         accessibilityLiveRegion="polite"
       >
@@ -354,6 +357,7 @@ export function ScanResultScreen({
               <View style={styles.checkRow}>
                 <Text style={styles.checkLabel}>{item.label}</Text>
                 <View style={[styles.pill, { backgroundColor: palette.bg }]}>
+                  <View style={[styles.pillDot, { backgroundColor: palette.accent }]} />
                   <Text style={[styles.pillText, { color: palette.text }]}>{item.value}</Text>
                 </View>
               </View>
@@ -802,6 +806,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: 5,
     borderRadius: radius.round,
+  },
+  pillDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
   },
   pillText: {
     fontSize: typeScale.caption,

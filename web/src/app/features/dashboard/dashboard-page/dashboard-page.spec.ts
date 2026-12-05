@@ -111,19 +111,21 @@ describe('DashboardPage', () => {
       ),
       getDashboardTrends: vi.fn().mockReturnValue(of(trends)),
       getMobilityPulse: vi.fn().mockReturnValue(of(pulse)),
-      getAnomalies: vi
-        .fn()
-        .mockReturnValue(of({ count: 3, next: null, previous: null, results: [] })),
       getTraffic: vi.fn().mockReturnValue(
         of({
           period,
           limitations: [],
           observations: 0,
+          legacy_observations: 0,
           tuk_count: 0,
           cyclo_count: 0,
           observed_minutes: 0,
+          traffic_levels: { FLUID: 0, NORMAL: 0, DENSE: 0, BLOCKED: 0 },
         }),
       ),
+      getAnomalies: vi
+        .fn()
+        .mockReturnValue(of({ count: 3, next: null, previous: null, results: [] })),
     };
     aiApi = {
       chat: vi.fn().mockReturnValue(of({ answer: 'Synthèse générée par MobiAssistant.' })),

@@ -1069,6 +1069,7 @@ function ScanScreen({
   const [scanLocked, setScanLocked] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [token, setToken] = useState('');
+  const [manualEntryVisible, setManualEntryVisible] = useState(false);
   const scanLockedRef = useRef(false);
 
   async function handleBarcode(data: string) {
@@ -1088,6 +1089,17 @@ function ScanScreen({
   return (
     <>
       <BackButton label="Retour" onPress={onBack} />
+      <View style={styles.stepProgress} accessibilityLabel={`Étape ${isVehicle ? '1' : '2'} sur 2`}>
+        <View style={styles.stepIndicator}>
+          <Text style={styles.stepNumber}>1</Text>
+          <Text style={[styles.stepLabel, isVehicle && styles.stepLabelActive]}>Véhicule</Text>
+        </View>
+        <View style={[styles.stepConnector, !isVehicle && styles.stepConnectorActive]} />
+        <View style={styles.stepIndicator}>
+          <Text style={[styles.stepNumber, !isVehicle && styles.stepNumberActive]}>2</Text>
+          <Text style={[styles.stepLabel, !isVehicle && styles.stepLabelActive]}>Chauffeur</Text>
+        </View>
+      </View>
       <Text style={styles.pageEyebrow}>Étape {isVehicle ? '1' : '2'} sur 2</Text>
       <Text style={styles.pageTitle}>{isVehicle ? 'Scanner le véhicule' : 'Scanner le conducteur'}</Text>
       <Text style={styles.pageSubtitle}>
@@ -1125,24 +1137,40 @@ function ScanScreen({
       </View>
       {cameraError ? <Text style={styles.inlineWarningText}>{`Caméra indisponible : ${cameraError}`}</Text> : null}
       {scanLocked ? <Text style={styles.pageSubtitle}>QR détecté, vérification en cours…</Text> : null}
-      <View style={styles.scanUnavailable}>
-        <Text style={styles.scanUnavailableTitle}>Saisie manuelle</Text>
-        <Text style={styles.scanUnavailableCopy}>Si la caméra ne fonctionne pas, collez le token signé.</Text>
-        <TextInput
-          style={[styles.noteInput, { minHeight: 72, marginTop: spacing.sm }]}
-          value={token}
-          onChangeText={setToken}
-          placeholder="QR token"
-          placeholderTextColor="#89948E"
-          autoCapitalize="none"
-          autoCorrect={false}
-          multiline
-          accessibilityLabel="Jeton QR"
-        />
-      </View>
-      <Pressable style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]} onPress={() => void onSubmitToken(token)} accessibilityRole="button">
-        <Text style={styles.primaryButtonText}>Vérifier ce jeton</Text>
+      <Pressable
+        style={styles.manualEntryToggle}
+        onPress={() => setManualEntryVisible((visible) => !visible)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: manualEntryVisible }}
+      >
+        <AppIcon name="key-outline" size={18} />
+        <Text style={styles.manualEntryToggleText}>
+          {manualEntryVisible ? 'Masquer la saisie manuelle' : 'La caméra ne fonctionne pas ?'}
+        </Text>
       </Pressable>
+      {manualEntryVisible ? (
+        <View style={styles.scanUnavailable}>
+          <Text style={styles.scanUnavailableTitle}>Saisie manuelle du code</Text>
+          <TextInput
+            style={[styles.noteInput, { minHeight: 72, marginTop: spacing.sm }]}
+            value={token}
+            onChangeText={setToken}
+            placeholder="QR token"
+            placeholderTextColor="#89948E"
+            autoCapitalize="none"
+            autoCorrect={false}
+            multiline
+            accessibilityLabel="Jeton QR"
+          />
+          <Pressable
+            style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+            onPress={() => void onSubmitToken(token)}
+            accessibilityRole="button"
+          >
+            <Text style={styles.primaryButtonText}>Vérifier le code</Text>
+          </Pressable>
+        </View>
+      ) : null}
       <DemoNotice text="QR vérifié par le serveur ou par le dernier registre synchronisé si le réseau est indisponible." />
     </>
   );
@@ -1587,6 +1615,16 @@ const styles = StyleSheet.create({
   pageEyebrow: { color: colors.primary, fontSize: 11, fontWeight: '800', letterSpacing: 1, marginTop: spacing.xs },
   pageTitle: { color: colors.textPrimary, fontSize: 31, lineHeight: 37, fontWeight: '800', letterSpacing: -0.7 },
   pageSubtitle: { color: colors.textSecondary, fontSize: typeScale.body, lineHeight: 23, marginBottom: spacing.xs },
+  stepProgress: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.xs, marginBottom: spacing.sm, paddingHorizontal: spacing.xs },
+  stepIndicator: { alignItems: 'center', gap: spacing.xs },
+  stepNumber: { width: 28, height: 28, borderRadius: radius.round, textAlign: 'center', textAlignVertical: 'center', color: colors.textSecondary, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, fontWeight: '700', overflow: 'hidden' },
+  stepNumberActive: { color: colors.onPrimary, backgroundColor: colors.primary, borderColor: colors.primary },
+  stepLabel: { color: colors.textSecondary, fontSize: typeScale.caption },
+  stepLabelActive: { color: colors.primary, fontWeight: '700' },
+  stepConnector: { height: 2, flex: 1, marginHorizontal: spacing.md, backgroundColor: colors.border, marginBottom: spacing.md },
+  stepConnectorActive: { backgroundColor: colors.primary },
+  manualEntryToggle: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, borderRadius: radius.control, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  manualEntryToggleText: { color: colors.primary, fontSize: typeScale.footnote, fontWeight: '600' },
   scanUnavailable: { backgroundColor: colors.surfaceRaised, borderRadius: radius.panel, padding: spacing.lg, gap: spacing.sm, marginTop: spacing.xs, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, shadowColor: '#1D2B25', shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 5 }, elevation: 1 },
   scanUnavailableTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '800' },
   scanUnavailableCopy: { color: colors.textSecondary, fontSize: typeScale.body, lineHeight: 21 },

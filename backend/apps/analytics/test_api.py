@@ -680,11 +680,21 @@ def test_dashboard_endpoints_empty_data_contract_and_types(client, decision_user
         "period",
         "limitations",
         "observations",
+        "legacy_observations",
         "tuk_count",
         "cyclo_count",
         "observed_minutes",
+        "traffic_levels",
     }
     assert traffic_data["period"] == query
+    assert traffic_data["observations"] == 0
+    assert traffic_data["legacy_observations"] == 0
+    assert traffic_data["traffic_levels"] == {
+        "FLUID": 0,
+        "NORMAL": 0,
+        "DENSE": 0,
+        "BLOCKED": 0,
+    }
 
     frequency = client.get("/api/v1/analytics/inspection-frequency/", query)
     assert frequency.status_code == 200

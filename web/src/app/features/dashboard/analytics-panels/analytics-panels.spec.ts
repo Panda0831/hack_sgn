@@ -19,8 +19,8 @@ describe('AnalyticsPanels', () => {
   let api: {
     getOverview: ReturnType<typeof vi.fn>;
     getDrivers: ReturnType<typeof vi.fn>;
-    getTraffic: ReturnType<typeof vi.fn>;
     getInspectionFrequency: ReturnType<typeof vi.fn>;
+    getTraffic: ReturnType<typeof vi.fn>;
     getHeatmap: ReturnType<typeof vi.fn>;
     getMobilityPulse: ReturnType<typeof vi.fn>;
     simulateQuota: ReturnType<typeof vi.fn>;
@@ -52,17 +52,6 @@ describe('AnalyticsPanels', () => {
           unknown: 1,
         }),
       ),
-      getTraffic: vi.fn().mockReturnValue(
-        of({
-          period,
-          limitations: [],
-          observations: 0,
-          tuk_count: 0,
-          cyclo_count: 0,
-          observed_minutes: 0,
-          traffic_levels: {},
-        }),
-      ),
       getInspectionFrequency: vi.fn().mockReturnValue(
         of({
           period,
@@ -76,6 +65,18 @@ describe('AnalyticsPanels', () => {
               total: 150,
             },
           ],
+        }),
+      ),
+      getTraffic: vi.fn().mockReturnValue(
+        of({
+          period,
+          limitations: [],
+          observations: 0,
+          legacy_observations: 0,
+          tuk_count: 0,
+          cyclo_count: 0,
+          observed_minutes: 0,
+          traffic_levels: { FLUID: 0, NORMAL: 0, DENSE: 0, BLOCKED: 0 },
         }),
       ),
       getHeatmap: vi.fn().mockReturnValue(
