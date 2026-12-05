@@ -15,6 +15,7 @@ import {
   Vehicle,
   VerificationVerdict,
 } from './domain';
+import type { FraudAnalysis } from './policeService';
 import { mockVerificationByVerdict } from './mockData';
 import { colors, radius, spacing, typeScale } from './theme';
 
@@ -22,6 +23,7 @@ type Props = {
   vehicle: Vehicle;
   driver: Driver;
   verification?: ScanVerification;
+  fraudAnalysis?: FraudAnalysis;
   onContinue: () => void;
   onRescan?: () => void;
   onReport?: () => void;
@@ -62,6 +64,10 @@ const REASON_LABELS: Record<string, { title: string; detail: string }> = {
     title: 'Conducteur suspendu ou inactif',
     detail: 'La carte professionnelle du conducteur n’est pas active.',
   },
+  DRIVER_NOT_COMPLIANT: {
+    title: 'Dossier chauffeur non conforme',
+    detail: 'Une pièce obligatoire du chauffeur est manquante, en attente, rejetée ou expirée.',
+  },
   COMPLIANCE_UNKNOWN: {
     title: 'Conformité véhicule à vérifier',
     detail: 'Les documents réglementaires n’ont pas pu être confirmés.',
@@ -69,6 +75,10 @@ const REASON_LABELS: Record<string, { title: string; detail: string }> = {
   VEHICLE_NOT_COMPLIANT: {
     title: 'Dossier véhicule non conforme',
     detail: 'Au moins une pièce obligatoire est expirée ou manquante.',
+  },
+  NO_ACTIVE_ASSIGNMENT: {
+    title: 'Association à vérifier',
+    detail: 'Aucune affectation active entre ce chauffeur et ce véhicule à l’heure du contrôle.',
   },
   RECORD_NOT_FOUND: {
     title: 'Fiche absente du cache local',
@@ -135,6 +145,7 @@ export function ScanResultScreen({
   vehicle,
   driver,
   verification,
+  fraudAnalysis,
   onContinue,
   onRescan,
   onReport,
@@ -195,6 +206,10 @@ export function ScanResultScreen({
     );
     const hasQrIssue = [...reasons].some((code) => QR_ERROR_CODES.has(code));
     const hasVehicleIssue = [...reasons].some((code) => VEHICLE_ERROR_CODES.has(code));
+    const hasDriverIssue = reasons.has('DRIVER_INACTIVE') || reasons.has('DRIVER_NOT_COMPLIANT');
+    const hasAssociationIssue =
+      reasons.has('NO_ACTIVE_ASSIGNMENT')
+      || [...LEGACY_ASSIGNMENT_ERROR_CODES].some((code) => reasons.has(code));
 
     const qrCheck: { label: string; value: string; tone: Tone } = hasQrIssue
       ? { label: 'Authenticité QR', value: reasons.has('REVOKED_QR') ? 'Révoqué' : 'Invalide', tone: 'error' }
@@ -208,7 +223,15 @@ export function ScanResultScreen({
         ? { label: 'Dossier véhicule', value: 'À vérifier', tone: 'warning' }
         : { label: 'Dossier véhicule', value: 'À jour', tone: 'success' };
 
-    return [qrCheck, vehicleCheck];
+    const driverCheck: { label: string; value: string; tone: Tone } = hasDriverIssue
+      ? { label: 'Dossier chauffeur', value: 'Non conforme', tone: 'error' }
+      : { label: 'Dossier chauffeur', value: 'À jour', tone: 'success' };
+
+    const associationCheck: { label: string; value: string; tone: Tone } = hasAssociationIssue
+      ? { label: 'Association', value: 'À vérifier', tone: 'error' }
+      : { label: 'Association', value: 'Active', tone: 'success' };
+
+    return [qrCheck, vehicleCheck, driverCheck, associationCheck];
   }, [activeVerification]);
 
   const sourceLabel = useMemo(() => {
@@ -374,6 +397,52 @@ export function ScanResultScreen({
         </>
       ) : null}
 
+      {fraudAnalysis ? (
+        <>
+          <Text style={styles.sectionTitle}>Analyse MobiFraud</Text>
+          <View style={styles.fraudCard} accessibilityLiveRegion="polite">
+            <View style={styles.fraudHeader}>
+              <Text style={styles.fraudPriorityLabel}>Priorité indicative</Text>
+              <Text
+                style={[
+                  styles.fraudPriority,
+                  {
+                    color:
+                      fraudAnalysis.severity === 'HIGH' || fraudAnalysis.severity === 'CRITICAL'
+                        ? colors.error
+                        : fraudAnalysis.severity === 'MEDIUM'
+                          ? colors.warningText
+                          : colors.success,
+                  },
+                ]}
+              >
+                {fraudSeverityLabel(fraudAnalysis.severity)}
+              </Text>
+            </View>
+            {fraudAnalysis.answer ? (
+              <Text style={styles.reasonDetail}>{fraudAnalysis.answer}</Text>
+            ) : null}
+            {fraudAnalysis.findings.length > 0 ? (
+              fraudAnalysis.findings.map((finding) => (
+                <View key={finding.code} style={styles.fraudFinding}>
+                  <Text style={styles.reasonTitle}>{finding.title}</Text>
+                  <Text style={styles.reasonDetail}>{finding.detail}</Text>
+                </View>
+              ))
+            ) : (
+              <Text style={styles.reasonDetail}>
+                {fraudAnalysis.status === 'SUCCEEDED'
+                  ? 'Aucun indice suspect n’a été détecté dans les données disponibles.'
+                  : 'Aucun indice n’est disponible pour le moment.'}
+              </Text>
+            )}
+            <Text style={styles.fraudDisclaimer}>
+              Une alerte est une piste à vérifier, jamais une preuve de fraude.
+            </Text>
+          </View>
+        </>
+      ) : null}
+
       <Text style={styles.sectionTitle}>Véhicule contrôlé</Text>
       <View style={styles.entityCard}>
         <View style={styles.vehicleHeader}>
@@ -518,6 +587,17 @@ export function ScanResultScreen({
   );
 }
 
+function fraudSeverityLabel(severity: FraudAnalysis['severity']) {
+  const labels: Record<FraudAnalysis['severity'], string> = {
+    NONE: 'Aucun indice',
+    LOW: 'Faible',
+    MEDIUM: 'Modérée',
+    HIGH: 'Élevée',
+    CRITICAL: 'Très élevée',
+  };
+  return labels[severity];
+}
+
 const styles = StyleSheet.create({
   container: {
     gap: spacing.lg,
@@ -659,6 +739,41 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
+  },
+  fraudCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    padding: spacing.lg,
+    gap: spacing.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  fraudHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  fraudPriorityLabel: {
+    color: colors.textSecondary,
+    fontSize: typeScale.footnote,
+  },
+  fraudPriority: {
+    fontSize: typeScale.footnote,
+    fontWeight: '700',
+  },
+  fraudFinding: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    paddingTop: spacing.sm,
+    gap: 2,
+  },
+  fraudDisclaimer: {
+    color: colors.textSecondary,
+    fontSize: typeScale.caption,
+    lineHeight: 17,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    paddingTop: spacing.sm,
   },
   divider: {
     height: StyleSheet.hairlineWidth,

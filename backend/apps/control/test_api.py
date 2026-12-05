@@ -1,6 +1,7 @@
 import base64
 import json
 from datetime import timedelta
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -14,6 +15,7 @@ from apps.control.models import (
     AuthorityReport,
     AuthorityReportEvidence,
     Inspection,
+    InspectionResult,
     QRCode,
 )
 from apps.registry.models import Assignment, Status
@@ -189,7 +191,75 @@ def test_verify_tampered_unknown_and_wrong_type(
     assert response.status_code == 403
 
 
-def test_verify_revoked_inactive_without_assignment_requirement(
+def test_fraud_evidence_flags_a_qr_seen_far_away_within_minutes(
+    client, agent_user, police_user, vehicle, driver
+):
+    from django.contrib.gis.geos import Point
+
+    from apps.control.services import collect_fraud_evidence
+
+    vehicle_qr = issue_vehicle_qr(client, agent_user, vehicle)
+    driver_qr = issue_driver_qr(client, agent_user, driver)
+    observed_at = timezone.now()
+    Inspection.objects.create(
+        client_id=uuid4(),
+        vehicle=vehicle,
+        driver=driver,
+        vehicle_qr_id=vehicle_qr["id"],
+        driver_qr_id=driver_qr["id"],
+        agent=police_user,
+        inspected_at=observed_at - timedelta(minutes=1),
+        location=Point(48.0, -18.5, srid=4326),
+        result=InspectionResult.COMPLIANT,
+        reason_codes=[],
+        payload_hash="a" * 64,
+    )
+
+    evidence = collect_fraud_evidence(
+        vehicle_id=vehicle.pk,
+        driver_id=driver.pk,
+        location=Point(49.4, -18.15, srid=4326),
+        observed_at=observed_at,
+    )
+
+    assert "POSSIBLE_QR_COPY" in {item["code"] for item in evidence["findings"]}
+    assert evidence["severity"] == "HIGH"
+    assert evidence["qr_reuse_candidates"][0]["minutes_apart"] == 1
+
+
+def test_fraud_evidence_detects_exact_document_reuse(vehicle, driver, owner_user):
+    from apps.control.services import collect_fraud_evidence
+    from apps.registry.models import Document, DocumentType
+
+    checksum = "e" * 64
+    Document.objects.create(
+        vehicle=vehicle,
+        type=DocumentType.INSURANCE,
+        expires_on=timezone.localdate() + timedelta(days=30),
+        file="registry/first.pdf",
+        file_checksum_sha256=checksum,
+        status=Status.ACTIVE,
+        uploaded_by=owner_user,
+    )
+    Document.objects.create(
+        driver=driver,
+        type=DocumentType.IDENTITY_CARD,
+        expires_on=timezone.localdate() + timedelta(days=30),
+        file="registry/reused.pdf",
+        file_checksum_sha256=checksum,
+        status=Status.ACTIVE,
+        uploaded_by=owner_user,
+    )
+
+    evidence = collect_fraud_evidence(
+        vehicle_id=vehicle.pk,
+        observed_at=timezone.now(),
+    )
+
+    assert "REUSED_DOCUMENT_FILE" in {item["code"] for item in evidence["findings"]}
+
+
+def test_verify_detects_revoked_qr_and_missing_assignment(
     client, agent_user, police_user, vehicle, driver, operating_permit, assignment
 ):
     vehicle_qr = issue_vehicle_qr(client, agent_user, vehicle)
@@ -212,8 +282,8 @@ def test_verify_revoked_inactive_without_assignment_requirement(
     assignment.delete()
     client.force_authenticate(police_user)
     response = _verify(client, vehicle_qr["token"], driver_qr["token"])
-    assert response.json()["result"] == "COMPLIANT"
-    assert not any(code.startswith("ASSIGNMENT_") or code == "NO_ASSIGNMENT" for code in response.json()["reason_codes"])
+    assert response.json()["result"] == "NON_COMPLIANT"
+    assert "NO_ACTIVE_ASSIGNMENT" in response.json()["reason_codes"]
 
     Assignment.objects.create(
         vehicle=vehicle,
@@ -223,8 +293,8 @@ def test_verify_revoked_inactive_without_assignment_requirement(
         created_by=vehicle.owner.user,
     )
     response = _verify(client, vehicle_qr["token"], driver_qr["token"])
-    assert response.json()["result"] == "COMPLIANT"
-    assert not any(code.startswith("ASSIGNMENT_") or code == "NO_ASSIGNMENT" for code in response.json()["reason_codes"])
+    assert response.json()["result"] == "NON_COMPLIANT"
+    assert "NO_ACTIVE_ASSIGNMENT" in response.json()["reason_codes"]
 
     vehicle.status = Status.SUSPENDED
     vehicle.save(update_fields=["status"])
@@ -596,6 +666,97 @@ def test_authority_report_manual_workflow_never_sanctions_automatically(
     client.force_authenticate(owner_user)
     denied = client.post("/api/v1/authority-reports/", payload, format="json")
     assert denied.status_code == 403
+
+
+def test_authority_report_attaches_matching_fraud_run_and_limits_contacts(
+    client, police_user, agent_user, owner, vehicle, driver
+):
+    from apps.ai_agents.models import AgentName, AgentRun, AgentRunStatus
+
+    owner.phone = "+261340000001"
+    owner.first_name = "Tiana"
+    owner.last_name = "Rabe"
+    owner.save(update_fields=("phone", "first_name", "last_name"))
+    driver.phone = "+261340000002"
+    driver.first_name = "Mamy"
+    driver.last_name = "Solo"
+    driver.save(update_fields=("phone", "first_name", "last_name"))
+    run = AgentRun.objects.create(
+        user=police_user,
+        agent=AgentName.FRAUD,
+        status=AgentRunStatus.SUCCEEDED,
+        answer="Une anomalie doit être vérifiée.",
+        request_data={
+            "vehicle_id": str(vehicle.pk),
+            "driver_id": str(driver.pk),
+            "severity": "HIGH",
+            "findings": [
+                {
+                    "code": "POSSIBLE_QR_COPY",
+                    "severity": "HIGH",
+                    "title": "QR à vérifier",
+                    "detail": "Deux contrôles proches dans le temps sont éloignés.",
+                }
+            ],
+        },
+    )
+    payload = {
+        "client_id": str(uuid4()),
+        "target_type": "VEHICLE",
+        "target_id": str(vehicle.pk),
+        "context_vehicle_id": str(vehicle.pk),
+        "context_driver_id": str(driver.pk),
+        "fraud_run_id": str(run.pk),
+        "observed_at": timezone.now().isoformat(),
+        "reason_code": "QR",
+        "description": "Contrôles éloignés dans le temps.",
+        "location": {"type": "Point", "coordinates": [49.4, -18.15]},
+    }
+
+    client.force_authenticate(police_user)
+    created = client.post("/api/v1/authority-reports/", payload, format="json")
+    assert created.status_code == 201
+    assert created.json()["fraud_analysis_status"] == "READY"
+    assert created.json()["fraud_severity"] == "HIGH"
+    assert created.json()["contact_details"] is None
+
+    client.force_authenticate(agent_user)
+    municipal_view = client.get("/api/v1/authority-reports/").json()["results"][0]
+    assert municipal_view["fraud_analysis"]["run_id"] == str(run.pk)
+    assert municipal_view["contact_details"]["driver"]["phone"] == "+261340000002"
+    assert municipal_view["contact_details"]["owner"]["phone"] == "+261340000001"
+
+    mismatch = {**payload, "client_id": str(uuid4()), "target_id": str(uuid4())}
+    client.force_authenticate(police_user)
+    invalid = client.post("/api/v1/authority-reports/", mismatch, format="json")
+    assert invalid.status_code == 404
+
+
+def test_authority_report_queues_analysis_when_no_scan_run_is_attached(
+    client, police_user, vehicle, driver, django_capture_on_commit_callbacks
+):
+    payload = {
+        "client_id": str(uuid4()),
+        "target_type": "VEHICLE",
+        "target_id": str(vehicle.pk),
+        "context_vehicle_id": str(vehicle.pk),
+        "context_driver_id": str(driver.pk),
+        "observed_at": timezone.now().isoformat(),
+        "reason_code": "DUPLICATE",
+        "description": "Une anomalie est à vérifier.",
+        "location": {"type": "Point", "coordinates": [49.4, -18.15]},
+    }
+    client.force_authenticate(police_user)
+    with patch("apps.ai_agents.tasks.analyze_authority_report_fraud.delay") as enqueue:
+        with django_capture_on_commit_callbacks(execute=True):
+            response = client.post(
+                "/api/v1/authority-reports/",
+                payload,
+                format="json",
+            )
+    assert response.status_code == 201
+    assert response.json()["fraud_analysis_status"] == "PENDING"
+    enqueue.assert_called_once_with(response.json()["id"])
 
 
 def test_sync_push_reports_is_idempotent_and_reports_conflicts(

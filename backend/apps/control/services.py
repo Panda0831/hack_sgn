@@ -1,13 +1,15 @@
 import hashlib
 import json
+import logging
 import math
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.contrib.gis.geos import Point
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -16,10 +18,12 @@ from apps.accounts.selectors import get_user_role
 from apps.control import signing
 from apps.control.models import (
     AuthorityReport,
+    AuthorityReportAnalysisStatus,
     AuthorityReportAudit,
     AuthorityReportDecision,
     AuthorityReportEvidence,
     AuthorityReportStatus,
+    FraudSeverity,
     Inspection,
     InspectionResult,
     QRCode,
@@ -30,15 +34,23 @@ from apps.control.models import (
 from apps.control.selectors import MUNICIPAL_ROLES, authority_reports_for
 from apps.core.errors import Conflict
 from apps.core.events import publish_event
+from apps.mobility.models import Shift
 from apps.notifications.models import NotificationType
 from apps.notifications.services import create_notification
 from apps.registry.models import Assignment, Document, Driver, Owner, Status, Vehicle
-from apps.registry.services import get_compliance_status
+from apps.registry.services import (
+    find_duplicate_records,
+    get_compliance_status,
+    get_driver_document_compliance_reasons,
+    get_vehicle_compliance_reasons,
+)
 from apps.registry.storage import (
     cleanup_failed_upload,
     private_storage,
     validate_upload,
 )
+
+logger = logging.getLogger(__name__)
 
 VERIFY_ROLES = (UserRole.POLICE, *MUNICIPAL_ROLES)
 QR_READ_ROLES = (
@@ -223,6 +235,7 @@ def _unique(values):
 
 def _verify_tokens(vehicle_token, driver_token):
     reasons = []
+    checked_at = timezone.now()
     vehicle_qr = None
     driver_qr = None
     try:
@@ -255,6 +268,18 @@ def _verify_tokens(vehicle_token, driver_token):
             reasons.append("COMPLIANCE_UNKNOWN")
         elif not compliance:
             reasons.append("VEHICLE_NOT_COMPLIANT")
+        if get_driver_document_compliance_reasons(
+            driver,
+            for_vehicle_type=vehicle.type,
+            at=timezone.localdate(checked_at),
+        ):
+            reasons.append("DRIVER_NOT_COMPLIANT")
+        if not _active_assignment_exists(
+            vehicle=vehicle,
+            driver=driver,
+            observed_at=checked_at,
+        ):
+            reasons.append("NO_ACTIVE_ASSIGNMENT")
 
         reasons = _unique(reasons)
         result = (
@@ -269,7 +294,7 @@ def _verify_tokens(vehicle_token, driver_token):
         "vehicle_id": str(vehicle.pk) if vehicle is not None else None,
         "driver_id": str(driver.pk) if driver is not None else None,
         "reason_codes": reasons,
-        "checked_at": timezone.now(),
+        "checked_at": checked_at,
         "vehicle_qr_id": str(vehicle_qr.pk) if vehicle_qr is not None else None,
         "driver_qr_id": str(driver_qr.pk) if driver_qr is not None else None,
     }
@@ -281,6 +306,314 @@ def verify_tokens(*, vehicle_token, driver_token):
         key: data[key]
         for key in ("result", "vehicle_id", "driver_id", "reason_codes", "checked_at")
     }
+
+
+FRAUD_QR_WINDOW = timedelta(minutes=5)
+FRAUD_QR_DISTANCE_METERS = 1000
+FRAUD_SEVERITY_ORDER = {
+    FraudSeverity.NONE: 0,
+    FraudSeverity.LOW: 1,
+    FraudSeverity.MEDIUM: 2,
+    FraudSeverity.HIGH: 3,
+    FraudSeverity.CRITICAL: 4,
+}
+
+
+def _distance_meters(first, second):
+    earth_radius = 6_371_000
+    lat1, lat2 = math.radians(first.y), math.radians(second.y)
+    delta_lat = lat2 - lat1
+    delta_lon = math.radians(second.x - first.x)
+    value = (
+        math.sin(delta_lat / 2) ** 2
+        + math.cos(lat1) * math.cos(lat2) * math.sin(delta_lon / 2) ** 2
+    )
+    return 2 * earth_radius * math.asin(min(1, math.sqrt(value)))
+
+
+def _active_assignment_exists(*, vehicle, driver, observed_at):
+    return Assignment.objects.filter(
+        vehicle=vehicle,
+        driver=driver,
+        starts_at__lte=observed_at,
+    ).filter(Q(ends_at__isnull=True) | Q(ends_at__gt=observed_at)).exists()
+
+
+def _fraud_qr_reuse(*, vehicle, driver, location, observed_at):
+    if location is None or (vehicle is None and driver is None):
+        return []
+    qr_ids = []
+    if vehicle is not None:
+        qr_ids.extend(QRCode.objects.filter(vehicle=vehicle).values_list("pk", flat=True))
+    if driver is not None:
+        qr_ids.extend(QRCode.objects.filter(driver=driver).values_list("pk", flat=True))
+    if not qr_ids:
+        return []
+    inspections = Inspection.objects.filter(
+        inspected_at__gte=observed_at - FRAUD_QR_WINDOW,
+        inspected_at__lte=observed_at + FRAUD_QR_WINDOW,
+        location__isnull=False,
+    ).filter(
+        Q(vehicle_qr_id__in=qr_ids) | Q(driver_qr_id__in=qr_ids)
+    )
+    candidates = []
+    for inspection in inspections:
+        seconds_apart = abs((observed_at - inspection.inspected_at).total_seconds())
+        distance = _distance_meters(location, inspection.location)
+        if seconds_apart <= FRAUD_QR_WINDOW.total_seconds() and distance >= FRAUD_QR_DISTANCE_METERS:
+            candidates.append(
+                {
+                    "minutes_apart": round(seconds_apart / 60, 1),
+                    "distance_meters": round(distance),
+                }
+            )
+    return candidates[:5]
+
+
+def collect_fraud_evidence(
+    *,
+    vehicle_id=None,
+    driver_id=None,
+    vehicle_token=None,
+    driver_token=None,
+    location=None,
+    observed_at=None,
+):
+    qr_reasons = []
+    if vehicle_token is not None and driver_token is not None:
+        verification = _verify_tokens(vehicle_token, driver_token)
+        vehicle_id = verification["vehicle_id"]
+        driver_id = verification["driver_id"]
+        qr_reasons = verification["reason_codes"]
+    vehicle = (
+        Vehicle.objects.select_related("owner").filter(pk=vehicle_id).first()
+        if vehicle_id
+        else None
+    )
+    driver = (
+        Driver.objects.filter(pk=driver_id).first()
+        if driver_id
+        else None
+    )
+    if vehicle_id and vehicle is None or driver_id and driver is None:
+        raise NotFound()
+    observed_at = observed_at or timezone.now()
+    if timezone.is_naive(observed_at):
+        observed_at = timezone.make_aware(observed_at)
+    if location is not None:
+        location = _validate_location(location)
+    today = timezone.localdate(observed_at)
+    findings = []
+
+    def add_finding(code, severity, title, detail):
+        findings.append(
+            {
+                "code": code,
+                "severity": severity,
+                "title": title,
+                "detail": detail,
+            }
+        )
+
+    if qr_reasons:
+        add_finding(
+            "QR_INTEGRITY",
+            FraudSeverity.HIGH,
+            "QR à vérifier",
+            "Un ou plusieurs QR n’ont pas pu être confirmés : "
+            + ", ".join(qr_reasons[:5])
+            + ".",
+        )
+
+    vehicle_reasons = get_vehicle_compliance_reasons(vehicle, at=today) if vehicle else []
+    driver_reasons = (
+        get_driver_document_compliance_reasons(
+            driver,
+            for_vehicle_type=vehicle.type if vehicle else None,
+            at=today,
+        )
+        if driver
+        else []
+    )
+    active_assignment = (
+        _active_assignment_exists(
+            vehicle=vehicle,
+            driver=driver,
+            observed_at=observed_at,
+        )
+        if vehicle and driver
+        else None
+    )
+    if vehicle_reasons or driver_reasons:
+        add_finding(
+            "DOCUMENT_COMPLIANCE",
+            FraudSeverity.MEDIUM,
+            "Pièces à vérifier",
+            "Le registre signale des pièces manquantes, expirées, en attente ou rejetées. "
+            "Une non-conformité administrative n’établit pas une fraude.",
+        )
+    if active_assignment is False:
+        add_finding(
+            "ASSOCIATION_MISMATCH",
+            FraudSeverity.MEDIUM,
+            "Association chauffeur-véhicule à vérifier",
+            "Aucune affectation active entre ce chauffeur et ce véhicule à l’heure du contrôle.",
+        )
+
+    duplicate_groups = find_duplicate_records()
+    relevant_profile_ids = {
+        str(profile_id)
+        for profile_id in (
+            driver.pk if driver else None,
+            vehicle.owner_id if vehicle else None,
+        )
+        if profile_id
+    }
+    if any(
+        relevant_profile_ids.intersection(group["ids"])
+        for group in duplicate_groups["profiles"]
+    ):
+        add_finding(
+            "DUPLICATE_CIN",
+            FraudSeverity.HIGH,
+            "Identité potentiellement dupliquée",
+            "Le registre associe un même identifiant d’identité à plusieurs profils.",
+        )
+    if vehicle and any(
+        str(vehicle.pk) in group["ids"] for group in duplicate_groups["vehicles"]
+    ):
+        add_finding(
+            "DUPLICATE_VEHICLE_NUMBER",
+            FraudSeverity.HIGH,
+            "Numéro de véhicule potentiellement dupliqué",
+            "Le registre contient plusieurs véhicules avec un numéro normalisé identique.",
+        )
+
+    target_keys = set()
+    if vehicle:
+        target_keys.update((f"vehicle:{vehicle.pk}", f"owner:{vehicle.owner_id}"))
+    if driver:
+        target_keys.add(f"driver:{driver.pk}")
+    if any(
+        group["key"].rsplit(":", 1)[0] in target_keys
+        for group in duplicate_groups["documents"]
+    ):
+        add_finding(
+            "REPEATED_DOCUMENT_TYPE",
+            FraudSeverity.LOW,
+            "Plusieurs pièces du même type",
+            "Le dossier contient plusieurs pièces actives ou en attente du même type ; "
+            "vérifier leur période et leur référence.",
+        )
+
+    documents = Document.objects.filter(status__in=(Status.ACTIVE, Status.PENDING))
+    target_filter = Q()
+    if vehicle:
+        target_filter |= Q(vehicle=vehicle) | Q(owner_id=vehicle.owner_id)
+    if driver:
+        target_filter |= Q(driver=driver)
+    if vehicle or driver:
+        documents = documents.filter(target_filter)
+    document_ids = list(documents.values_list("pk", flat=True))
+    checksums = set(
+        documents.exclude(file_checksum_sha256="")
+        .values_list("file_checksum_sha256", flat=True)
+    )
+    reused_document_count = (
+        Document.objects.filter(
+            status__in=(Status.ACTIVE, Status.PENDING),
+            file_checksum_sha256__in=checksums,
+        )
+        .exclude(pk__in=document_ids)
+        .count()
+        if checksums
+        else 0
+    )
+    if reused_document_count:
+        add_finding(
+            "REUSED_DOCUMENT_FILE",
+            FraudSeverity.HIGH,
+            "Fichier administratif identique sur plusieurs dossiers",
+            "Au moins un fichier a la même empreinte numérique qu’une pièce d’un autre dossier. "
+            "Comparer les originaux avant toute conclusion.",
+        )
+
+    if vehicle and driver and any(
+        group["key"] == f"{vehicle.pk}:{driver.pk}"
+        for group in duplicate_groups["assignments"]
+    ):
+        add_finding(
+            "OVERLAPPING_ASSIGNMENT",
+            FraudSeverity.MEDIUM,
+            "Périodes d’affectation qui se chevauchent",
+            "Le registre contient des affectations qui se chevauchent pour cette paire.",
+        )
+
+    shift_query = Shift.objects.filter(overlap_detected=True)
+    if driver:
+        shift_query = shift_query.filter(assignment__driver=driver)
+    if vehicle:
+        shift_query = shift_query.filter(assignment__vehicle=vehicle)
+    shift_overlap_count = shift_query.count()
+    if shift_overlap_count:
+        add_finding(
+            "SMART_RELEVE_OVERLAP",
+            FraudSeverity.MEDIUM,
+            "Chevauchement Smart Relève",
+            f"{shift_overlap_count} chevauchement(s) de relève signalé(s) pour ce dossier.",
+        )
+
+    qr_reuse = _fraud_qr_reuse(
+        vehicle=vehicle,
+        driver=driver,
+        location=location,
+        observed_at=observed_at,
+    )
+    if qr_reuse:
+        add_finding(
+            "POSSIBLE_QR_COPY",
+            FraudSeverity.HIGH,
+            "Réutilisation géographique du QR à examiner",
+            "Le même QR apparaît dans des contrôles rapprochés mais éloignés géographiquement. "
+            "Cette alerte est une suspicion, pas une preuve de copie.",
+        )
+
+    severity = max(
+        (finding["severity"] for finding in findings),
+        key=lambda value: FRAUD_SEVERITY_ORDER[value],
+        default=FraudSeverity.NONE,
+    )
+    evidence = {
+        "vehicle_id": str(vehicle.pk) if vehicle else None,
+        "driver_id": str(driver.pk) if driver else None,
+        "vehicle": (
+            {
+                "registration_number": vehicle.registration_number,
+                "type": vehicle.type,
+                "status": vehicle.status,
+                "is_compliant": not vehicle_reasons and vehicle.status == Status.ACTIVE,
+                "compliance_reasons": vehicle_reasons,
+            }
+            if vehicle
+            else None
+        ),
+        "driver": (
+            {
+                "status": driver.status,
+                "is_compliant": not driver_reasons and driver.status == Status.ACTIVE,
+                "compliance_reasons": driver_reasons,
+            }
+            if driver
+            else None
+        ),
+        "association_active": active_assignment,
+        "qr_reuse_candidates": qr_reuse,
+        "reused_document_file_count": reused_document_count,
+        "smart_releve_overlap_count": shift_overlap_count,
+        "findings": findings,
+        "severity": severity,
+    }
+    return evidence
 
 
 def verify_public_qr(*, token, expected_type):
@@ -514,7 +847,8 @@ def _store_report_evidence(*, report, actor, files, hashes):
 
 def _authority_report_payload_hash(
     *, client_id, target_type, target_id, reason_code, description, location,
-    inspection_id, evidence_hashes,
+    inspection_id, context_vehicle_id, context_driver_id, observed_at,
+    fraud_run_id, evidence_hashes,
 ):
     payload = {
         "client_id": str(client_id),
@@ -524,6 +858,12 @@ def _authority_report_payload_hash(
         "description": description,
         "location": [round(location.x, 6), round(location.y, 6)],
         "inspection_id": str(inspection_id) if inspection_id else None,
+        "context_vehicle_id": str(context_vehicle_id) if context_vehicle_id else None,
+        "context_driver_id": str(context_driver_id) if context_driver_id else None,
+        "observed_at": (
+            observed_at.astimezone(UTC).isoformat() if observed_at else None
+        ),
+        "fraud_run_id": str(fraud_run_id) if fraud_run_id else None,
         "evidence_sha256": evidence_hashes,
     }
     return hashlib.sha256(
@@ -569,7 +909,8 @@ def _authority_report_holders(report):
 @transaction.atomic
 def create_authority_report(
     *, actor, client_id, target_type, target_id, reason_code, description,
-    location, inspection_id=None, evidence=None,
+    location, inspection_id=None, context_vehicle_id=None, context_driver_id=None,
+    observed_at=None, fraud_run_id=None, evidence=None,
 ):
     _require_role(actor, (UserRole.POLICE,))
     if reason_code not in ReportReason.values:
@@ -578,6 +919,7 @@ def create_authority_report(
     if not description:
         raise ValidationError({"description": ["Une description est obligatoire."]})
     location = _validate_location(location)
+    observed_at_supplied = observed_at is not None
     evidence = list(evidence or [])
     evidence_hashes = _report_evidence_hashes(evidence)
     target_fields = _report_target(target_type, target_id)
@@ -589,6 +931,120 @@ def create_authority_report(
         ).first()
         if inspection is None:
             raise NotFound()
+    context_vehicle = (
+        Vehicle.objects.filter(pk=context_vehicle_id).first()
+        if context_vehicle_id
+        else None
+    )
+    context_driver = (
+        Driver.objects.filter(pk=context_driver_id).first()
+        if context_driver_id
+        else None
+    )
+    if context_vehicle_id and context_vehicle is None:
+        raise NotFound()
+    if context_driver_id and context_driver is None:
+        raise NotFound()
+    if inspection is not None:
+        context_vehicle = context_vehicle or inspection.vehicle
+        context_driver = context_driver or inspection.driver
+    if target_type == ReportTargetType.VEHICLE:
+        context_vehicle = context_vehicle or target_fields["vehicle"]
+    elif target_type == ReportTargetType.DRIVER:
+        context_driver = context_driver or target_fields["driver"]
+    if (
+        target_type == ReportTargetType.VEHICLE
+        and context_vehicle.pk != target_fields["vehicle"].pk
+    ) or (
+        target_type == ReportTargetType.DRIVER
+        and context_driver.pk != target_fields["driver"].pk
+    ):
+        raise ValidationError(
+            {"target_id": ["La cible doit correspondre au QR contrôlé."]}
+        )
+    fraud_run = None
+    if fraud_run_id is not None:
+        from apps.ai_agents.models import AgentName, AgentRun, AgentRunStatus
+
+        fraud_run = AgentRun.objects.filter(
+            pk=fraud_run_id,
+            user=actor,
+            agent=AgentName.FRAUD,
+            status=AgentRunStatus.SUCCEEDED,
+        ).first()
+        if fraud_run is None:
+            raise NotFound()
+        request_data = fraud_run.request_data
+        run_vehicle_id = request_data.get("vehicle_id")
+        run_driver_id = request_data.get("driver_id")
+        if not run_vehicle_id and not run_driver_id:
+            raise ValidationError(
+                {"fraud_run_id": ["L’analyse ne correspond pas à un contrôle QR."]}
+            )
+        if (
+            (context_vehicle and str(context_vehicle.pk) != str(run_vehicle_id))
+            or (context_driver and str(context_driver.pk) != str(run_driver_id))
+        ):
+            raise ValidationError(
+                {"fraud_run_id": ["L’analyse concerne une autre cible."]}
+            )
+        context_vehicle = context_vehicle or (
+            Vehicle.objects.filter(pk=run_vehicle_id).first()
+            if run_vehicle_id
+            else None
+        )
+        context_driver = context_driver or (
+            Driver.objects.filter(pk=run_driver_id).first()
+            if run_driver_id
+            else None
+        )
+        if (
+            target_type == ReportTargetType.VEHICLE
+            and context_vehicle.pk != target_fields["vehicle"].pk
+        ) or (
+            target_type == ReportTargetType.DRIVER
+            and context_driver.pk != target_fields["driver"].pk
+        ):
+            raise ValidationError(
+                {"fraud_run_id": ["L’analyse ne correspond pas à la cible du signalement."]}
+            )
+        if observed_at is None and request_data.get("observed_at"):
+            observed_at = datetime.fromisoformat(request_data["observed_at"])
+
+    observed_at = observed_at or (
+        inspection.inspected_at if inspection is not None else timezone.now()
+    )
+    if timezone.is_naive(observed_at):
+        observed_at = timezone.make_aware(observed_at)
+    if observed_at > timezone.now() + timedelta(seconds=300):
+        raise ValidationError(
+            {"observed_at": ["La date du contrôle ne peut pas être dans le futur."]}
+        )
+
+    has_context = context_vehicle is not None or context_driver is not None
+    initial_analysis_status = (
+        AuthorityReportAnalysisStatus.READY
+        if fraud_run
+        else AuthorityReportAnalysisStatus.PENDING
+        if has_context
+        else AuthorityReportAnalysisStatus.UNAVAILABLE
+    )
+    initial_severity = (
+        fraud_run.request_data.get("severity", FraudSeverity.NONE)
+        if fraud_run
+        else FraudSeverity.NONE
+    )
+    initial_analysis = (
+        {
+            "run_id": str(fraud_run.pk),
+            "answer": fraud_run.answer,
+            "sources": fraud_run.sources,
+            "limitations": fraud_run.limitations,
+            "findings": fraud_run.request_data.get("findings", []),
+        }
+        if fraud_run
+        else {}
+    )
     payload_hash = _authority_report_payload_hash(
         client_id=client_id,
         target_type=target_type,
@@ -597,6 +1053,14 @@ def create_authority_report(
         description=description,
         location=location,
         inspection_id=inspection.pk if inspection else None,
+        context_vehicle_id=context_vehicle.pk if context_vehicle else None,
+        context_driver_id=context_driver.pk if context_driver else None,
+        observed_at=(
+            observed_at
+            if observed_at_supplied
+            else inspection.inspected_at if inspection is not None else None
+        ),
+        fraud_run_id=fraud_run.pk if fraud_run else None,
         evidence_hashes=evidence_hashes,
     )
     existing = AuthorityReport.objects.select_for_update().filter(
@@ -618,6 +1082,12 @@ def create_authority_report(
                 location=location,
                 payload_hash=payload_hash,
                 inspection=inspection,
+                context_vehicle=context_vehicle,
+                context_driver=context_driver,
+                observed_at=observed_at,
+                fraud_analysis_status=initial_analysis_status,
+                fraud_severity=initial_severity,
+                fraud_analysis=initial_analysis,
                 **target_fields,
             )
     except IntegrityError as error:
@@ -647,6 +1117,33 @@ def create_authority_report(
         action="submitted",
         message="Un nouveau signalement nécessite un examen humain.",
     )
+    if not fraud_run and has_context:
+        def enqueue_analysis():
+            try:
+                from apps.ai_agents.tasks import analyze_authority_report_fraud
+
+                analyze_authority_report_fraud.delay(str(report.pk))
+            except Exception:
+                logger.exception(
+                    "Could not enqueue MobiFraud analysis for authority report %s",
+                    report.pk,
+                )
+                AuthorityReport.objects.filter(
+                    pk=report.pk,
+                    fraud_analysis_status=AuthorityReportAnalysisStatus.PENDING,
+                ).update(
+                    fraud_analysis_status=AuthorityReportAnalysisStatus.UNAVAILABLE,
+                    fraud_analysis={
+                        "answer": (
+                            "L’analyse IA est indisponible. Le signalement est "
+                            "conservé pour examen humain."
+                        ),
+                        "findings": [],
+                        "limitations": ["Aucune décision automatique n’a été prise."],
+                    },
+                )
+
+        transaction.on_commit(enqueue_analysis)
     return report, "ACCEPTED"
 
 
@@ -858,7 +1355,10 @@ def sync_push_reports(*, actor, reports):
     results = []
     for raw in reports:
         client_id = _safe_uuid(raw.get("client_id")) if isinstance(raw, dict) else None
-        serializer = AuthorityReportCreateSerializer(data=raw)
+        serializer = AuthorityReportCreateSerializer(
+            data=raw,
+            context={"actor": actor},
+        )
         if not serializer.is_valid():
             results.append(
                 {

@@ -37,6 +37,13 @@ export class AiApiService {
     return this.http.post<AgentRun>('/api/v1/ai/advice/', { proposed_quota });
   }
 
+  verifyDossier(entityType: 'DRIVER' | 'VEHICLE', entityId: string): Observable<AgentRun> {
+    return this.http.post<AgentRun>('/api/v1/ai/verify/', {
+      entity_type: entityType,
+      entity_id: entityId,
+    });
+  }
+
   history(): Observable<AgentRunPage> {
     const params = new HttpParams().set('page', '1').set('page_size', '100');
     return this.http.get<AgentRunPage>('/api/v1/ai/history/', { params });

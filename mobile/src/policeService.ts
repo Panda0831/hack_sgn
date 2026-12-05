@@ -16,6 +16,23 @@ export type QRVerification = {
   checked_at: string;
 };
 
+export type FraudFinding = {
+  code: string;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  title: string;
+  detail: string;
+};
+
+export type FraudAnalysis = {
+  id: string | null;
+  status: 'SUCCEEDED' | 'FAILED' | 'RUNNING' | 'QUEUED' | 'UNAVAILABLE';
+  answer: string | null;
+  severity: 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  findings: FraudFinding[];
+  sources: Array<Record<string, unknown>>;
+  limitations: string[];
+};
+
 export type Inspection = {
   id: string;
   client_id: string;
@@ -75,6 +92,19 @@ export async function verifyQR(vehicleToken: string, driverToken: string) {
   });
 }
 
+export async function analyzeFraud(payload: {
+  vehicle_token: string;
+  driver_token: string;
+  observed_at: string;
+  longitude?: number;
+  latitude?: number;
+}) {
+  return requestControlAgentJson<FraudAnalysis>('ai/fraud/', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function createInspection(payload: {
   client_id: string;
   vehicle_token: string;
@@ -113,6 +143,10 @@ export async function pushAuthorityReport(report: QueuedReport) {
     description: report.description,
     location: report.location,
     inspection_id: report.inspection_id,
+    context_vehicle_id: report.context_vehicle_id,
+    context_driver_id: report.context_driver_id,
+    observed_at: report.observed_at,
+    fraud_run_id: report.fraud_run_id,
   };
   const response = await requestControlAgentJson<{ report_results: ReportPushResult[] }>(
     'sync/push/',

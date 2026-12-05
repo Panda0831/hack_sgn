@@ -166,6 +166,22 @@ class AuthorityReportDecision(models.TextChoices):
     CLASSIFY = "CLASSIFY", "Classer sans suite"
 
 
+class AuthorityReportAnalysisStatus(models.TextChoices):
+    PENDING = "PENDING", "En attente"
+    RUNNING = "RUNNING", "En cours"
+    READY = "READY", "Disponible"
+    UNAVAILABLE = "UNAVAILABLE", "Indisponible"
+    FAILED = "FAILED", "Échec"
+
+
+class FraudSeverity(models.TextChoices):
+    NONE = "NONE", "Aucun indice"
+    LOW = "LOW", "Faible"
+    MEDIUM = "MEDIUM", "Modéré"
+    HIGH = "HIGH", "Élevé"
+    CRITICAL = "CRITICAL", "Très élevé"
+
+
 class AuthorityReport(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     client_id = models.UUIDField(unique=True)
@@ -217,10 +233,36 @@ class AuthorityReport(models.Model):
         null=True,
         blank=True,
     )
+    context_vehicle = models.ForeignKey(
+        "registry.Vehicle",
+        on_delete=models.PROTECT,
+        related_name="context_authority_reports",
+        null=True,
+        blank=True,
+    )
+    context_driver = models.ForeignKey(
+        "registry.Driver",
+        on_delete=models.PROTECT,
+        related_name="context_authority_reports",
+        null=True,
+        blank=True,
+    )
+    observed_at = models.DateTimeField(default=timezone.now)
     reason_code = models.CharField(max_length=16, choices=ReportReason)
     description = models.CharField(max_length=2000)
     location = gis_models.PointField(srid=4326)
     payload_hash = models.CharField(max_length=64)
+    fraud_analysis_status = models.CharField(
+        max_length=16,
+        choices=AuthorityReportAnalysisStatus,
+        default=AuthorityReportAnalysisStatus.UNAVAILABLE,
+    )
+    fraud_severity = models.CharField(
+        max_length=8,
+        choices=FraudSeverity,
+        default=FraudSeverity.NONE,
+    )
+    fraud_analysis = models.JSONField(default=dict)
     status = models.CharField(
         max_length=16,
         choices=AuthorityReportStatus,

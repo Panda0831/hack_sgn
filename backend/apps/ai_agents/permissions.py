@@ -18,4 +18,4 @@ class AIAgentPermission(BasePermission):
             return False
         if request.method.lower() not in view.http_method_names:
             raise MethodNotAllowed(request.method)
-        return role in AI_AGENT_ROLES
+        return role in getattr(view, "allowed_roles", AI_AGENT_ROLES)

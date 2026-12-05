@@ -154,7 +154,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AgentRun'
+                $ref: '#/components/schemas/FraudAgentRun'
           description: ''
         '400':
           content:
@@ -443,7 +443,8 @@ paths:
   /api/v1/ai/verify/:
     post:
       operationId: v1_ai_verify_create
-      description: Analyse les métadonnées Registry sans lire le fichier.
+      description: Analyse les métadonnées d'un document ou d'un dossier chauffeur/véhicule
+        sans lire les fichiers ni modifier les dossiers.
       tags:
       - ai_agents
       requestBody:
@@ -5743,7 +5744,7 @@ components:
           readOnly: true
         status:
           allOf:
-          - $ref: '#/components/schemas/AgentRunStatusEnum'
+          - $ref: '#/components/schemas/Status4d9Enum'
           readOnly: true
         answer:
           type: string
@@ -5765,18 +5766,6 @@ components:
       - limitations
       - sources
       - status
-    AgentRunStatusEnum:
-      enum:
-      - QUEUED
-      - RUNNING
-      - SUCCEEDED
-      - FAILED
-      type: string
-      description: |-
-        * `QUEUED` - En attente
-        * `RUNNING` - En cours
-        * `SUCCEEDED` - Terminé
-        * `FAILED` - Échec
     AnalyticsSummary:
       type: object
       properties:
@@ -5906,6 +5895,20 @@ components:
           format: uuid
           readOnly: true
           nullable: true
+        context_vehicle_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        context_driver_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        observed_at:
+          type: string
+          format: date-time
+          readOnly: true
         reason_code:
           allOf:
           - $ref: '#/components/schemas/AuthorityReportReasonCodeEnum'
@@ -5929,6 +5932,37 @@ components:
           required:
           - type
           - coordinates
+          readOnly: true
+        fraud_analysis_status:
+          allOf:
+          - $ref: '#/components/schemas/FraudAnalysisStatusEnum'
+          readOnly: true
+        fraud_severity:
+          allOf:
+          - $ref: '#/components/schemas/FraudSeverityEnum'
+          readOnly: true
+        fraud_analysis:
+          readOnly: true
+        contact_details:
+          type: object
+          nullable: true
+          properties:
+            driver:
+              type: object
+              nullable: true
+              properties:
+                name:
+                  type: string
+                phone:
+                  type: string
+            owner:
+              type: object
+              nullable: true
+              properties:
+                name:
+                  type: string
+                phone:
+                  type: string
           readOnly: true
         status:
           allOf:
@@ -5970,6 +6004,9 @@ components:
       required:
       - assigned_to_id
       - client_id
+      - contact_details
+      - context_driver_id
+      - context_vehicle_id
       - created_at
       - decided_at
       - decided_by_id
@@ -5977,9 +6014,13 @@ components:
       - decision_reason
       - description
       - evidence_count
+      - fraud_analysis
+      - fraud_analysis_status
+      - fraud_severity
       - id
       - inspection_id
       - location
+      - observed_at
       - reason_code
       - reporter_id
       - status
@@ -6020,6 +6061,21 @@ components:
           - type
           - coordinates
         inspection_id:
+          type: string
+          format: uuid
+          nullable: true
+        context_vehicle_id:
+          type: string
+          format: uuid
+          nullable: true
+        context_driver_id:
+          type: string
+          format: uuid
+          nullable: true
+        observed_at:
+          type: string
+          format: date-time
+        fraud_run_id:
           type: string
           format: uuid
           nullable: true
@@ -6292,8 +6348,11 @@ components:
         document_id:
           type: string
           format: uuid
-      required:
-      - document_id
+        entity_type:
+          $ref: '#/components/schemas/EntityTypeEnum'
+        entity_id:
+          type: string
+          format: uuid
     DocumentTypeE19Enum:
       enum:
       - CAPACITY_CERTIFICATE
@@ -6467,6 +6526,14 @@ components:
         * `5` - 5 minutes
         * `10` - 10 minutes
         * `15` - 15 minutes
+    EntityTypeEnum:
+      enum:
+      - DRIVER
+      - VEHICLE
+      type: string
+      description: |-
+        * `DRIVER` - DRIVER
+        * `VEHICLE` - VEHICLE
     Error:
       type: object
       properties:
@@ -6481,6 +6548,81 @@ components:
       - code
       - details
       - message
+    FraudAgentRun:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        agent:
+          allOf:
+          - $ref: '#/components/schemas/AgentEnum'
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/Status4d9Enum'
+          readOnly: true
+        answer:
+          type: string
+          readOnly: true
+          nullable: true
+        sources:
+          readOnly: true
+        limitations:
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        severity:
+          allOf:
+          - $ref: '#/components/schemas/SeverityEnum'
+          readOnly: true
+        findings:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+      required:
+      - agent
+      - answer
+      - created_at
+      - findings
+      - id
+      - limitations
+      - severity
+      - sources
+      - status
+    FraudAnalysisStatusEnum:
+      enum:
+      - PENDING
+      - RUNNING
+      - READY
+      - UNAVAILABLE
+      - FAILED
+      type: string
+      description: |-
+        * `PENDING` - En attente
+        * `RUNNING` - En cours
+        * `READY` - Disponible
+        * `UNAVAILABLE` - Indisponible
+        * `FAILED` - Échec
+    FraudSeverityEnum:
+      enum:
+      - NONE
+      - LOW
+      - MEDIUM
+      - HIGH
+      - CRITICAL
+      type: string
+      description: |-
+        * `NONE` - Aucun indice
+        * `LOW` - Faible
+        * `MEDIUM` - Modéré
+        * `HIGH` - Élevé
+        * `CRITICAL` - Très élevé
     GeoJSONFeature:
       type: object
       properties:
@@ -7550,8 +7692,31 @@ components:
         reference_id:
           type: string
           format: uuid
-      required:
-      - reference_id
+        vehicle_id:
+          type: string
+          format: uuid
+        driver_id:
+          type: string
+          format: uuid
+        vehicle_token:
+          type: string
+          maxLength: 4096
+        driver_token:
+          type: string
+          maxLength: 4096
+        latitude:
+          type: number
+          format: double
+          maximum: 90
+          minimum: -90
+        longitude:
+          type: number
+          format: double
+          maximum: 180
+          minimum: -180
+        observed_at:
+          type: string
+          format: date-time
     Refresh:
       type: object
       properties:
@@ -7639,6 +7804,20 @@ components:
           minLength: 1
       required:
       - reason
+    SeverityEnum:
+      enum:
+      - NONE
+      - LOW
+      - MEDIUM
+      - HIGH
+      - CRITICAL
+      type: string
+      description: |-
+        * `NONE` - NONE
+        * `LOW` - LOW
+        * `MEDIUM` - MEDIUM
+        * `HIGH` - HIGH
+        * `CRITICAL` - CRITICAL
     Shift:
       type: object
       properties:
@@ -7736,6 +7915,18 @@ components:
       description: |-
         * `inspections` - inspections
         * `traffic_counts` - traffic_counts
+    Status4d9Enum:
+      enum:
+      - QUEUED
+      - RUNNING
+      - SUCCEEDED
+      - FAILED
+      type: string
+      description: |-
+        * `QUEUED` - En attente
+        * `RUNNING` - En cours
+        * `SUCCEEDED` - Terminé
+        * `FAILED` - Échec
     Status6a3Enum:
       enum:
       - ACCEPTED

@@ -202,6 +202,66 @@ td small {
   display: block;
 }
 
+.fraud-analysis {
+  display: grid;
+  gap: 5px;
+  max-width: 360px;
+  margin-top: 10px;
+  padding: 9px;
+  border: 1px solid #e9dfd5;
+  border-radius: 8px;
+  background: #fffaf5;
+}
+
+.fraud-analysis > strong {
+  font-size: 11px;
+}
+
+.fraud-analysis small {
+  max-width: none;
+  overflow: visible;
+  text-overflow: initial;
+  line-height: 1.4;
+}
+
+.fraud-severity {
+  width: fit-content;
+  padding: 3px 7px;
+  border-radius: 999px;
+  color: #38745b;
+  background: #eaf5ee;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.fraud-severity.fraud-medium {
+  color: #76500b;
+  background: #fff1ce;
+}
+
+.fraud-severity.fraud-high {
+  color: #a43838;
+  background: #fde7e7;
+}
+
+.fraud-disclaimer {
+  color: #66564a !important;
+  font-style: italic;
+}
+
+.contact-link {
+  display: block;
+  margin-top: 6px;
+  color: var(--color-teal-dark);
+  font-size: 11px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.contact-link:hover {
+  text-decoration: underline;
+}
+
 td strong {
   color: #30251d;
   font-weight: 650;

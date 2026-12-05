@@ -35,8 +35,7 @@
       @if (current(); as run) {
         <article class="answer">
           <header>
-            <strong>{{ run.agent }}</strong
-            ><span>{{ run.status }}</span>
+            <strong>{{ run.agent }}</strong><span>{{ run.status }}</span>
           </header>
           <p>{{ run.answer || 'Analyse en cours.' }}</p>
           <section>
@@ -64,6 +63,60 @@
         </article>
       }
     </section>
+    <section class="panel">
+      <header>
+        <p>MobiVerify</p>
+        <h2>Examiner un dossier</h2>
+      </header>
+      <p>
+        Vérifie les pièces, leurs échéances et les motifs de conformité avant décision. Seules les
+        métadonnées sont transmises à Gemini, pas les fichiers ni les données personnelles.
+        L’analyse est indicative.
+      </p>
+      <form [formGroup]="verifyForm" (ngSubmit)="verifyDossier()">
+        <label
+          >Dossier à examiner
+          <select formControlName="entityType" (change)="changeVerifyType()">
+            <option value="DRIVER">Chauffeur</option>
+            <option value="VEHICLE">Véhicule</option>
+          </select>
+        </label>
+        @if (verifyForm.controls.entityType.value === 'DRIVER') {
+          <label
+            >Chauffeur
+            <select formControlName="entityId">
+              <option value="">Sélectionner un chauffeur</option>
+              @for (driver of drivers(); track driver.id) {
+                <option [value]="driver.id">
+                  {{ driver.first_name }} {{ driver.last_name }} — {{ driver.status }}
+                </option>
+              }
+            </select>
+          </label>
+        } @else {
+          <label
+            >Véhicule
+            <select formControlName="entityId">
+              <option value="">Sélectionner un véhicule</option>
+              @for (vehicle of vehicles(); track vehicle.id) {
+                <option [value]="vehicle.id">
+                  {{ vehicle.registration_number }} — {{ vehicle.type }} ({{ vehicle.status }})
+                </option>
+              }
+            </select>
+          </label>
+        }
+        @if (profilesLoading()) {
+          <small>Chargement des dossiers…</small>
+        }
+        @if (profilesError()) {
+          <div class="error-banner" role="alert">{{ profilesError() }}</div>
+        }
+        <button type="submit" [disabled]="pending() || profilesLoading()">
+          Analyser le dossier
+        </button>
+      </form>
+    </section>
     <section class="panel history">
       <header>
         <p>Historique privé</p>
@@ -75,8 +128,7 @@
       @for (run of runs(); track run.id) {
         <article>
           <header>
-            <strong>{{ run.agent }}</strong
-            ><time>{{ date(run.created_at) }}</time>
+            <strong>{{ run.agent }}</strong><time>{{ date(run.created_at) }}</time>
           </header>
           <p>{{ run.answer || 'Aucune réponse disponible.' }}</p>
           <span>{{ run.status }}</span>

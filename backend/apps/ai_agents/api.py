@@ -2,16 +2,20 @@ from django.http import Http404
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import generics, status
 from rest_framework import serializers as rest_serializers
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.models import UserRole
+from apps.accounts.selectors import get_user_role
 from apps.ai_agents import selectors, services
 from apps.ai_agents.models import AgentName
-from apps.ai_agents.permissions import AIAgentPermission
+from apps.ai_agents.permissions import AI_AGENT_ROLES, AIAgentPermission
 from apps.ai_agents.serializers import (
     AgentRunSerializer,
     DocumentQuerySerializer,
+    FraudAgentRunSerializer,
     MobilityQuerySerializer,
     PaginatedAgentRunsSerializer,
     QuestionSerializer,
@@ -41,7 +45,10 @@ def _run_sync(request, *, agent, serializer_class):
         agent=agent,
         payload=serializer.validated_data,
     )
-    return Response(AgentRunSerializer(run).data, status=status.HTTP_200_OK)
+    response_serializer = (
+        FraudAgentRunSerializer if agent == AgentName.FRAUD else AgentRunSerializer
+    )
+    return Response(response_serializer(run).data, status=status.HTTP_200_OK)
 
 
 class AgentChatView(APIView):
@@ -70,7 +77,10 @@ class AgentVerifyView(APIView):
         tags=["ai_agents"],
         request=DocumentQuerySerializer,
         responses={200: AgentRunSerializer, **ERROR_RESPONSES},
-        description="Analyse les métadonnées Registry sans lire le fichier.",
+        description=(
+            "Analyse les métadonnées d'un document ou d'un dossier chauffeur/véhicule "
+            "sans lire les fichiers ni modifier les dossiers."
+        ),
     )
     def post(self, request):
         return _run_sync(
@@ -83,19 +93,28 @@ class AgentVerifyView(APIView):
 class AgentFraudView(APIView):
     permission_classes = (AIAgentPermission,)
     http_method_names = ["post"]
+    allowed_roles = (*AI_AGENT_ROLES, UserRole.POLICE)
 
     @extend_schema(
         tags=["ai_agents"],
         request=ReferenceQuerySerializer,
-        responses={200: AgentRunSerializer, **ERROR_RESPONSES},
+        responses={200: FraudAgentRunSerializer, **ERROR_RESPONSES},
         description="Explique des indices déterministes sans déclarer une fraude.",
     )
     def post(self, request):
-        return _run_sync(
-            request,
+        serializer = ReferenceQuerySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if get_user_role(request.user) == UserRole.POLICE and not (
+            "vehicle_token" in serializer.validated_data
+            and "driver_token" in serializer.validated_data
+        ):
+            raise PermissionDenied("La police ne peut analyser que les QR scannés.")
+        run = services.run_synchronous_agent(
+            actor=request.user,
             agent=AgentName.FRAUD,
-            serializer_class=ReferenceQuerySerializer,
+            payload=serializer.validated_data,
         )
+        return Response(FraudAgentRunSerializer(run).data, status=status.HTTP_200_OK)
 
 
 class AgentMobilityView(APIView):

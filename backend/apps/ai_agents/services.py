@@ -2,8 +2,13 @@ import json
 import logging
 from datetime import date
 
+from django.contrib.gis.geos import Point
 from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+from rest_framework.exceptions import NotFound
 
+from apps.ai_agents import selectors
 from apps.ai_agents.models import AgentName, AgentRun, AgentRunStatus
 from apps.ai_agents.provider import (
     AIServiceError,
@@ -14,6 +19,14 @@ from apps.ai_agents.serializers import ModelAnswerSerializer
 from apps.ai_agents.tools import execute_tool
 from apps.analytics import services as analytics_services
 from apps.core.errors import DependencyUnavailable
+from apps.registry.models import Status, VehicleType
+from apps.registry.services import (
+    get_driver_document_compliance_reasons,
+    get_driver_required_document_types,
+    get_vehicle_compliance_reasons,
+    get_vehicle_document_compliance_reasons,
+    get_vehicle_required_document_types,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,12 +46,24 @@ AGENT_INSTRUCTIONS = {
         "agrégés autorisés. N'affirme que ce que les sources vérifiées établissent."
     ),
     AgentName.VERIFY: (
-        "MobiVerify explique les métadonnées et échéances du document fourni. "
-        "Il ne lit pas le fichier et ne remplace jamais une validation humaine."
+        "MobiVerify examine le dossier administratif fourni : pièces obligatoires "
+        "manquantes, en attente, rejetées ou expirées, échéances et incohérences "
+        "établies par les métadonnées. Considère is_compliant et compliance_reasons "
+        "comme les résultats déterministes de référence ; ne déduis pas un verdict "
+        "différent des seules listes de documents. Explique les motifs et propose "
+        "les démarches de régularisation adaptées aux constats. Distingue les faits "
+        "des conseils. "
+        "N'approuve, ne rejette et ne modifie jamais un dossier ; la décision reste "
+        "humaine. Ne prétends pas avoir lu les fichiers."
     ),
     AgentName.FRAUD: (
-        "MobiFraud décrit les doublons détectés comme des indices à vérifier, "
-        "jamais comme une fraude établie."
+        "MobiFraud examine les seuls signaux déterministes fournis : pièces "
+        "administratives, identité, immatriculation, association, réutilisation "
+        "exacte de fichiers, contrôles QR géographiquement incompatibles et "
+        "chevauchements Smart Relève. Distingue toujours la non-conformité "
+        "administrative d'une suspicion de fraude. Explique les faits, leur "
+        "limite et les vérifications humaines utiles. Ne qualifie jamais une "
+        "personne de fraudeuse et ne recommande aucune sanction automatique."
     ),
     AgentName.PULSE: (
         "MobiPulse décrit uniquement les comptages observés et leur période. "
@@ -54,10 +79,14 @@ BASE_LIMITATIONS = ["Réponse générée par IA, à vérifier."]
 AGENT_LIMITATIONS = {
     AgentName.ASSISTANT: ["Données limitées aux outils métier autorisés."],
     AgentName.VERIFY: [
-        "Métadonnées du registre uniquement ; aucun fichier n'a été lu."
+        "Analyse indicative fondée sur les métadonnées du registre ; aucun fichier n'a été lu."
     ],
     AgentName.FRAUD: [
-        "Un doublon suspecté ne constitue pas un constat de fraude."
+        "Un indice ou un doublon suspecté ne constitue pas un constat de fraude.",
+        "La détection QR utilise un seuil indicatif de 5 minutes et 1 km ; elle "
+        "ne prouve pas une copie.",
+        "Les fichiers administratifs ne sont comparés que par empreinte exacte ; "
+        "les anciens fichiers sans empreinte et les copies modifiées peuvent manquer.",
     ],
     AgentName.PULSE: [
         "Comptages observés uniquement ; aucune extrapolation n'est calculée."
@@ -71,6 +100,121 @@ AGENT_LIMITATIONS = {
 def _append_source_data(*, name, arguments, actor):
     data, source = execute_tool(name=name, arguments=arguments, actor=actor)
     return data, [source]
+
+
+def _active_assignments(queryset, *, now):
+    return queryset.filter(starts_at__lte=now).filter(
+        Q(ends_at__isnull=True) | Q(ends_at__gt=now)
+    )
+
+
+def _document_metadata(document, *, today):
+    return {
+        "type": document.type,
+        "status": document.status,
+        "expires_on": document.expires_on.isoformat(),
+        "expired": document.expires_on < today,
+    }
+
+
+def _dossier_data(*, actor, entity_type, entity_id):
+    entity = selectors.dossier_for_review(
+        actor=actor,
+        entity_type=entity_type,
+        entity_id=entity_id,
+    )
+    if entity is None:
+        raise NotFound()
+
+    now = timezone.now()
+    today = timezone.localdate()
+    if entity_type == "DRIVER":
+        assignments = list(
+            _active_assignments(entity.assignments.select_related("vehicle"), now=now)
+        )
+        requires_capacity = any(
+            assignment.vehicle.type == VehicleType.TUK_TUK for assignment in assignments
+        )
+        vehicle_type = VehicleType.TUK_TUK if requires_capacity else None
+        document_reasons = get_driver_document_compliance_reasons(
+            entity,
+            for_vehicle_type=vehicle_type,
+            at=today,
+        )
+        is_compliant = entity.status == Status.ACTIVE and not document_reasons
+        data = {
+            "entity": {
+                "type": entity_type,
+                "status": entity.status,
+                "is_compliant": is_compliant,
+                "compliance_reasons": (
+                    ([] if entity.status == Status.ACTIVE else ["DRIVER_INACTIVE"])
+                    + document_reasons
+                ),
+                "required_document_types": list(
+                    get_driver_required_document_types(for_vehicle_type=vehicle_type)
+                ),
+                "documents": [
+                    _document_metadata(document, today=today)
+                    for document in entity.documents.all()
+                ],
+            },
+            "active_assignments": [
+                {
+                    "vehicle_type": assignment.vehicle.type,
+                    "vehicle_status": assignment.vehicle.status,
+                    "vehicle_compliance_reasons": get_vehicle_compliance_reasons(
+                        assignment.vehicle,
+                        at=today,
+                    ),
+                }
+                for assignment in assignments
+            ],
+        }
+    else:
+        assignments = list(
+            _active_assignments(entity.assignments.select_related("driver"), now=now)
+        )
+        document_reasons = get_vehicle_document_compliance_reasons(
+            entity,
+            at=today,
+        )
+        data = {
+            "entity": {
+                "type": entity_type,
+                "vehicle_type": entity.type,
+                "status": entity.status,
+                "is_compliant": entity.status == Status.ACTIVE and not document_reasons,
+                "compliance_reasons": (
+                    ([] if entity.status == Status.ACTIVE else ["VEHICLE_INACTIVE"])
+                    + document_reasons
+                ),
+                "required_document_types": list(
+                    get_vehicle_required_document_types(entity)
+                ),
+                "documents": [
+                    _document_metadata(document, today=today)
+                    for document in entity.documents.all()
+                ],
+            },
+            "active_assignments": [
+                {
+                    "driver_status": assignment.driver.status,
+                    "driver_compliance_reasons": get_driver_document_compliance_reasons(
+                        assignment.driver,
+                        for_vehicle_type=entity.type,
+                        at=today,
+                    )
+                    + (
+                        []
+                        if assignment.driver.status == Status.ACTIVE
+                        else ["DRIVER_INACTIVE"]
+                    ),
+                }
+                for assignment in assignments
+            ],
+        }
+    return data
 
 
 def _period_dates(payload):
@@ -137,6 +281,7 @@ def _report_context(*, actor, payload):
 
 
 def prepare_agent(*, agent, actor, payload, is_report=False):
+    request_data = {}
     if is_report:
         data, sources = _report_context(actor=actor, payload=payload)
         limitations = [
@@ -151,23 +296,93 @@ def prepare_agent(*, agent, actor, payload, is_report=False):
         tool_names = ASSISTANT_TOOLS
         question = payload["question"]
     elif agent == AgentName.VERIFY:
-        data, sources = _append_source_data(
-            name="get_document_status",
-            arguments={"document_id": str(payload["document_id"])},
-            actor=actor,
-        )
+        if "document_id" in payload:
+            data, sources = _append_source_data(
+                name="get_document_status",
+                arguments={"document_id": str(payload["document_id"])},
+                actor=actor,
+            )
+            question = "Évalue les métadonnées et l'état de conformité associés."
+        else:
+            entity_type = payload["entity_type"]
+            data = _dossier_data(
+                actor=actor,
+                entity_type=entity_type,
+                entity_id=payload["entity_id"],
+            )
+            sources = [
+                {
+                    "tool": "get_registry_dossier",
+                    "entity_type": entity_type,
+                    "entity_id": str(payload["entity_id"]),
+                    "documents": len(data["entity"]["documents"]),
+                    "assignments": len(data["active_assignments"]),
+                }
+            ]
+            question = (
+                "Analyse ce dossier avant décision. Identifie les pièces manquantes "
+                "ou expirées, les anomalies ou incohérences directement établies, "
+                "explique la conformité et propose les étapes concrètes de régularisation."
+            )
         limitations = []
         tool_names = ()
-        question = "Évalue les métadonnées et l'état de conformité associés."
     elif agent == AgentName.FRAUD:
-        data, sources = _append_source_data(
-            name="get_reference_evidence",
-            arguments={"reference_id": str(payload["reference_id"])},
-            actor=actor,
-        )
+        if "reference_id" in payload:
+            data, sources = _append_source_data(
+                name="get_reference_evidence",
+                arguments={"reference_id": str(payload["reference_id"])},
+                actor=actor,
+            )
+            request_data = {"severity": "NONE", "findings": []}
+        else:
+            from apps.control.services import collect_fraud_evidence
+
+            location = None
+            if "longitude" in payload and "latitude" in payload:
+                location = Point(
+                    payload["longitude"],
+                    payload["latitude"],
+                    srid=4326,
+                )
+            evidence = collect_fraud_evidence(
+                vehicle_id=payload.get("vehicle_id"),
+                driver_id=payload.get("driver_id"),
+                vehicle_token=payload.get("vehicle_token"),
+                driver_token=payload.get("driver_token"),
+                location=location,
+                observed_at=payload.get("observed_at"),
+            )
+            data = {
+                key: value
+                for key, value in evidence.items()
+                if key not in {"vehicle_id", "driver_id"}
+            }
+            sources = [
+                {
+                    "tool": "collect_fraud_evidence",
+                    "vehicle_id": evidence.get("vehicle_id"),
+                    "driver_id": evidence.get("driver_id"),
+                    "finding_count": len(evidence["findings"]),
+                }
+            ]
+            request_data = {
+                "vehicle_id": evidence.get("vehicle_id"),
+                "driver_id": evidence.get("driver_id"),
+                "observed_at": (
+                    payload.get("observed_at").isoformat()
+                    if payload.get("observed_at")
+                    else None
+                ),
+                "severity": evidence["severity"],
+                "findings": evidence["findings"],
+            }
         limitations = []
         tool_names = ()
-        question = "Explique les indices vérifiables concernant cette référence."
+        question = (
+            "Explique les signaux observés, distingue les faits des suspicions et "
+            "propose les vérifications administratives concrètes. Ne conclus jamais "
+            "à une fraude établie."
+        )
     elif agent == AgentName.PULSE:
         from_date, to_date = _period_dates(payload)
         traffic_arguments = {
@@ -259,6 +474,7 @@ def prepare_agent(*, agent, actor, payload, is_report=False):
             *limitations,
         ],
         "tool_names": tool_names,
+        "request_data": request_data,
     }
 
 
@@ -318,6 +534,7 @@ def run_synchronous_agent(*, actor, agent, payload):
         user=actor,
         agent=agent,
         status=AgentRunStatus.RUNNING,
+        request_data=prepared["request_data"],
     )
     try:
         result = generate_output(prepared)

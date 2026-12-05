@@ -1,8 +1,10 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { finalize } from 'rxjs';
+import { finalize, forkJoin } from 'rxjs';
 import { AiApiService, AgentRun } from '../../../core/admin/ai-api.service';
+import { RegistryApiService } from '../../../core/admin/registry-api.service';
+import { DriverProfile, Vehicle } from '../../../core/admin/registry-api.models';
 
 @Component({
   selector: 'app-assistance-page',
@@ -12,6 +14,7 @@ import { AiApiService, AgentRun } from '../../../core/admin/ai-api.service';
 })
 export class AssistancePage {
   private readonly api = inject(AiApiService);
+  private readonly registryApi = inject(RegistryApiService);
   protected readonly chatForm = new FormGroup({
     question: new FormControl('', {
       nonNullable: true,
@@ -24,14 +27,26 @@ export class AssistancePage {
       validators: [Validators.required, Validators.min(0)],
     }),
   });
+  protected readonly verifyForm = new FormGroup({
+    entityType: new FormControl<'DRIVER' | 'VEHICLE'>('DRIVER', { nonNullable: true }),
+    entityId: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required],
+    }),
+  });
   protected readonly runs = signal<AgentRun[]>([]);
+  protected readonly drivers = signal<DriverProfile[]>([]);
+  protected readonly vehicles = signal<Vehicle[]>([]);
   protected readonly current = signal<AgentRun | null>(null);
   protected readonly loading = signal(true);
+  protected readonly profilesLoading = signal(true);
   protected readonly pending = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly profilesError = signal<string | null>(null);
 
   constructor() {
     this.loadHistory();
+    this.loadProfiles();
   }
 
   protected loadHistory(): void {
@@ -49,13 +64,29 @@ export class AssistancePage {
     this.chatForm.markAllAsTouched();
     if (this.chatForm.invalid || this.pending()) return;
     const question = this.chatForm.controls.question.value.trim();
-    this.run(this.api.chat(question));
+    this.run(this.api.chat(question), true);
   }
 
   protected advise(): void {
     this.adviceForm.markAllAsTouched();
     if (this.adviceForm.invalid || this.pending()) return;
     this.run(this.api.advice(this.adviceForm.controls.quota.value));
+  }
+
+  protected changeVerifyType(): void {
+    this.verifyForm.controls.entityId.reset('');
+  }
+
+  protected verifyDossier(): void {
+    this.verifyForm.markAllAsTouched();
+    if (this.verifyForm.invalid || this.pending()) return;
+    this.run(
+      this.api.verifyDossier(
+        this.verifyForm.controls.entityType.value,
+        this.verifyForm.controls.entityId.value,
+      ),
+      false,
+    );
   }
 
   protected date(value: string): string {
@@ -73,17 +104,32 @@ export class AssistancePage {
     }
   }
 
-  private run(request: ReturnType<AiApiService['chat']>): void {
+  private run(request: ReturnType<AiApiService['chat']>, clearChat = true): void {
     this.pending.set(true);
     this.error.set(null);
     request.pipe(finalize(() => this.pending.set(false))).subscribe({
       next: (run) => {
         this.current.set(run);
-        this.chatForm.reset({ question: '' });
+        if (clearChat) this.chatForm.reset({ question: '' });
         this.loadHistory();
       },
       error: () =>
         this.error.set('L’analyse IA est indisponible. Aucun résultat n’a été enregistré.'),
     });
+  }
+
+  private loadProfiles(): void {
+    forkJoin({
+      drivers: this.registryApi.drivers(),
+      vehicles: this.registryApi.vehicles(),
+    })
+      .pipe(finalize(() => this.profilesLoading.set(false)))
+      .subscribe({
+        next: ({ drivers, vehicles }) => {
+          this.drivers.set(drivers);
+          this.vehicles.set(vehicles);
+        },
+        error: () => this.profilesError.set('Impossible de charger les chauffeurs et véhicules.'),
+      });
   }
 }

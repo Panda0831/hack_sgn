@@ -208,7 +208,7 @@ export class RegistryPage {
     this.filter(
       this.reports(),
       (report) =>
-        `${report.target_type} ${report.target_id} ${report.reason_code} ${report.description} ${report.reporter_id}`,
+        `${report.target_type} ${report.target_id} ${report.reason_code} ${report.description} ${report.reporter_id} ${report.fraud_analysis.answer ?? ''} ${report.fraud_analysis.findings?.map((finding) => `${finding.title} ${finding.detail}`).join(' ') ?? ''}`,
     ),
   );
   protected readonly visibleReports = computed(() => this.paginate(this.filteredReports()));
@@ -1200,6 +1200,28 @@ export class RegistryPage {
       IN_REVIEW: 'Pris en charge',
       CONFIRMED: 'Confirmé',
       CLASSIFIED: 'Classé sans suite',
+    }[status];
+  }
+
+  protected fraudSeverityLabel(severity: AuthorityReport['fraud_severity']): string {
+    return {
+      NONE: 'Aucun indice',
+      LOW: 'Faible',
+      MEDIUM: 'Modérée',
+      HIGH: 'Élevée',
+      CRITICAL: 'Très élevée',
+    }[severity];
+  }
+
+  protected fraudAnalysisStatusLabel(
+    status: AuthorityReport['fraud_analysis_status'],
+  ): string {
+    return {
+      PENDING: 'Analyse en attente',
+      RUNNING: 'Analyse en cours',
+      READY: 'Analyse disponible',
+      UNAVAILABLE: 'Analyse indisponible',
+      FAILED: 'Analyse en échec',
     }[status];
   }
 

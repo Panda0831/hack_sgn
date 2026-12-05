@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from apps.accounts.selectors import get_user_role
 from apps.control.models import (
     AuthorityReport,
     AuthorityReportDecision,
@@ -15,6 +16,7 @@ from apps.control.models import (
     ReportReason,
     ReportTargetType,
 )
+from apps.control.selectors import MUNICIPAL_ROLES
 from apps.control.services import (
     add_authority_report_evidence,
     create_authority_report,
@@ -162,6 +164,10 @@ class AuthorityReportSerializer(serializers.ModelSerializer):
     assigned_to_id = serializers.UUIDField(read_only=True, allow_null=True)
     decided_by_id = serializers.UUIDField(read_only=True, allow_null=True)
     evidence_count = serializers.SerializerMethodField()
+    fraud_analysis = serializers.JSONField(read_only=True)
+    context_vehicle_id = serializers.UUIDField(read_only=True, allow_null=True)
+    context_driver_id = serializers.UUIDField(read_only=True, allow_null=True)
+    contact_details = serializers.SerializerMethodField()
 
     class Meta:
         model = AuthorityReport
@@ -172,9 +178,16 @@ class AuthorityReportSerializer(serializers.ModelSerializer):
             "target_type",
             "target_id",
             "inspection_id",
+            "context_vehicle_id",
+            "context_driver_id",
+            "observed_at",
             "reason_code",
             "description",
             "location",
+            "fraud_analysis_status",
+            "fraud_severity",
+            "fraud_analysis",
+            "contact_details",
             "status",
             "assigned_to_id",
             "decision",
@@ -199,6 +212,65 @@ class AuthorityReportSerializer(serializers.ModelSerializer):
     def get_evidence_count(self, obj) -> int:
         return obj.evidence.count()
 
+    @extend_schema_field(
+        {
+            "type": "object",
+            "nullable": True,
+            "properties": {
+                "driver": {
+                    "type": "object",
+                    "nullable": True,
+                    "properties": {
+                        "name": {"type": "string"},
+                        "phone": {"type": "string"},
+                    },
+                },
+                "owner": {
+                    "type": "object",
+                    "nullable": True,
+                    "properties": {
+                        "name": {"type": "string"},
+                        "phone": {"type": "string"},
+                    },
+                },
+            },
+        }
+    )
+    def get_contact_details(self, obj):
+        request = self.context.get("request")
+        if request is None or get_user_role(request.user) not in MUNICIPAL_ROLES:
+            return None
+
+        vehicle = obj.context_vehicle or obj.vehicle
+        driver = obj.context_driver or obj.driver
+        if obj.inspection_id:
+            vehicle = vehicle or obj.inspection.vehicle
+            driver = driver or obj.inspection.driver
+        if obj.assignment_id:
+            vehicle = vehicle or obj.assignment.vehicle
+            driver = driver or obj.assignment.driver
+        if obj.document_id:
+            vehicle = vehicle or obj.document.vehicle
+            driver = driver or obj.document.driver
+        document_owner = obj.document.owner if obj.document_id else None
+        owner = obj.owner or document_owner or (vehicle.owner if vehicle else None)
+
+        def contact(profile):
+            if profile is None or not profile.phone:
+                return None
+            return {
+                "name": " ".join(
+                    part
+                    for part in (profile.first_name.strip(), profile.last_name.strip())
+                    if part
+                ),
+                "phone": profile.phone,
+            }
+
+        return {
+            "driver": contact(driver),
+            "owner": contact(owner),
+        }
 
 class AuthorityReportCreateSerializer(StrictInputMixin, serializers.Serializer):
     client_id = serializers.UUIDField()
@@ -208,10 +280,18 @@ class AuthorityReportCreateSerializer(StrictInputMixin, serializers.Serializer):
     description = serializers.CharField(max_length=2000, trim_whitespace=True)
     location = GeoJSONPointField()
     inspection_id = serializers.UUIDField(required=False, allow_null=True)
+    context_vehicle_id = serializers.UUIDField(required=False, allow_null=True)
+    context_driver_id = serializers.UUIDField(required=False, allow_null=True)
+    observed_at = serializers.DateTimeField(required=False)
+    fraud_run_id = serializers.UUIDField(required=False, allow_null=True)
 
     def create(self, validated_data):
         return create_authority_report(
-            actor=self.context["request"].user,
+            actor=(
+                self.context["request"].user
+                if "request" in self.context
+                else self.context["actor"]
+            ),
             **validated_data,
         )
 

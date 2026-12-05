@@ -16,8 +16,17 @@ from apps.ai_agents.provider import (
     generate_answer,
 )
 from apps.ai_agents.tasks import generate_report
+from apps.registry.models import Driver, Status
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def fraud_driver(make_user):
+    return Driver.objects.create(
+        user=make_user(UserRole.DRIVER),
+        status=Status.ACTIVE,
+    )
 
 
 def _answer_response(answer="Réponse fondée sur les données.", limitations=None):
@@ -308,6 +317,136 @@ def test_verify_reads_metadata_only_and_rejects_missing_documents(
     assert missing.status_code == 404
 
 
+def test_verify_analyzes_vehicle_dossier_without_sending_files(
+    client, admin_user, vehicle, document, owner_user
+):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.registry.models import Document, DocumentType, Status
+
+    expired_authorization = Document.objects.create(
+        vehicle=vehicle,
+        type=DocumentType.OPERATING_AUTHORIZATION,
+        expires_on=timezone.localdate() - timedelta(days=30),
+        file="ai_agents/expired-authorization.pdf",
+        status=Status.ACTIVE,
+        uploaded_by=owner_user,
+    )
+    client.force_authenticate(admin_user)
+    with patch(
+        "apps.ai_agents.services.generate_answer",
+        return_value=(
+            json.dumps(
+                {
+                    "answer": "L'autorisation est expirée et des pièces manquent.",
+                    "limitations": [],
+                }
+            ),
+            [],
+        ),
+    ) as generate:
+        response = client.post(
+            "/api/v1/ai/verify/",
+            {"entity_type": "VEHICLE", "entity_id": str(vehicle.pk)},
+            format="json",
+        )
+
+    assert response.status_code == 200
+    data = generate.call_args.kwargs["source_data"]
+    assert data["entity"]["type"] == "VEHICLE"
+    assert data["entity"]["is_compliant"] is False
+    assert "DOCUMENT_MISSING:REGISTRATION_CARD" in data["entity"]["compliance_reasons"]
+    assert {
+        "type": "OPERATING_AUTHORIZATION",
+        "status": "ACTIVE",
+        "expires_on": expired_authorization.expires_on.isoformat(),
+        "expired": True,
+    } in data["entity"]["documents"]
+    assert "file" not in json.dumps(data)
+    assert "uploaded_by" not in json.dumps(data)
+    assert response.json()["agent"] == AgentName.VERIFY
+
+    missing = client.post(
+        "/api/v1/ai/verify/",
+        {"entity_type": "VEHICLE", "entity_id": str(uuid4())},
+        format="json",
+    )
+    assert missing.status_code == 404
+
+
+def test_verify_requires_a_document_or_complete_dossier(client, admin_user):
+    client.force_authenticate(admin_user)
+    response = client.post(
+        "/api/v1/ai/verify/",
+        {"entity_type": "DRIVER"},
+        format="json",
+    )
+    assert response.status_code == 400
+
+
+def test_verify_driver_dossier_checks_capacity_certificate_for_tuk_tuk(
+    client, admin_user, vehicle, owner_user
+):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.registry.models import (
+        Assignment,
+        Document,
+        DocumentType,
+        Driver,
+        Status,
+    )
+
+    driver = Driver.objects.create(status=Status.ACTIVE)
+    Assignment.objects.create(
+        vehicle=vehicle,
+        driver=driver,
+        starts_at=timezone.now() - timedelta(days=1),
+        created_by=admin_user,
+    )
+    capacity = Document.objects.create(
+        driver=driver,
+        type=DocumentType.CAPACITY_CERTIFICATE,
+        expires_on=timezone.localdate() - timedelta(days=30),
+        file="ai_agents/expired-capacity-certificate.pdf",
+        status=Status.ACTIVE,
+        uploaded_by=owner_user,
+    )
+    client.force_authenticate(admin_user)
+    with patch(
+        "apps.ai_agents.services.generate_answer",
+        return_value=(
+            json.dumps(
+                {
+                    "answer": "Le certificat de capacité est expiré.",
+                    "limitations": [],
+                }
+            ),
+            [],
+        ),
+    ) as generate:
+        response = client.post(
+            "/api/v1/ai/verify/",
+            {"entity_type": "DRIVER", "entity_id": str(driver.pk)},
+            format="json",
+        )
+
+    assert response.status_code == 200
+    data = generate.call_args.kwargs["source_data"]
+    assert "CAPACITY_CERTIFICATE" in data["entity"]["required_document_types"]
+    assert "DOCUMENT_MISSING:IDENTITY_CARD" in data["entity"]["compliance_reasons"]
+    assert (
+        "DOCUMENT_EXPIRED:CAPACITY_CERTIFICATE"
+        in data["entity"]["compliance_reasons"]
+    )
+    assert any(item["expired"] for item in data["entity"]["documents"])
+    assert capacity.file.name not in json.dumps(data)
+
+
 def test_mobility_rejects_invalid_period_and_advice_uses_deterministic_tool(
     client, admin_user, owner, vehicle
 ):
@@ -358,6 +497,108 @@ def test_non_municipal_users_cannot_call_agents(client, make_user):
         format="json",
     )
     assert response.status_code == 403
+
+
+def test_police_fraud_scan_returns_deterministic_findings_without_personal_data(
+    client, admin_user, vehicle, fraud_driver
+):
+    client.force_authenticate(admin_user)
+    with patch(
+        "apps.ai_agents.services.generate_answer",
+        return_value=(
+            json.dumps(
+                {
+                    "answer": "Des pièces et l’association sont à vérifier.",
+                    "limitations": [],
+                }
+            ),
+            [],
+        ),
+    ) as generate:
+        response = client.post(
+            "/api/v1/ai/fraud/",
+            {
+                "vehicle_id": str(vehicle.pk),
+                "driver_id": str(fraud_driver.pk),
+            },
+            format="json",
+        )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["agent"] == AgentName.FRAUD
+    assert data["status"] == AgentRunStatus.SUCCEEDED
+    assert data["severity"] == "MEDIUM"
+    assert {item["code"] for item in data["findings"]} >= {
+        "DOCUMENT_COMPLIANCE",
+        "ASSOCIATION_MISMATCH",
+    }
+    source_data = generate.call_args.kwargs["source_data"]
+    assert "cin" not in json.dumps(source_data).lower()
+    assert "phone" not in json.dumps(source_data).lower()
+    run = AgentRun.objects.get(pk=data["id"])
+    assert run.request_data["vehicle_id"] == str(vehicle.pk)
+    assert run.request_data["driver_id"] == str(fraud_driver.pk)
+
+
+def test_police_mobifraud_is_scoped_to_qr_scan_payloads(
+    client, make_user, vehicle
+):
+    police = make_user(UserRole.POLICE)
+    client.force_authenticate(police)
+    with patch(
+        "apps.ai_agents.services.generate_answer",
+        return_value=(
+            json.dumps({"answer": "QR à vérifier.", "limitations": []}),
+            [],
+        ),
+    ):
+        scan = client.post(
+            "/api/v1/ai/fraud/",
+            {
+                "vehicle_token": "v1.unknown.signature",
+                "driver_token": "v1.unknown.signature",
+            },
+            format="json",
+        )
+    assert scan.status_code == 200
+    assert "QR_INTEGRITY" in {
+        item["code"] for item in scan.json()["findings"]
+    }
+
+    entity_lookup = client.post(
+        "/api/v1/ai/fraud/",
+        {"vehicle_id": str(vehicle.pk), "driver_id": str(uuid4())},
+        format="json",
+    )
+    reference_lookup = client.post(
+        "/api/v1/ai/fraud/",
+        {"reference_id": str(vehicle.pk)},
+        format="json",
+    )
+    assert entity_lookup.status_code == 403
+    assert reference_lookup.status_code == 403
+
+
+def test_police_fraud_request_requires_complete_qr_pair_and_location(
+    client, make_user
+):
+    client.force_authenticate(make_user(UserRole.POLICE))
+    incomplete_pair = client.post(
+        "/api/v1/ai/fraud/",
+        {"vehicle_token": "v1.vehicle.signature"},
+        format="json",
+    )
+    incomplete_location = client.post(
+        "/api/v1/ai/fraud/",
+        {
+            "vehicle_id": str(uuid4()),
+            "latitude": -18.9,
+        },
+        format="json",
+    )
+    assert incomplete_pair.status_code == 400
+    assert incomplete_location.status_code == 400
 
 
 def test_history_is_private_by_author(client, make_user):
