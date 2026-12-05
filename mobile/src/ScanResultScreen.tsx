@@ -120,7 +120,6 @@ function resolveTonePalette(tone: Tone, isDark: boolean) {
   if (tone === 'success') {
     return {
       bg: colors.successLight,
-      accent: colors.success,
       text: colors.success,
       iconHex: isDark ? '#63C28B' : '#25845A',
     };
@@ -128,14 +127,12 @@ function resolveTonePalette(tone: Tone, isDark: boolean) {
   if (tone === 'error') {
     return {
       bg: colors.errorLight,
-      accent: colors.error,
       text: colors.error,
       iconHex: isDark ? '#F08080' : '#C94C4C',
     };
   }
   return {
     bg: colors.warningLight,
-    accent: colors.warning,
     text: colors.warningText,
     iconHex: isDark ? '#E2B75D' : '#76500B',
   };
@@ -247,9 +244,9 @@ export function ScanResultScreen({
     return 'Aperçu démonstration · En attente du socle QR/Registre';
   }, [activeVerification]);
 
-  const secondaryIconHex = isDark ? '#A5B0A9' : '#66736C';
-  const primaryHex = isDark ? '#8BCBB1' : '#17624F';
-  const errorHex = isDark ? '#F08080' : '#C94C4C';
+  const secondaryIconHex = isDark ? '#AAB9B1' : '#63736A';
+  const primaryHex = isDark ? '#84D8B7' : '#0F5B4D';
+  const errorHex = isDark ? '#F08A8A' : '#C84E4E';
 
   return (
     <View style={styles.container}>
@@ -315,7 +312,7 @@ export function ScanResultScreen({
       <View
         style={[
           styles.verdictCard,
-          { backgroundColor: verdictPalette.bg, borderColor: verdictPalette.accent },
+          { backgroundColor: verdictPalette.bg, borderColor: verdictPalette.iconHex },
         ]}
         accessibilityLiveRegion="polite"
       >
@@ -357,7 +354,6 @@ export function ScanResultScreen({
               <View style={styles.checkRow}>
                 <Text style={styles.checkLabel}>{item.label}</Text>
                 <View style={[styles.pill, { backgroundColor: palette.bg }]}>
-                  <View style={[styles.pillDot, { backgroundColor: palette.accent }]} />
                   <Text style={[styles.pillText, { color: palette.text }]}>{item.value}</Text>
                 </View>
               </View>
@@ -567,7 +563,7 @@ export function ScanResultScreen({
           accessibilityRole="button"
           accessibilityLabel="Saisir le constat de contrôle"
         >
-          <Ionicons name="clipboard-outline" size={20} color={isDark ? '#17342A' : '#FFFFFF'} />
+          <Ionicons name="clipboard-outline" size={20} color={isDark ? '#2F2106' : '#4B3306'} />
           <Text style={styles.primaryButtonText}>Saisir le contrôle</Text>
         </Pressable>
 
@@ -600,7 +596,7 @@ function fraudSeverityLabel(severity: FraudAnalysis['severity']) {
 
 const styles = StyleSheet.create({
   container: {
-    gap: spacing.lg,
+    gap: spacing.xl,
   },
   backButton: {
     minHeight: 44,
@@ -625,20 +621,21 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   pageEyebrow: {
-    color: colors.textSecondary,
-    fontSize: typeScale.footnote,
-    fontWeight: '500',
+    color: colors.primary,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
   },
   pageTitle: {
     color: colors.textPrimary,
-    fontSize: 28,
-    lineHeight: 34,
-    fontWeight: '700',
-    letterSpacing: -0.4,
+    fontSize: 31,
+    lineHeight: 37,
+    fontWeight: '800',
+    letterSpacing: -0.7,
   },
   demoSwitcherCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.card,
+    backgroundColor: colors.surfaceRaised,
+    borderRadius: radius.panel,
     padding: spacing.sm,
     gap: spacing.xs,
     borderWidth: StyleSheet.hairlineWidth,
@@ -679,6 +676,11 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     gap: spacing.sm,
     borderWidth: 1,
+    shadowColor: '#1D2B25',
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 3,
   },
   verdictTop: {
     flexDirection: 'row',
@@ -734,14 +736,14 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   groupedCard: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceRaised,
     borderRadius: radius.card,
     paddingHorizontal: spacing.lg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
   fraudCard: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceRaised,
     borderRadius: radius.card,
     padding: spacing.lg,
     gap: spacing.sm,
@@ -801,11 +803,6 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: radius.round,
   },
-  pillDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
   pillText: {
     fontSize: typeScale.caption,
     fontWeight: '600',
@@ -834,7 +831,7 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   entityCard: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceRaised,
     borderRadius: radius.card,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
@@ -936,23 +933,28 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   primaryButton: {
-    minHeight: 54,
-    borderRadius: radius.control,
-    backgroundColor: colors.primary,
+    minHeight: 58,
+    borderRadius: 16,
+    backgroundColor: colors.accent,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
+    shadowColor: '#301F02',
+    shadowOpacity: 0.14,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 3,
   },
   primaryButtonText: {
-    color: colors.onPrimary,
+    color: colors.accentInk,
     fontSize: typeScale.body,
     fontWeight: '600',
   },
   reportButton: {
-    minHeight: 48,
-    borderRadius: radius.control,
+    minHeight: 54,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.error,
     backgroundColor: colors.surface,

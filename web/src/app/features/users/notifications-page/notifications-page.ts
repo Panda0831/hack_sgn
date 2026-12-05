@@ -65,6 +65,13 @@ export class NotificationsPage {
   }
 
   protected typeLabel(type: string): string {
-    return type === 'USSD_SIMULATION' ? 'SIMULATION USSD · démonstration' : type.replaceAll('_', ' ');
+    const labels: Record<string, string> = {
+      AUTHORITY_REPORT_RECEIVED: 'Signalement reçu',
+      AUTHORITY_REPORT_UPDATED: 'Signalement mis à jour',
+      ANOMALY_DETECTED: 'Anomalie à vérifier',
+      INSPECTION_CREATED: 'Contrôle effectué',
+      USSD_SIMULATION: 'Simulation USSD · démonstration',
+    };
+    return labels[type] ?? type.replaceAll('_', ' ');
   }
 }

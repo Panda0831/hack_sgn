@@ -759,7 +759,9 @@ function AppContent() {
       <View style={styles.appShell}>
         {agent || isHydratingSession ? (
           <View style={styles.topBar}>
-            <Image source={require('./assets/logo.jpg')} style={styles.topBarLogo} accessibilityLabel="Logo Mobi’501" />
+            <View style={styles.topBarLogoFrame}>
+              <Image source={require('./assets/logo.jpg')} style={styles.topBarLogo} accessibilityLabel="Logo Mobi’501" />
+            </View>
             <View style={styles.topBarTitleWrap}>
               <Text style={styles.topBarTitle}>Mobi’501</Text>
               <Text style={styles.topBarSubtitle}>Agent de contrôle</Text>
@@ -909,27 +911,43 @@ function HomeScreen({ isControlAgent, pendingCount, syncSnapshotAt, onStart, onO
   return (
     <>
       <View style={styles.heroCard}>
-        <Text style={styles.heroTitle}>Bonjour</Text>
-        <Text style={styles.heroCopy}>Prêt à effectuer un contrôle ?</Text>
+        <View style={styles.heroTopline}>
+          <View style={styles.heroKicker}>
+            <View style={styles.heroKickerIcon}><AppIcon name="shield-checkmark" size={15} tone="inverse" /></View>
+            <Text style={styles.heroKickerText}>POSTE TERRAIN</Text>
+          </View>
+          <View style={styles.livePill} accessibilityLabel="Poste actif">
+            <Text style={styles.livePillText}>ACTIF</Text>
+          </View>
+        </View>
+        <Text style={styles.heroGreeting}>Bonjour, agent.</Text>
+        <Text style={styles.heroTitle}>Un contrôle clair, en quelques secondes.</Text>
+        <Text style={styles.heroCopy}>Scannez le véhicule puis le badge chauffeur pour obtenir une décision exploitable sur le terrain.</Text>
         <Pressable
           style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
           onPress={onStart}
           accessibilityRole="button"
         >
-          <Ionicons name="scan-outline" size={20} color={isDark ? '#17342A' : '#FFFFFF'} />
-          <Text style={styles.primaryButtonText}>Commencer un contrôle</Text>
+          <View style={styles.primaryButtonIcon}><Ionicons name="scan-outline" size={20} color={isDark ? '#092B22' : '#FFFFFF'} /></View>
+          <Text style={styles.primaryButtonText}>Démarrer un contrôle</Text>
+          <Ionicons name="arrow-forward" size={19} color={isDark ? '#092B22' : '#FFFFFF'} />
         </Pressable>
+        <View style={styles.heroFootline}>
+          <Text style={styles.heroFootlineLabel}>VERIFICATION QR</Text>
+          <Text style={styles.heroFootlineValue}>Serveur + cache local</Text>
+        </View>
       </View>
 
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>État du poste</Text>
+        <Text style={styles.sectionTitle}>Vue d’ensemble</Text>
+        <Text style={styles.sectionAction}>EN DIRECT</Text>
       </View>
       <View style={styles.statusCard}>
         <StatusRow label="Habilitation" value={isControlAgent ? 'Agent de contrôle' : 'Non reconnue'} />
         <View style={styles.divider} />
-        <StatusRow label="Envoi terrain" value={pendingCount ? `${pendingCount} élément(s) en attente` : 'À jour'} valueColor={pendingCount ? colors.warningText : colors.success} />
+        <StatusRow label="Synchronisation" value={pendingCount ? `${pendingCount} élément(s) en attente` : 'Tout est à jour'} valueColor={pendingCount ? colors.warningText : colors.success} />
         <View style={styles.divider} />
-        <StatusRow label="Registre local" value={syncSnapshotAt ? formatControlDate(syncSnapshotAt) : 'Pas encore synchronisé'} />
+        <StatusRow label="Registre local" value={syncSnapshotAt ? `Mis à jour ${formatControlDate(syncSnapshotAt)}` : 'Pas encore synchronisé'} />
       </View>
 
       <Pressable
@@ -938,14 +956,14 @@ function HomeScreen({ isControlAgent, pendingCount, syncSnapshotAt, onStart, onO
         accessibilityRole="button"
         accessibilityLabel={pendingCount ? `File d'envoi, ${pendingCount} élément(s) en attente` : 'File d’envoi, aucun élément en attente'}
       >
-        <AppIcon name="cloud-upload-outline" size={22} />
+        <View style={styles.queueIcon}><AppIcon name="cloud-upload-outline" size={21} tone="inverse" /></View>
         <View style={styles.queueCopy}>
-          <Text style={styles.queueTitle}>File d’envoi</Text>
+          <Text style={styles.queueTitle}>File terrain</Text>
           <Text style={styles.queueSubtitle}>{pendingCount ? `${pendingCount} élément${pendingCount > 1 ? 's' : ''} en attente` : 'Aucun élément en attente'}</Text>
         </View>
         <AppIcon name="chevron-forward" size={19} tone="secondary" />
       </Pressable>
-      <DemoNotice text="Les contrôles et signalements restent dans la file locale jusqu’à confirmation du serveur." />
+      <DemoNotice text="Les contrôles et signalements restent chiffrés sur l’appareil jusqu’à confirmation du serveur." />
     </>
   );
 }
@@ -991,6 +1009,7 @@ function TrafficScreen({ counts, onSubmit, onRefresh, onBack }: { counts: Traffi
         <Text style={styles.queueItemMeta}>{formatControlDate(count.started_at)}{count.zone ? ` · ${count.zone}` : ''}{count.note ? ` · ${count.note}` : ''}</Text>
       </View>;
     })}
+    {counts.length === 0 ? <View style={styles.emptyCard}><AppIcon name="speedometer-outline" size={28} tone="secondary" /><Text style={styles.emptyTitle}>Aucune observation</Text><Text style={styles.emptyCopy}>Choisissez un niveau pour enregistrer le premier relevé de trafic.</Text></View> : null}
   </>;
 }
 
@@ -1001,6 +1020,7 @@ function NotificationsScreen({ items, unreadCount, onRead, onReadAll, onRefresh,
     <Text style={styles.pageSubtitle}>{unreadCount} notification{unreadCount > 1 ? 's' : ''} non lue{unreadCount > 1 ? 's' : ''}</Text>
     <View style={{ flexDirection: 'row', gap: spacing.sm }}><Pressable style={[styles.secondaryButton, { flex: 1 }]} onPress={() => void onReadAll()}><Text style={styles.secondaryButtonText}>Tout lire</Text></Pressable><Pressable style={[styles.secondaryButton, { flex: 1 }]} onPress={() => void onRefresh()}><Text style={styles.secondaryButtonText}>Actualiser</Text></Pressable></View>
     {items.map((item) => <Pressable key={item.id} style={[styles.queueItem, item.read_at ? undefined : styles.optionRowActive]} onPress={() => item.read_at ? undefined : void onRead(item.id)}><Text style={styles.queueItemTitle}>{item.message}</Text><Text style={styles.queueItemMeta}>{item.type} · {item.read_at ? 'Lue' : 'Non lue'}</Text></Pressable>)}
+    {items.length === 0 ? <View style={styles.emptyCard}><AppIcon name="notifications-off-outline" size={28} tone="secondary" /><Text style={styles.emptyTitle}>Aucune alerte</Text><Text style={styles.emptyCopy}>Les notifications importantes du registre apparaîtront ici.</Text></View> : null}
   </>;
 }
 
@@ -1021,13 +1041,13 @@ function VehicleScanConfirmationScreen({ onContinue, onRescan }: { onContinue: (
       <BackButton label="Rescanner le véhicule" onPress={onRescan} />
       <Text style={styles.pageTitle}>QR véhicule lu</Text>
       <View style={styles.vehicleScanFeedback}>
-        <Ionicons name="checkmark-circle" size={22} color={isDark ? '#63C28B' : '#25845A'} />
+        <Ionicons name="checkmark-circle" size={22} color={isDark ? '#6DD09C' : '#1D8058'} />
         <Text style={styles.vehicleScanTitle}>Le code correspond à un QR véhicule.</Text>
       </View>
       <Text style={styles.pageSubtitle}>La vérification complète sera faite après le scan du badge chauffeur. Présentez maintenant son QR.</Text>
       <Pressable style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]} onPress={onContinue} accessibilityRole="button">
         <Text style={styles.primaryButtonText}>Continuer vers le chauffeur</Text>
-        <Ionicons name="arrow-forward" size={19} color={isDark ? '#17342A' : '#FFFFFF'} />
+        <Ionicons name="arrow-forward" size={19} color={isDark ? '#2F2106' : '#4B3306'} />
       </Pressable>
     </>
   );
@@ -1422,15 +1442,14 @@ function DetailField({ label, value, prominent = false }: { label: string; value
   );
 }
 
-function StatusRow({ label, value, valueColor = colors.textPrimary, dotColor }: { label: string; value: string; valueColor?: ColorValue; dotColor?: ColorValue }) {
-  return <View style={styles.statusRow}><Text style={styles.statusLabel}>{label}</Text><View style={styles.statusValueWrap}>{dotColor ? <View style={[styles.statusDot, { backgroundColor: dotColor }]} /> : null}<Text style={[styles.statusValue, { color: valueColor }]}>{value}</Text></View></View>;
+function StatusRow({ label, value, valueColor = colors.textPrimary }: { label: string; value: string; valueColor?: ColorValue }) {
+  return <View style={styles.statusRow}><Text style={styles.statusLabel}>{label}</Text><View style={styles.statusValueWrap}><Text style={[styles.statusValue, { color: valueColor }]}>{value}</Text></View></View>;
 }
 
 function QueueState({ state }: { state: QueuedControl['syncState'] }) {
   const accepted = state === 'accepted';
   return (
     <View style={[styles.queueState, accepted ? styles.queueStateAccepted : styles.queueStatePending]}>
-      <View style={[styles.stateDot, accepted ? styles.stateDotAccepted : styles.stateDotPending]} />
       <Text style={[styles.queueStateText, accepted ? styles.queueStateTextAccepted : styles.queueStateTextPending]}>
         {state === 'accepted' ? 'Acquitté par le serveur' : 'En attente locale'}
       </Text>
@@ -1497,134 +1516,144 @@ function AppIcon({
 }) {
   const isDark = useColorScheme() === 'dark';
   const color = tone === 'inverse'
-    ? '#FFFFFF'
+    ? (isDark ? '#092B22' : '#FFFFFF')
     : tone === 'secondary'
-      ? (isDark ? '#A5B0AB' : '#697571')
-      : (isDark ? '#8BCBB1' : '#17624F');
+      ? (isDark ? '#AAB9B1' : '#63736A')
+      : (isDark ? '#84D8B7' : '#0F5B4D');
   return <Ionicons name={name} size={size} color={color} />;
 }
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
   appShell: { flex: 1, backgroundColor: colors.background },
-  topBar: { width: '100%', maxWidth: 680, minHeight: 64, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.xl, paddingVertical: spacing.sm, gap: spacing.md, backgroundColor: colors.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  topBarLogo: { width: 40, height: 40, borderRadius: radius.control },
+  topBar: { width: '100%', maxWidth: 680, minHeight: 76, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.xl, paddingVertical: spacing.md, gap: spacing.md, backgroundColor: colors.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  topBarLogoFrame: { width: 44, height: 44, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent, transform: [{ rotate: '-4deg' }] },
+  topBarLogo: { width: 36, height: 36, borderRadius: 12, transform: [{ rotate: '4deg' }] },
   topBarTitleWrap: { flex: 1, gap: 3 },
-  topBarTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: '700' },
-  topBarSubtitle: { color: colors.textSecondary, fontSize: typeScale.caption },
-  settingsButton: { width: 44, height: 44, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
+  topBarTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: '800', letterSpacing: -0.2 },
+  topBarSubtitle: { color: colors.textSecondary, fontSize: typeScale.caption, fontWeight: '600', letterSpacing: 0.2 },
+  settingsButton: { width: 44, height: 44, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   sessionLoading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  rideOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 20, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xl, backgroundColor: 'rgba(0, 0, 0, 0.18)' },
-  rideCard: { width: '100%', maxWidth: 360, minHeight: 82, justifyContent: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.card, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  content: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: spacing.xl, paddingTop: spacing.xxl, paddingBottom: spacing.xxl, gap: spacing.xl },
-  heroCard: { gap: spacing.xs, paddingBottom: spacing.sm },
-  heroTitle: { color: colors.textPrimary, fontSize: 30, lineHeight: 36, fontWeight: '700', letterSpacing: -0.5 },
-  heroCopy: { color: colors.textSecondary, fontSize: typeScale.body, lineHeight: 22, marginTop: spacing.xs },
-  primaryButton: { minHeight: 56, borderRadius: radius.control, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg, marginTop: spacing.lg },
-  primaryButtonText: { color: colors.onPrimary, fontSize: typeScale.body, fontWeight: '700' },
+  rideOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 20, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xl, backgroundColor: 'rgba(11, 31, 24, 0.28)' },
+  rideCard: { width: '100%', maxWidth: 360, minHeight: 92, justifyContent: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.panel, backgroundColor: colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, shadowColor: '#0D2119', shadowOpacity: 0.16, shadowRadius: 20, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
+  content: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: spacing.xl, paddingTop: spacing.xl, paddingBottom: spacing.xxl, gap: spacing.lg },
+  heroCard: { gap: spacing.sm, padding: spacing.xl, borderRadius: radius.panel, backgroundColor: colors.primary, overflow: 'hidden', shadowColor: '#0B392E', shadowOpacity: 0.18, shadowRadius: 18, shadowOffset: { width: 0, height: 10 }, elevation: 5 },
+  heroTopline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  heroKicker: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  heroKickerIcon: { width: 28, height: 28, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.16)' },
+  heroKickerText: { color: colors.onPrimary, fontSize: 11, fontWeight: '800', letterSpacing: 1.1 },
+  livePill: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm, paddingVertical: 6, borderRadius: radius.round, backgroundColor: 'rgba(255,255,255,0.14)' },
+  livePillText: { color: colors.onPrimary, fontSize: 10, fontWeight: '800', letterSpacing: 0.9 },
+  heroGreeting: { color: colors.onPrimary, fontSize: typeScale.footnote, fontWeight: '600', opacity: 0.78, marginTop: spacing.md },
+  heroTitle: { color: colors.onPrimary, fontSize: 30, lineHeight: 35, fontWeight: '800', letterSpacing: -0.7, maxWidth: 310 },
+  heroCopy: { color: colors.onPrimary, opacity: 0.78, fontSize: typeScale.body, lineHeight: 22, marginTop: spacing.xs, maxWidth: 360 },
+  heroFootline: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, marginTop: spacing.md, paddingTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.22)' },
+  heroFootlineLabel: { color: colors.onPrimary, opacity: 0.68, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
+  heroFootlineValue: { color: colors.onPrimary, opacity: 0.85, fontSize: typeScale.caption, fontWeight: '600' },
+  primaryButton: { minHeight: 58, borderRadius: 16, backgroundColor: colors.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg, marginTop: spacing.lg, shadowColor: '#301F02', shadowOpacity: 0.16, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
+  primaryButtonIcon: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.18)' },
+  primaryButtonText: { color: colors.accentInk, fontSize: typeScale.body, fontWeight: '800', letterSpacing: -0.1 },
   disabledButton: { opacity: 0.45 },
-  pressed: { opacity: 0.82 },
-  iconPressed: { opacity: 0.72 },
-  rowPressed: { backgroundColor: colors.primaryLight },
-  navPressed: { opacity: 0.72 },
-  calloutPressed: { backgroundColor: colors.primaryLight },
-  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.xs },
-  sectionTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: '600' },
-  statusCard: { backgroundColor: colors.surface, borderRadius: radius.card, paddingHorizontal: spacing.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  statusRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  statusLabel: { flex: 1, color: colors.textSecondary, fontSize: typeScale.body },
+  pressed: { opacity: 0.82, transform: [{ scale: 0.985 }] },
+  iconPressed: { opacity: 0.72, transform: [{ scale: 0.94 }] },
+  rowPressed: { backgroundColor: colors.primaryLight, transform: [{ scale: 0.995 }] },
+  navPressed: { opacity: 0.72, transform: [{ scale: 0.96 }] },
+  calloutPressed: { backgroundColor: colors.primaryLight, transform: [{ scale: 0.99 }] },
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.sm },
+  sectionTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: '800', letterSpacing: -0.2 },
+  sectionAction: { color: colors.primary, fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  statusCard: { backgroundColor: colors.surfaceRaised, borderRadius: radius.card, paddingHorizontal: spacing.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, shadowColor: '#1D2B25', shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 2 },
+  statusRow: { minHeight: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
+  statusLabel: { flex: 1, color: colors.textSecondary, fontSize: typeScale.body, fontWeight: '500' },
   statusValueWrap: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm, flexShrink: 1 },
-  statusValue: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '500', textAlign: 'right', flexShrink: 1 },
-  statusDot: { width: 8, height: 8, borderRadius: 4 },
+  statusValue: { color: colors.textPrimary, fontSize: typeScale.footnote, fontWeight: '700', textAlign: 'right', flexShrink: 1 },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
-  queueCallout: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: colors.surface, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  queueCallout: { minHeight: 74, flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: colors.surfaceRaised, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderRadius: radius.card, borderWidth: 1, borderColor: colors.primaryLight, shadowColor: '#1D2B25', shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 2 },
+  queueIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary },
   queueCopy: { flex: 1, gap: 3 },
-  queueTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '600' },
+  queueTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '800' },
   queueSubtitle: { color: colors.textSecondary, fontSize: typeScale.footnote },
   demoNotice: { color: colors.textSecondary, fontSize: typeScale.caption, lineHeight: 17, paddingHorizontal: spacing.xs },
-  bottomNav: { width: '100%', maxWidth: 680, minHeight: 70, alignSelf: 'center', flexDirection: 'row', backgroundColor: colors.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: spacing.xs, paddingHorizontal: spacing.sm },
-  navButton: { flex: 1, minHeight: 58, alignItems: 'center', justifyContent: 'center' },
+  bottomNav: { width: '94%', maxWidth: 680, minHeight: 72, alignSelf: 'center', flexDirection: 'row', backgroundColor: colors.surfaceRaised, borderWidth: 1, borderColor: colors.border, borderRadius: radius.panel, paddingTop: spacing.xs, paddingHorizontal: spacing.sm, marginBottom: spacing.sm, shadowColor: '#0D2119', shadowOpacity: 0.12, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 8 },
+  navButton: { flex: 1, minHeight: 58, alignItems: 'center', justifyContent: 'center', borderRadius: 15 },
   navIndicatorWrap: { height: 3, width: 48, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.xs },
-  navIndicator: { height: 3, width: 28, borderRadius: radius.round, backgroundColor: colors.primary },
-  navContent: { minHeight: 42, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2 },
-  navLabel: { color: colors.textSecondary, fontSize: 10, fontWeight: '600' },
-  navActive: { color: colors.primary, fontWeight: '700' },
-  navBadge: { minWidth: 20, height: 20, overflow: 'hidden', borderRadius: radius.round, textAlign: 'center', textAlignVertical: 'center', paddingHorizontal: spacing.xs, color: colors.warning, backgroundColor: colors.warningLight, fontSize: 11, fontWeight: '700' },
+  navIndicator: { height: 3, width: 28, borderRadius: radius.round, backgroundColor: colors.accent },
+  navContent: { minHeight: 42, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3 },
+  navLabel: { color: colors.textSecondary, fontSize: 10, fontWeight: '700' },
+  navActive: { color: colors.primary, fontWeight: '800' },
+  navBadge: { minWidth: 20, height: 20, overflow: 'hidden', borderRadius: radius.round, textAlign: 'center', textAlignVertical: 'center', paddingHorizontal: spacing.xs, color: colors.accentInk, backgroundColor: colors.accent, fontSize: 11, fontWeight: '800' },
   backButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: spacing.xs, paddingRight: spacing.md },
-  backText: { color: colors.primary, fontSize: typeScale.body, fontWeight: '500' },
-  pageEyebrow: { color: colors.textSecondary, fontSize: typeScale.footnote, fontWeight: '500', marginTop: spacing.xs },
-  pageTitle: { color: colors.textPrimary, fontSize: 28, lineHeight: 34, fontWeight: '700', letterSpacing: -0.4 },
-  pageSubtitle: { color: colors.textSecondary, fontSize: typeScale.body, lineHeight: 22, marginBottom: spacing.xs },
-  scanUnavailable: { backgroundColor: colors.surface, borderRadius: radius.card, padding: spacing.lg, gap: spacing.sm, marginTop: spacing.xs, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  scanUnavailableTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '600' },
+  backText: { color: colors.primary, fontSize: typeScale.body, fontWeight: '700' },
+  pageEyebrow: { color: colors.primary, fontSize: 11, fontWeight: '800', letterSpacing: 1, marginTop: spacing.xs },
+  pageTitle: { color: colors.textPrimary, fontSize: 31, lineHeight: 37, fontWeight: '800', letterSpacing: -0.7 },
+  pageSubtitle: { color: colors.textSecondary, fontSize: typeScale.body, lineHeight: 23, marginBottom: spacing.xs },
+  scanUnavailable: { backgroundColor: colors.surfaceRaised, borderRadius: radius.panel, padding: spacing.lg, gap: spacing.sm, marginTop: spacing.xs, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, shadowColor: '#1D2B25', shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 5 }, elevation: 1 },
+  scanUnavailableTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '800' },
   scanUnavailableCopy: { color: colors.textSecondary, fontSize: typeScale.body, lineHeight: 21 },
-  scannedStrip: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.control, backgroundColor: colors.successLight },
-  scannedCheck: { color: colors.success, fontSize: 16, fontWeight: '700' },
-  scannedText: { flex: 1, color: colors.success, fontSize: typeScale.footnote, fontWeight: '600' },
+  scannedStrip: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.control, backgroundColor: colors.successLight, borderWidth: 1, borderColor: colors.success },
+  scannedCheck: { color: colors.success, fontSize: 16, fontWeight: '800' },
+  scannedText: { flex: 1, color: colors.success, fontSize: typeScale.footnote, fontWeight: '700' },
   vehicleScanFeedback: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm },
-  vehicleScanTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '600', flex: 1 },
+  vehicleScanTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '700', flex: 1 },
   trafficLevelGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  trafficLevelOption: { width: '48%', minHeight: 72, justifyContent: 'center', gap: 3, paddingHorizontal: spacing.md, borderRadius: radius.card, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  trafficLevelSelected: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
-  trafficLevelLabel: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '600' },
-  trafficLevelLabelSelected: { color: colors.primary, fontWeight: '700' },
+  trafficLevelOption: { width: '48%', minHeight: 84, justifyContent: 'center', gap: 4, paddingHorizontal: spacing.md, borderRadius: radius.card, backgroundColor: colors.surfaceRaised, borderWidth: 1, borderColor: colors.border },
+  trafficLevelSelected: { borderColor: colors.primary, backgroundColor: colors.primaryLight, shadowColor: '#0B392E', shadowOpacity: 0.08, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
+  trafficLevelLabel: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '800' },
+  trafficLevelLabelSelected: { color: colors.primary, fontWeight: '800' },
   trafficLevelDetail: { color: colors.textSecondary, fontSize: typeScale.caption },
   trafficNoteInput: { minHeight: 76 },
   trafficHistoryHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.md },
   spacedSection: { marginTop: spacing.sm },
   inlineWarning: { backgroundColor: colors.warningLight, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.control },
   inlineWarningText: { color: colors.textPrimary, fontSize: typeScale.footnote, lineHeight: 19 },
-  optionRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.md, minHeight: 64, borderRadius: radius.card, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  optionRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.md, minHeight: 68, borderRadius: radius.card, backgroundColor: colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   optionRowActive: { backgroundColor: colors.primaryLight, borderColor: colors.primary },
-  checkbox: { width: 24, height: 24, borderRadius: 6, borderWidth: 1.5, borderColor: colors.textSecondary, alignItems: 'center', justifyContent: 'center' },
+  checkbox: { width: 25, height: 25, borderRadius: 8, borderWidth: 1.5, borderColor: colors.textSecondary, alignItems: 'center', justifyContent: 'center' },
   checkboxActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  checkboxTick: { color: colors.onPrimary, fontSize: 14, fontWeight: '700', lineHeight: 17 },
+  checkboxTick: { color: colors.onPrimary, fontSize: 14, fontWeight: '800', lineHeight: 17 },
   optionCopy: { flex: 1, gap: spacing.xs },
-  optionTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '500' },
+  optionTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '700' },
   optionDetail: { color: colors.textSecondary, fontSize: typeScale.footnote, lineHeight: 19 },
   optionalText: { color: colors.textSecondary, fontSize: typeScale.footnote, fontWeight: '400' },
-  noteInput: { minHeight: 104, maxHeight: 170, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.control, padding: spacing.md, color: colors.textPrimary, fontSize: typeScale.body, lineHeight: 22 },
+  noteInput: { minHeight: 104, maxHeight: 170, backgroundColor: colors.surfaceRaised, borderWidth: 1, borderColor: colors.border, borderRadius: radius.control, padding: spacing.md, color: colors.textPrimary, fontSize: typeScale.body, lineHeight: 22 },
   inputCounter: { color: colors.textSecondary, fontSize: typeScale.caption, textAlign: 'right', marginTop: -spacing.sm },
-  queueSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, padding: spacing.lg, borderRadius: radius.card, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  summaryNumber: { color: colors.textPrimary, fontSize: 25, fontWeight: '600' },
-  summaryLabel: { color: colors.textSecondary, fontSize: typeScale.caption, marginTop: spacing.xs },
-  summarySeparator: { width: StyleSheet.hairlineWidth, height: 38, backgroundColor: colors.border },
-  emptyCard: { backgroundColor: colors.surface, borderRadius: radius.card, padding: spacing.xl, alignItems: 'center', marginTop: spacing.xs, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  emptyTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: '600' },
+  queueSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, padding: spacing.lg, borderRadius: radius.card, backgroundColor: colors.primary, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.primary },
+  summaryNumber: { color: colors.onPrimary, fontSize: 28, fontWeight: '800' },
+  summaryLabel: { color: colors.onPrimary, opacity: 0.75, fontSize: typeScale.caption, marginTop: spacing.xs },
+  summarySeparator: { width: StyleSheet.hairlineWidth, height: 38, backgroundColor: 'rgba(255,255,255,0.28)' },
+  emptyCard: { backgroundColor: colors.surfaceRaised, borderRadius: radius.panel, padding: spacing.xl, alignItems: 'center', marginTop: spacing.xs, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  emptyTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: '800' },
   emptyCopy: { color: colors.textSecondary, fontSize: typeScale.body, lineHeight: 21, textAlign: 'center', marginTop: spacing.xs, maxWidth: 280 },
-  secondaryButton: { minHeight: 50, borderRadius: radius.control, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.lg, marginTop: spacing.md },
-  secondaryButtonText: { color: colors.primary, fontSize: typeScale.body, fontWeight: '600' },
-  queueItem: { backgroundColor: colors.surface, borderRadius: radius.card, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, gap: spacing.xs, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  secondaryButton: { minHeight: 52, borderRadius: 15, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.lg, marginTop: spacing.md },
+  secondaryButtonText: { color: colors.primary, fontSize: typeScale.body, fontWeight: '800' },
+  queueItem: { backgroundColor: colors.surfaceRaised, borderRadius: radius.card, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, gap: spacing.xs, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, shadowColor: '#1D2B25', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 1 },
   queueItemMain: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 68 },
   queueItemCopy: { flex: 1, gap: spacing.xs },
-  queueItemTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '600' },
+  queueItemTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '800' },
   queueItemMeta: { color: colors.textSecondary, fontSize: typeScale.footnote },
   queueState: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: 6, borderRadius: radius.round },
   queueStatePending: { backgroundColor: colors.warningLight },
   queueStateAccepted: { backgroundColor: colors.successLight },
-  stateDot: { width: 8, height: 8, borderRadius: 4 },
-  stateDotPending: { backgroundColor: colors.warning },
-  stateDotAccepted: { backgroundColor: colors.success },
-  queueStateText: { fontSize: typeScale.caption, fontWeight: '600' },
+  queueStateText: { fontSize: typeScale.caption, fontWeight: '700' },
   queueStateTextPending: { color: colors.warningText },
   queueStateTextAccepted: { color: colors.success },
   simulateLink: { minHeight: 44, alignItems: 'center', justifyContent: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  simulateLinkText: { color: colors.primary, fontSize: typeScale.footnote, fontWeight: '600' },
-  identityPanel: { backgroundColor: colors.surface, borderRadius: radius.card, padding: spacing.lg, gap: spacing.sm, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  identityCode: { color: colors.textPrimary, fontSize: 24, lineHeight: 30, fontWeight: '700' },
+  simulateLinkText: { color: colors.primary, fontSize: typeScale.footnote, fontWeight: '800' },
+  identityPanel: { backgroundColor: colors.surfaceRaised, borderRadius: radius.card, padding: spacing.lg, gap: spacing.sm, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  identityCode: { color: colors.textPrimary, fontSize: 26, lineHeight: 32, fontWeight: '800' },
   identityMeta: { color: colors.textSecondary, fontSize: typeScale.footnote },
   localId: { color: colors.textSecondary, fontSize: typeScale.caption, lineHeight: 18, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
-  detailStateCard: { backgroundColor: colors.surface, padding: spacing.md, borderRadius: radius.card, gap: spacing.sm, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  detailStateCard: { backgroundColor: colors.surfaceRaised, padding: spacing.md, borderRadius: radius.card, gap: spacing.sm, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   detailStateNote: { color: colors.textSecondary, fontSize: typeScale.footnote, lineHeight: 19 },
-  dataPanel: { backgroundColor: colors.surface, borderRadius: radius.card, paddingHorizontal: spacing.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  dataPanel: { backgroundColor: colors.surfaceRaised, borderRadius: radius.card, paddingHorizontal: spacing.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   detailField: { minHeight: 54, justifyContent: 'center', paddingVertical: spacing.sm, gap: 2 },
   detailFieldLabel: { color: colors.textSecondary, fontSize: typeScale.caption },
-  detailFieldValue: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '500' },
-  detailFieldValueProminent: { fontSize: 18, fontWeight: '700' },
-  emptyInfraction: { backgroundColor: colors.surface, padding: spacing.lg, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  emptyInfractionTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '600' },
+  detailFieldValue: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '600' },
+  detailFieldValueProminent: { fontSize: 18, fontWeight: '800' },
+  emptyInfraction: { backgroundColor: colors.surfaceRaised, padding: spacing.lg, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  emptyInfractionTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '800' },
   emptyInfractionCopy: { color: colors.textSecondary, fontSize: typeScale.footnote, lineHeight: 19, marginTop: spacing.xs },
-  notePreview: { backgroundColor: colors.surface, borderRadius: radius.card, padding: spacing.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  notePreviewLabel: { color: colors.textSecondary, fontSize: typeScale.caption, fontWeight: '500' },
+  notePreview: { backgroundColor: colors.surfaceRaised, borderRadius: radius.card, padding: spacing.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  notePreviewLabel: { color: colors.textSecondary, fontSize: typeScale.caption, fontWeight: '700' },
   notePreviewText: { color: colors.textPrimary, fontSize: typeScale.body, lineHeight: 21, marginTop: spacing.xs },
 });

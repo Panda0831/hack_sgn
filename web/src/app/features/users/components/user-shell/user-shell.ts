@@ -1,7 +1,7 @@
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, ActivatedRoute, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { filter, startWith } from 'rxjs';
+import { filter, startWith, timer } from 'rxjs';
 import { AuthSessionService } from '../../../../core/auth/auth-session.service';
 import { NotificationApiService } from '../../../../core/admin/notification-api.service';
 
@@ -39,6 +39,9 @@ export class UserShell {
     ).subscribe(() => {
       this.refreshUnreadCount();
     });
+    timer(15000, 15000)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.refreshUnreadCount());
     this.destroyRef.onDestroy(() => {
       if (this.searchTimer) clearTimeout(this.searchTimer);
     });

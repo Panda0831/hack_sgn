@@ -25,6 +25,8 @@ export function AgentLoginScreen({ configured, error, bottomInset, onSubmit }: P
   const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [passwordTouched, setPasswordTouched] = useState(false);
   const passwordInput = useRef<TextInputInstance | null>(null);
 
   async function submit() {
@@ -52,10 +54,15 @@ export function AgentLoginScreen({ configured, error, bottomInset, onSubmit }: P
     >
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(spacing.xxxl, bottomInset + spacing.lg) }]} keyboardShouldPersistTaps="handled">
         <View style={styles.brand}>
-          <Image source={require('../assets/logo.jpg')} style={styles.logo} accessibilityLabel="Logo Mobi’501" />
+          <View style={styles.brandTopline}>
+            <View style={styles.logoFrame}>
+              <Image source={require('../assets/logo.jpg')} style={styles.logo} accessibilityLabel="Logo Mobi’501" />
+            </View>
+            <Text style={styles.brandKicker}>POSTE TERRAIN</Text>
+          </View>
           <Text style={styles.brandName}>Mobi’501</Text>
           <Text style={styles.title}>Connexion agent</Text>
-          <Text style={styles.subtitle}>Connectez-vous avec votre compte professionnel.</Text>
+          <Text style={styles.subtitle}>Accédez à votre poste de contrôle et vérifiez les titres en quelques secondes.</Text>
         </View>
 
         <View style={styles.form}>
@@ -72,9 +79,11 @@ export function AgentLoginScreen({ configured, error, bottomInset, onSubmit }: P
             textContentType="username"
             autoComplete="email"
             returnKeyType="next"
+            onBlur={() => setEmailTouched(true)}
             onSubmitEditing={() => passwordInput.current?.focus()}
             accessibilityLabel="E-mail professionnel"
           />
+          {emailTouched && !email.trim() ? <Text style={styles.fieldError}>L’e-mail professionnel est requis.</Text> : null}
 
           <Text style={styles.fieldLabel}>Mot de passe</Text>
           <TextInput
@@ -88,9 +97,11 @@ export function AgentLoginScreen({ configured, error, bottomInset, onSubmit }: P
             textContentType="password"
             autoComplete="password"
             returnKeyType="go"
+            onBlur={() => setPasswordTouched(true)}
             onSubmitEditing={() => void submit()}
             accessibilityLabel="Mot de passe"
           />
+          {passwordTouched && !password ? <Text style={styles.fieldError}>Le mot de passe est requis.</Text> : null}
 
           {currentError ? (
             <View style={styles.errorBox} accessibilityLiveRegion="polite">
@@ -127,19 +138,23 @@ const styles = StyleSheet.create({
   keyboardArea: { flex: 1, backgroundColor: colors.background },
   content: { width: '100%', maxWidth: 520, alignSelf: 'center', flexGrow: 1, justifyContent: 'center', paddingHorizontal: spacing.xl, paddingTop: spacing.xxxl, gap: spacing.xxl },
   brand: { alignItems: 'flex-start', gap: spacing.sm, paddingHorizontal: 3 },
-  logo: { width: 70, height: 70, borderRadius: 19, marginBottom: 9 },
-  brandName: { color: colors.primary, fontSize: typeScale.body, fontWeight: '600' },
-  title: { color: colors.textPrimary, fontSize: typeScale.largeTitle, lineHeight: 38, fontWeight: '700', letterSpacing: -0.5, marginTop: 2 },
-  subtitle: { color: colors.textSecondary, fontSize: typeScale.body, lineHeight: 21, maxWidth: 330, marginTop: 1 },
-  form: { gap: spacing.sm + 2, padding: spacing.lg, borderRadius: radius.panel, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  fieldLabel: { color: colors.textPrimary, fontSize: typeScale.footnote, fontWeight: '600', marginTop: 5 },
-  input: { minHeight: 56, borderRadius: radius.control, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, backgroundColor: colors.background, color: colors.textPrimary, paddingHorizontal: spacing.md, fontSize: typeScale.body },
-  button: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: radius.control, backgroundColor: colors.primary, marginTop: 9, paddingHorizontal: spacing.lg },
-  buttonText: { color: colors.onPrimary, fontSize: 16, fontWeight: '700' },
-  pressed: { opacity: 0.82 },
+  brandTopline: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.sm },
+  logoFrame: { width: 72, height: 72, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent, transform: [{ rotate: '-4deg' }] },
+  logo: { width: 60, height: 60, borderRadius: 18, transform: [{ rotate: '4deg' }] },
+  brandKicker: { color: colors.primary, fontSize: 11, fontWeight: '800', letterSpacing: 1.1 },
+  brandName: { color: colors.primary, fontSize: typeScale.body, fontWeight: '800', letterSpacing: 0.2 },
+  title: { color: colors.textPrimary, fontSize: typeScale.largeTitle, lineHeight: 40, fontWeight: '800', letterSpacing: -0.8, marginTop: 2 },
+  subtitle: { color: colors.textSecondary, fontSize: typeScale.body, lineHeight: 23, maxWidth: 350, marginTop: 1 },
+  form: { gap: spacing.sm + 2, padding: spacing.xl, borderRadius: radius.panel, backgroundColor: colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, shadowColor: '#1D2B25', shadowOpacity: 0.08, shadowRadius: 18, shadowOffset: { width: 0, height: 10 }, elevation: 3 },
+  fieldLabel: { color: colors.textPrimary, fontSize: typeScale.footnote, fontWeight: '800', marginTop: 5 },
+  input: { minHeight: 58, borderRadius: radius.control, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, color: colors.textPrimary, paddingHorizontal: spacing.md, fontSize: typeScale.body },
+  fieldError: { color: colors.error, fontSize: typeScale.caption, marginTop: -spacing.xs },
+  button: { minHeight: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: colors.primary, marginTop: 9, paddingHorizontal: spacing.lg, shadowColor: '#0B392E', shadowOpacity: 0.16, shadowRadius: 10, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
+  buttonText: { color: colors.onPrimary, fontSize: typeScale.body, fontWeight: '800' },
+  pressed: { opacity: 0.82, transform: [{ scale: 0.985 }] },
   disabled: { opacity: 0.48 },
-  errorBox: { backgroundColor: colors.errorLight, borderRadius: radius.control, padding: spacing.md, marginTop: spacing.xs },
-  errorText: { color: colors.error, fontSize: typeScale.footnote, lineHeight: 19 },
+  errorBox: { backgroundColor: colors.errorLight, borderRadius: radius.control, padding: spacing.md, marginTop: spacing.xs, borderWidth: 1, borderColor: colors.error },
+  errorText: { color: colors.error, fontSize: typeScale.footnote, lineHeight: 19, fontWeight: '600' },
   configBox: { backgroundColor: colors.primaryLight, borderRadius: radius.control, padding: spacing.md },
   configText: { color: colors.textSecondary, fontSize: typeScale.footnote, lineHeight: 18 },
   footer: { color: colors.textSecondary, fontSize: typeScale.caption, lineHeight: 17, textAlign: 'center', paddingHorizontal: spacing.sm },

@@ -1115,7 +1115,10 @@ def create_authority_report(
         report,
         User.objects.filter(is_active=True, role__in=MUNICIPAL_ROLES),
         action="submitted",
-        message="Un nouveau signalement nécessite un examen humain.",
+        message=(
+            f"Nouveau signalement : {report.get_target_type_display().lower()} · "
+            f"{report.get_reason_code_display()}. Examen humain requis."
+        ),
     )
     if not fraud_run and has_context:
         def enqueue_analysis():
