@@ -373,6 +373,79 @@ app-dashboard-page {
   color: #9b332d;
   font-size: 13px;
 }
+.trend-section {
+  padding: 22px 0 24px;
+  border-bottom: 1px solid #e9dfd5;
+}
+.trend-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.trend-heading h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+.trend-heading p,
+.trend-period-note {
+  margin: 5px 0 0;
+  color: #998979;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.trend-period-note {
+  margin: 0;
+  white-space: nowrap;
+}
+.trend-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.trend-card {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  padding: 15px 17px;
+  border: 1px solid #e9dfd5;
+  border-radius: 10px;
+  background: #fff;
+}
+.trend-card > span {
+  color: #66564a;
+  font-size: 12px;
+}
+.trend-card > strong {
+  color: var(--color-ink);
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+.trend-card > p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.trend-value--up { color: #376d50; }
+.trend-value--down { color: #a14c3e; }
+.trend-value--same { color: #76695f; }
+.trend-value--new { color: #8a6118; }
+.trend-loading {
+  padding: 18px;
+  border: 1px solid #e9dfd5;
+  border-radius: 10px;
+  color: #76695f;
+  background: #fff;
+  font-size: 12px;
+}
+.trend-loading--error { color: #9b332d; }
 .fleet-section {
   padding: 25px 0 23px;
   border-bottom: 1px solid #e9dfd5;
@@ -924,6 +997,36 @@ app-dashboard-page {
   }
   .period-filter button {
     grid-column: 1/-1;
+  }
+  .trend-section {
+    padding: 19px 0;
+  }
+  .trend-heading {
+    align-items: flex-start;
+  }
+  .trend-period-note {
+    max-width: 90px;
+    white-space: normal;
+    text-align: right;
+  }
+  .trend-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .trend-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 12px 14px;
+  }
+  .trend-card > span,
+  .trend-card > p {
+    grid-column: 1;
+  }
+  .trend-card > strong {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    font-size: 24px;
   }
   .section-heading {
     align-items: flex-start;

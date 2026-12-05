@@ -87,6 +87,59 @@
     <p class="dashboard-form-error" role="alert">{{ periodError() }}</p>
   }
 
+  <section class="trend-section" aria-labelledby="trend-title" [attr.aria-busy]="comparisonLoading()">
+    <div class="trend-heading">
+      <div>
+        <h2 id="trend-title">Évolution comparée</h2>
+        <p>
+          Période actuelle : {{ activePeriod()?.from }} — {{ activePeriod()?.to }}
+          @if (comparison(); as previous) {
+            <span> · précédente : {{ previous.previousPeriod.from }} — {{ previous.previousPeriod.to }}</span>
+          }
+        </p>
+      </div>
+      <span class="trend-period-note">Périodes de même durée</span>
+    </div>
+
+    @if (comparisonLoading()) {
+      <div class="trend-loading" role="status">Comparaison des périodes…</div>
+    } @else if (comparisonError()) {
+      <div class="trend-loading trend-loading--error" role="status">{{ comparisonError() }}</div>
+    } @else if (comparison(); as previous) {
+      <div class="trend-grid">
+        @if (overview(); as current) {
+          @if (current.period.from === activePeriod()?.from && current.period.to === activePeriod()?.to) {
+            <article class="trend-card">
+              <span>Parc actif créé</span>
+              <strong>{{ formatNumber(current.active_vehicles) }}</strong>
+              <p [class]="'trend-value ' + trendDirection(countTrend(current.active_vehicles, previous.activeVehicles))">
+                {{ countTrend(current.active_vehicles, previous.activeVehicles).label }} vs période précédente
+              </p>
+            </article>
+            <article class="trend-card">
+              <span>Conformité du parc</span>
+              <strong>{{ complianceRate(current.compliant, current.active_vehicles) }}%</strong>
+              <p [class]="'trend-value ' + trendDirection(rateTrend(current.compliant, current.active_vehicles, previous.compliantVehicles, previous.activeVehicles))">
+                {{ rateTrend(current.compliant, current.active_vehicles, previous.compliantVehicles, previous.activeVehicles).label }} vs période précédente
+              </p>
+            </article>
+          }
+        }
+        @if (traffic(); as currentTraffic) {
+          @if (currentTraffic.period.from === activePeriod()?.from && currentTraffic.period.to === activePeriod()?.to) {
+            <article class="trend-card">
+              <span>Observations de trafic</span>
+              <strong>{{ formatNumber(currentTraffic.observations) }}</strong>
+              <p [class]="'trend-value ' + trendDirection(countTrend(currentTraffic.observations, previous.trafficObservations))">
+                {{ countTrend(currentTraffic.observations, previous.trafficObservations).label }} vs période précédente
+              </p>
+            </article>
+          }
+        }
+      </div>
+    }
+  </section>
+
   <section class="fleet-section" aria-labelledby="fleet-title" [attr.aria-busy]="overviewLoading()">
     <div class="section-heading">
       <div>

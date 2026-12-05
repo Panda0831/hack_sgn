@@ -34,6 +34,31 @@ interface RegistrySummary {
   issuedDocuments: number | null;
 }
 
+interface PeriodComparison {
+  previousPeriod: AnalyticsPeriod;
+  activeVehicles: number;
+  compliantVehicles: number;
+  trafficObservations: number;
+}
+
+interface TrendValue {
+  label: string;
+  direction: 'up' | 'down' | 'same' | 'new';
+}
+
+function dateInputValue(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function precedingPeriod(period: AnalyticsPeriod): AnalyticsPeriod {
+  const start = new Date(`${period.from}T00:00:00Z`);
+  const end = new Date(`${period.to}T00:00:00Z`);
+  const periodDays = Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1;
+  const previousEnd = new Date(start.getTime() - 86_400_000);
+  const previousStart = new Date(previousEnd.getTime() - (periodDays - 1) * 86_400_000);
+  return { from: dateInputValue(previousStart), to: dateInputValue(previousEnd) };
+}
+
 @Component({
   selector: 'app-dashboard-page',
   imports: [ReactiveFormsModule, RouterLink],
@@ -47,6 +72,7 @@ export class DashboardPage {
   private driversRequestId = 0;
   private anomaliesRequestId = 0;
   private trafficRequestId = 0;
+  private comparisonRequestId = 0;
 
   protected readonly periodForm = new FormGroup({
     from: new FormControl(toDateInput(DEFAULT_FROM), {
@@ -66,6 +92,9 @@ export class DashboardPage {
   protected readonly anomalies = signal<PaginatedAnalyticsAnomalies | null>(null);
   protected readonly traffic = signal<AnalyticsTraffic | null>(null);
   protected readonly registrySummary = signal<RegistrySummary | null>(null);
+  protected readonly comparison = signal<PeriodComparison | null>(null);
+  protected readonly comparisonLoading = signal(false);
+  protected readonly comparisonError = signal<string | null>(null);
   protected readonly overviewLoading = signal(false);
   protected readonly driversLoading = signal(false);
   protected readonly anomaliesLoading = signal(false);
@@ -100,10 +129,12 @@ export class DashboardPage {
     const period = { from, to };
     this.activePeriod.set(period);
     this.activeZone.set(zone.trim());
+    this.comparison.set(null);
     this.loadOverview(period);
     this.loadDrivers(period);
     this.loadAnomalies(period);
     this.loadTraffic(period);
+    this.loadComparison(period);
   }
 
   protected anomalyLabel(anomaly: AnalyticsAnomaly): string {
@@ -124,6 +155,46 @@ export class DashboardPage {
     return total === 0 ? 0 : Math.round((value / total) * 100);
   }
 
+  protected countTrend(current: number, previous: number): TrendValue {
+    const difference = current - previous;
+    if (difference === 0) return { label: 'Stable', direction: 'same' };
+    if (previous === 0) {
+      return {
+        label: `${difference > 0 ? '+' : '−'}${this.formatNumber(Math.abs(difference))} · démarrage`,
+        direction: 'new',
+      };
+    }
+    const change = Math.round((Math.abs(difference) / previous) * 100);
+    return {
+      label: `${difference > 0 ? '+' : '−'}${this.formatNumber(Math.abs(difference))} · ${change}%`,
+      direction: difference > 0 ? 'up' : 'down',
+    };
+  }
+
+  protected rateTrend(
+    currentCompliant: number,
+    currentTotal: number,
+    previousCompliant: number,
+    previousTotal: number,
+  ): TrendValue {
+    const currentRate = this.percentage(currentCompliant, currentTotal);
+    const previousRate = this.percentage(previousCompliant, previousTotal);
+    const difference = currentRate - previousRate;
+    if (difference === 0) return { label: 'Stable', direction: 'same' };
+    return {
+      label: `${difference > 0 ? '+' : '−'}${Math.abs(difference)} point${Math.abs(difference) > 1 ? 's' : ''}`,
+      direction: difference > 0 ? 'up' : 'down',
+    };
+  }
+
+  protected complianceRate(current: number, total: number): number {
+    return this.percentage(current, total);
+  }
+
+  protected trendDirection(trend: TrendValue): string {
+    return `trend-value--${trend.direction}`;
+  }
+
   protected retryPeriod(): void {
     const period = this.activePeriod();
     if (!period) return;
@@ -131,6 +202,39 @@ export class DashboardPage {
     this.loadDrivers(period);
     this.loadAnomalies(period);
     this.loadTraffic(period);
+    this.loadComparison(period);
+  }
+
+  private loadComparison(period: AnalyticsPeriod): void {
+    const requestId = ++this.comparisonRequestId;
+    const previousPeriod = precedingPeriod(period);
+    this.comparisonLoading.set(true);
+    this.comparisonError.set(null);
+    forkJoin({
+      overview: this.api.getOverview(previousPeriod, this.activeZone()),
+      traffic: this.api.getTraffic(previousPeriod, this.activeZone()),
+    })
+      .pipe(finalize(() => {
+        if (requestId === this.comparisonRequestId) this.comparisonLoading.set(false);
+      }))
+      .subscribe({
+        next: ({ overview, traffic }) => {
+          if (requestId !== this.comparisonRequestId) return;
+          this.comparison.set({
+            previousPeriod,
+            activeVehicles: overview.active_vehicles,
+            compliantVehicles: overview.compliant,
+            trafficObservations: traffic.observations,
+          });
+        },
+        error: (error: unknown) => {
+          if (requestId === this.comparisonRequestId) {
+            this.comparisonError.set(
+              this.errorMessage(error, 'Impossible de comparer les périodes.'),
+            );
+          }
+        },
+      });
   }
 
   private loadOverview(period: AnalyticsPeriod): void {
