@@ -1,0 +1,11 @@
+Toamasina road geometry
+
+Source: OpenStreetMap contributors, retrieved 2026-12-05 through the Overpass API.
+Coverage: longitude 49.32 to 49.50, latitude -18.22 to -18.08.
+This extract contains simplified OSM ways tagged with highway, excluding
+pedestrian-only ways.
+
+OpenStreetMap data is available under the Open Database License (ODbL) 1.0:
+https://opendatacommons.org/licenses/odbl/1-0/
+Attribution: © OpenStreetMap contributors
+https://www.openstreetmap.org/copyright

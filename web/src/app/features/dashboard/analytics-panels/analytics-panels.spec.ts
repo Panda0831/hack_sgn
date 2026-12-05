@@ -90,12 +90,12 @@ describe('AnalyticsPanels', () => {
               {
                 type: 'Feature',
                 geometry: { type: 'Point', coordinates: [49.41, -18.16] },
-                properties: { count: 20 },
+                properties: { count: 20, tuk_tuk: 12, cyclo_pousse: 7, unknown: 1 },
               },
               {
                 type: 'Feature',
                 geometry: { type: 'Point', coordinates: [49.4, -18.15] },
-                properties: { count: 130 },
+                properties: { count: 130, tuk_tuk: 70, cyclo_pousse: 50, unknown: 10 },
               },
             ],
           },
@@ -230,17 +230,19 @@ describe('AnalyticsPanels', () => {
         }),
       ),
     };
-
     await TestBed.configureTestingModule({
       imports: [AnalyticsPanels],
-      providers: [provideRouter([]), { provide: AnalyticsApiService, useValue: api }],
+      providers: [
+        provideRouter([]),
+        { provide: AnalyticsApiService, useValue: api },
+      ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(AnalyticsPanels);
     fixture.detectChanges();
   });
 
-  it('loads current-period analytics and applies a user-provided threshold', () => {
+  it('loads current-period analytics and applies a user-provided threshold', async () => {
     expect(api.getOverview).toHaveBeenCalledWith(period, undefined);
     expect(api.getDrivers).toHaveBeenCalledWith(period, undefined);
     expect(api.getInspectionFrequency).toHaveBeenCalledWith(period, undefined);
@@ -251,8 +253,7 @@ describe('AnalyticsPanels', () => {
       result: undefined,
       zone: undefined,
     });
-
-    const content = fixture.nativeElement.textContent as string;
+    let content = fixture.nativeElement.textContent as string;
     const zoneCard = fixture.nativeElement.querySelector('.zone-analysis-card') as HTMLElement;
     expect(content).not.toContain('12 véhicules actifs');
     expect(content).not.toContain('9 conducteurs actifs');
@@ -266,7 +267,37 @@ describe('AnalyticsPanels', () => {
     expect(zoneCard.textContent).not.toContain('Données d’observation réelles uniquement');
     expect(fixture.nativeElement.querySelector('.analytics-tabs')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('a[href="/mobilite-ia/carte"]')).toBeTruthy();
-    expect(content).toContain('Point chaud principal');
+    expect(content).toContain('Point de contrôle le plus fréquent');
+    expect(content).toContain('Toamasina · densité des contrôles');
+    const map = fixture.nativeElement.querySelector('.mobility-map') as HTMLDivElement;
+    expect(map.querySelector('.leaflet-control-zoom-in')).not.toBeNull();
+    expect(map.querySelector('.mobility-map__hotspot-label')).not.toBeNull();
+    const zoomIn = map.querySelector('.leaflet-control-zoom-in') as HTMLAnchorElement;
+    const initialZoom = Number(
+      fixture.nativeElement.querySelector('.mobility-map__zoom-level').textContent.match(/[\d.]+/)?.[0],
+    );
+    zoomIn.click();
+    fixture.detectChanges();
+    const zoomAfterClick = Number(
+      fixture.nativeElement.querySelector('.mobility-map__zoom-level').textContent.match(/[\d.]+/)?.[0],
+    );
+    expect(zoomAfterClick).toBeGreaterThan(initialZoom);
+    const resetMap = fixture.nativeElement.querySelector('.mobility-map-controls button') as HTMLButtonElement;
+    resetMap.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.mobility-map__zoom-level').textContent).toContain('13');
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.mobility-map__road')).not.toBeNull();
+    });
+    content = fixture.nativeElement.textContent as string;
+
+    const cycloButton = fixture.nativeElement.querySelector(
+      '.mobility-map-modes button:last-child',
+    ) as HTMLButtonElement;
+    cycloButton.click();
+    fixture.detectChanges();
+    expect(cycloButton.getAttribute('aria-pressed')).toBe('true');
     expect(content).not.toContain('Fréquence des contrôles par zone');
     expect(content).not.toContain('Parc dans la période');
     expect(content).not.toContain('Conducteurs dans la période');
@@ -307,6 +338,29 @@ describe('AnalyticsPanels', () => {
     expect(fixture.nativeElement.textContent).toContain('Concentration élevée à vérifier');
     expect(fixture.nativeElement.textContent).toContain('75 %');
     expect(fixture.nativeElement.textContent).toContain('150 / 200 contrôles');
+  });
+
+  it('keeps the road map visible when the selected period has no observations', async () => {
+    api.getHeatmap.mockReturnValue(
+      of({
+        period,
+        limitations: [],
+        source: 'inspections',
+        features: { type: 'FeatureCollection', features: [] },
+      }),
+    );
+    (fixture.nativeElement.querySelector('.analytics-filters') as HTMLFormElement).dispatchEvent(
+      new Event('submit'),
+    );
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain(
+        'Les rues restent affichées sans intensité.',
+      );
+      expect(fixture.nativeElement.querySelector('.mobility-map__road')).not.toBeNull();
+    });
+    expect(fixture.nativeElement.querySelector('.mobility-map__point')).toBeNull();
   });
 
   it('applies zone, threshold, quota simulation and AI interpretation', () => {

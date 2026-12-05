@@ -1,5 +1,7 @@
 @import './app/features/auth/auth-forms.css';
 @import './app/features/dashboard/dashboard-page/dashboard-page.css';
+@import 'leaflet/dist/leaflet.css';
+@import './app/features/dashboard/analytics-panels/analytics-map.css';
 
 :root {
   color-scheme: light;

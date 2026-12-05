@@ -447,11 +447,52 @@
         <p class="analytics-message--error" role="alert">{{ heatmapError() }}</p>
       } @else if (heatmap(); as result) {
         @if (points().length === 0) {
-          <p>Aucun point pour cette période et cette source.</p>
-        } @else {
+          <p>Aucun point pour cette période et cette source. Les rues restent affichées sans intensité.</p>
+        }
+          <div class="mobility-map-heading">
+            <div>
+              <h4>Toamasina · densité des contrôles</h4>
+              <p>Chaque marqueur regroupe les positions proches (cellule GPS d’environ 100 m).</p>
+            </div>
+            <div class="mobility-map-modes" role="group" aria-label="Catégorie de véhicules sur la carte">
+              <button type="button" [attr.aria-pressed]="mapCategory() === 'all'" (click)="setMapCategory('all')">Tous</button>
+              <button type="button" [attr.aria-pressed]="mapCategory() === 'tuk_tuk'" (click)="setMapCategory('tuk_tuk')">Tuk-tuk</button>
+              <button type="button" [attr.aria-pressed]="mapCategory() === 'cyclo_pousse'" (click)="setMapCategory('cyclo_pousse')">Cyclo-pousse</button>
+            </div>
+            <div class="mobility-map-legend" aria-label="Intensité relative des contrôles">
+              <span><i class="mobility-map-legend__low"></i>Faible</span>
+              <span><i class="mobility-map-legend__medium"></i>Modérée</span>
+              <span><i class="mobility-map-legend__high"></i>Élevée</span>
+            </div>
+            <div class="mobility-map-controls" role="group" aria-label="Contrôles de la carte">
+              <span class="mobility-map__zoom-level" aria-live="polite">
+                Zoom {{ mapZoom() }}
+              </span>
+              <button type="button" (click)="resetMapView()">
+                Recentrer
+              </button>
+            </div>
+          </div>
+          <div
+            #mapHost
+            class="mobility-map"
+            role="application"
+            aria-label="Carte interactive des contrôles GPS à Toamasina"
+          ></div>
+          @if (roadNetworkLoading()) {
+            <p role="status">Chargement des rues de Toamasina…</p>
+          }
+          @if (roadNetworkError()) {
+            <p class="analytics-message--error" role="alert">{{ roadNetworkError() }}</p>
+          }
+          <p class="analytics-card__limitation">
+            La couleur compare les contrôles enregistrés, pas le trafic total. Chaque point est
+            associé à la rue OSM la plus proche dans un rayon de 90 m; cette approximation doit
+            être vérifiée sur le terrain.
+          </p>
           @if (primaryHotspot(); as hotspot) {
             <p class="hotspot-banner">
-              Point chaud principal :
+              Point de contrôle le plus fréquent :
               <strong>
                 {{ formatCoordinate(hotspot.geometry.coordinates[1]) }}° lat.,
                 {{ formatCoordinate(hotspot.geometry.coordinates[0]) }}° long.
@@ -459,19 +500,33 @@
               ({{ formatNumber(hotspot.properties.count) }} observations)
             </p>
           }
-          <ul class="heatmap-points">
-            @for (point of points(); track $index) {
-              <li>
-                <span class="heatmap-points__marker" aria-hidden="true"></span>
-                <span
-                  >{{ formatCoordinate(point.geometry.coordinates[1]) }}° lat.,
-                  {{ formatCoordinate(point.geometry.coordinates[0]) }}° long.</span
-                >
-                <strong>{{ formatNumber(point.properties.count) }} observations</strong>
-              </li>
-            }
-          </ul>
-        }
+          @if (busiestRoad(); as road) {
+            <p class="hotspot-banner">
+              Route la plus contrôlée pour ce filtre :
+              <strong>{{ road.properties.name ?? 'Route non nommée' }}</strong>
+              ({{ formatNumber(roadSelectedCount(road)) }} contrôles)
+            </p>
+          }
+        <ul class="heatmap-points">
+          @for (point of points(); track $index) {
+            <li>
+              <span
+                class="heatmap-points__marker"
+                [style.background-color]="mapColor(point.properties)"
+                aria-hidden="true"
+              ></span>
+              <span
+                >{{ formatCoordinate(point.geometry.coordinates[1]) }}° lat.,
+                {{ formatCoordinate(point.geometry.coordinates[0]) }}° long.</span
+              >
+              <strong>{{ formatNumber(point.properties.count) }} observations</strong>
+              <small>
+                {{ formatNumber(point.properties.tuk_tuk) }} tuk-tuk ·
+                {{ formatNumber(point.properties.cyclo_pousse) }} cyclo-pousse
+              </small>
+            </li>
+          }
+        </ul>
       } @else {
         <p>Aucune donnée pour cette période et cette source.</p>
       }
