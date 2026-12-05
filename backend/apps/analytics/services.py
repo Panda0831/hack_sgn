@@ -6,7 +6,14 @@ from django.utils import timezone
 from apps.analytics import selectors
 from apps.mobility.models import Shift
 from apps.mobility.services import aggregate_traffic_counts, aggregate_traffic_levels
-from apps.registry.models import Assignment, Document, DocumentType, Status, Vehicle
+from apps.registry.models import (
+    Assignment,
+    Document,
+    DocumentType,
+    Status,
+    Vehicle,
+    VehicleType,
+)
 from apps.registry.services import find_duplicate_records, get_compliance_status
 
 OVERVIEW_LIMITATIONS = [
@@ -59,6 +66,21 @@ def get_overview(*, actor, from_date, to_date, zone=None):
 
 def get_heatmap(*, actor, from_date, to_date, source, zone=None):
     locations = {}
+
+    def add_observation(point, *, count, tuk_tuk=0, cyclo_pousse=0, unknown=0):
+        # Round to roughly 100 m cells so normal GPS drift does not split a hotspot.
+        longitude = round(point.x, 3)
+        latitude = round(point.y, 3)
+        key = (longitude, latitude)
+        totals = locations.setdefault(
+            key,
+            {"count": 0, "tuk_tuk": 0, "cyclo_pousse": 0, "unknown": 0},
+        )
+        totals["count"] += count
+        totals["tuk_tuk"] += tuk_tuk
+        totals["cyclo_pousse"] += cyclo_pousse
+        totals["unknown"] += unknown
+
     if source == "inspections":
         for inspection in selectors.inspections_in_period(
             actor=actor,
@@ -66,11 +88,19 @@ def get_heatmap(*, actor, from_date, to_date, source, zone=None):
             to_date=to_date,
             zone=zone,
         ):
-            point = inspection.location
-            key = (point.x, point.y)
-            locations[key] = locations.get(key, 0) + 1
+            vehicle_type = inspection.vehicle.type if inspection.vehicle else None
+            add_observation(
+                inspection.location,
+                count=1,
+                tuk_tuk=int(vehicle_type == VehicleType.TUK_TUK),
+                cyclo_pousse=int(vehicle_type == VehicleType.CYCLO_POUSSE),
+                unknown=int(
+                    vehicle_type not in {VehicleType.TUK_TUK, VehicleType.CYCLO_POUSSE}
+                ),
+            )
         source_limitations = [
-            "Une inspection représente une observation, pas un comptage du trafic."
+            "Une inspection représente un véhicule contrôlé, pas un comptage exhaustif du trafic.",
+            "Les positions sont regroupées par cellules GPS d’environ 100 m ; aucun nom de rue n’est déduit.",
         ]
     else:
         for count in selectors.traffic_counts_in_period(
@@ -78,21 +108,27 @@ def get_heatmap(*, actor, from_date, to_date, source, zone=None):
             to_date=to_date,
             zone=zone,
         ):
-            point = count.location
-            key = (point.x, point.y)
-            weight = 1 if count.traffic_level else count.tuk_count + count.cyclo_count
-            locations[key] = locations.get(key, 0) + weight
+            if count.traffic_level:
+                add_observation(count.location, count=1, unknown=1)
+            else:
+                add_observation(
+                    count.location,
+                    count=count.tuk_count + count.cyclo_count,
+                    tuk_tuk=count.tuk_count,
+                    cyclo_pousse=count.cyclo_count,
+                )
         source_limitations = [
-            "Les observations qualitatives valent une observation ; les comptages chiffrés additionnent les deux catégories."
+            "Les observations qualitatives valent une observation ; les comptages chiffrés additionnent les deux catégories.",
+            "Les positions sont regroupées par cellules GPS d’environ 100 m ; aucun nom de rue n’est déduit.",
         ]
 
     features = [
         {
             "type": "Feature",
             "geometry": {"type": "Point", "coordinates": [longitude, latitude]},
-            "properties": {"count": count},
+            "properties": totals,
         }
-        for (longitude, latitude), count in sorted(locations.items())
+        for (longitude, latitude), totals in sorted(locations.items())
     ]
     return {
         "period": _period(from_date, to_date),

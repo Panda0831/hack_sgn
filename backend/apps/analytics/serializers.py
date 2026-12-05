@@ -109,10 +109,17 @@ class GeoJSONPointSerializer(serializers.Serializer):
     )
 
 
+class HeatmapPropertiesSerializer(serializers.Serializer):
+    count = serializers.IntegerField(min_value=0)
+    tuk_tuk = serializers.IntegerField(min_value=0)
+    cyclo_pousse = serializers.IntegerField(min_value=0)
+    unknown = serializers.IntegerField(min_value=0)
+
+
 class GeoJSONFeatureSerializer(serializers.Serializer):
     type = serializers.ChoiceField(choices=("Feature",))
     geometry = GeoJSONPointSerializer()
-    properties = serializers.DictField(child=serializers.IntegerField())
+    properties = HeatmapPropertiesSerializer()
 
 
 class GeoJSONFeatureCollectionSerializer(serializers.Serializer):

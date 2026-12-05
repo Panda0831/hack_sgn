@@ -47,6 +47,7 @@ describe('AnalyticsPanels', () => {
           period,
           limitations: [],
           observations: 1,
+          legacy_observations: 1,
           tuk_count: 90,
           cyclo_count: 60,
           observed_minutes: 15,
@@ -63,12 +64,12 @@ describe('AnalyticsPanels', () => {
               {
                 type: 'Feature',
                 geometry: { type: 'Point', coordinates: [49.41, -18.16] },
-                properties: { count: 20 },
+                properties: { count: 20, tuk_tuk: 12, cyclo_pousse: 6, unknown: 2 },
               },
               {
                 type: 'Feature',
                 geometry: { type: 'Point', coordinates: [49.4, -18.15] },
-                properties: { count: 130 },
+                properties: { count: 130, tuk_tuk: 80, cyclo_pousse: 45, unknown: 5 },
               },
             ],
           },

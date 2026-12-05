@@ -5,8 +5,8 @@
       <nav aria-label="Fil d’Ariane">
         <a routerLink="/dashboard">Administration</a><span>/</span><strong>Conformité</strong>
       </nav>
-      <h1>Suivi de conformité</h1>
-      <p>Statuts calculés à partir des données et justificatifs disponibles dans le registre.</p>
+      <h1>Suivi des échéances</h1>
+      <p>Chauffeurs, propriétaires et véhicules à régulariser.</p>
     </div>
     <button type="button" (click)="load()" [disabled]="loading()">Actualiser</button>
   </header>
@@ -14,29 +14,284 @@
   @if (error()) {
     <div class="error-banner" role="alert">{{ error() }}</div>
   }
+  @if (notice()) {
+    <div class="notice-banner" role="status">{{ notice() }}</div>
+  }
 
   @if (loading()) {
     <section class="panel loading" role="status">Chargement des dossiers et justificatifs…</section>
-  } @else if (!error()) {
+  } @else if (!error() || expiringDocuments().length || drivers().length) {
+    @if (expiringDocuments().length) {
+      <aside class="expiry-alert" role="alert">
+        <strong>{{ expiringDocuments().length }} échéance(s) à traiter</strong>
+        <span>
+          {{ dueSoonDocuments().length }} document(s) arrivent à échéance dans les 30 jours et
+          {{ expiredDocuments().length }} sont expirés.
+        </span>
+      </aside>
+    }
+
     <section class="summary-grid" aria-label="Indicateurs de conformité">
-      <article><span>Chauffeurs non conformes</span><strong>{{ nonCompliantDrivers().length }}</strong></article>
-      <article><span>Véhicules non conformes</span><strong>{{ nonCompliantVehicles().length }}</strong></article>
+      <article class="metric-card metric-card--danger">
+        <span>Non conformes</span><strong>{{ nonCompliantCount() }}</strong>
+        <small>Chauffeurs et véhicules actifs</small>
+      </article>
+      <article class="metric-card metric-card--warning">
+        <span>Bientôt expirés</span><strong>{{ dueSoonDocuments().length }}</strong>
+        <small>Dans les 30 prochains jours</small>
+      </article>
+      <article class="metric-card metric-card--muted">
+        <span>Restreints</span><strong>{{ restrictedCount() }}</strong>
+        <small>Profils suspendus</small>
+      </article>
+      <article class="metric-card">
+        <span>Conformité inconnue</span><strong>{{ unknownVehicles().length }}</strong>
+        <small>Véhicules à examiner</small>
+      </article>
+      <article><span>Documents à traiter</span><strong>{{ expiringDocuments().length }}</strong></article>
+      <article><span>Échéances proches</span><strong>{{ dueSoonDocuments().length }}</strong></article>
       <article><span>Documents expirés</span><strong>{{ expiredDocuments().length }}</strong></article>
-      <article><span>Conformité inconnue</span><strong>{{ unknownVehicles().length }}</strong></article>
+      <article><span>Chauffeurs non conformes</span><strong>{{ nonCompliantDrivers().length }}</strong></article>
+    </section>
+
+    <section class="panel compliance-chart-panel">
+      <header class="section-heading">
+        <div>
+          <h2>Vue graphique de la conformité</h2>
+          <p>Indicateurs calculés en direct depuis les dossiers du registre.</p>
+        </div>
+        <span class="chart-period">Données actuelles</span>
+      </header>
+      <div class="compliance-chart" role="img" aria-label="Graphique des dossiers de conformité">
+        @for (bar of chartBars(); track bar.label) {
+          <div class="chart-row">
+            <span class="chart-label">{{ bar.label }}</span>
+            <div class="chart-track">
+              <span
+                class="chart-bar"
+                [style.width.%]="bar.percentage"
+                [style.backgroundColor]="bar.color"
+              ></span>
+            </div>
+            <strong class="chart-value">{{ bar.value }}</strong>
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="panel tracking-panel">
+      <header class="section-heading">
+        <div>
+          <h2>Dossiers à suivre</h2>
+          <p>Recherche parmi les conducteurs, véhicules et échéances chargés.</p>
+        </div>
+        <a routerLink="/registre">Ouvrir le registre</a>
+      </header>
+      <label class="tracking-search">
+        <span class="sr-only">Rechercher un chauffeur, un propriétaire ou un véhicule</span>
+        <input
+          type="search"
+          [value]="searchTerm()"
+          (input)="setSearch($event)"
+          placeholder="Rechercher un dossier..."
+        />
+      </label>
+      <div class="tracking-list">
+        @for (item of trackedCases(); track item.id) {
+          <article class="tracking-case">
+            <div class="tracking-case__content">
+              <div class="tracking-case__heading">
+                <div>
+                  <h3>{{ item.name }}</h3>
+                  <span>{{ item.kind }} · {{ item.reference }}</span>
+                </div>
+                <span
+                  class="case-status"
+                  [class.case-status--danger]="item.status === 'Non conforme'"
+                  [class.case-status--warning]="item.status === 'À surveiller'"
+                  [class.case-status--muted]="item.status === 'Restreint'"
+                >
+                  {{ item.status }}
+                </span>
+              </div>
+              <p class="tracking-reason">{{ item.reason }}</p>
+              <div class="tracking-actions">
+                @if (item.phone) {
+                  <button type="button" (click)="toggleContact(item.id)">
+                    {{ contactVisible(item.id) ? 'Masquer le numéro' : 'Contacter' }}
+                  </button>
+                  @if (contactVisible(item.id)) {
+                    <span class="contact-number">{{ item.phone }}</span>
+                  }
+                } @else {
+                  <span class="missing-phone">Numéro indisponible</span>
+                }
+                <a routerLink="/registre">Dossier</a>
+                <button
+                  type="button"
+                  class="restrict-action"
+                  disabled
+                  title="La restriction doit être appliquée depuis une API dédiée."
+                >
+                  Restreindre
+                </button>
+              </div>
+            </div>
+          </article>
+        } @empty {
+          <p class="empty">Aucun dossier ne correspond à cette recherche.</p>
+        }
+      </div>
     </section>
 
     <section class="panel">
       <header class="section-heading">
-        <div><h2>Chauffeurs à régulariser</h2><p>Motifs retournés par l’API du registre.</p></div>
+        <div>
+          <h2>Pièces à renouveler</h2>
+          <p>Classement automatique des pièces actives arrivant à échéance sous 30 jours ou déjà expirées.</p>
+        </div>
+        <a routerLink="/notifications">Notifications</a>
+      </header>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Dossier</th>
+              <th>Justificatif</th>
+              <th>Échéance</th>
+              <th>Contact</th>
+              <th>Suivi administratif</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (document of expiringDocuments(); track document.id) {
+              <tr [class.overdue-row]="document.daysRemaining < 0">
+                <td>
+                  <strong>{{ document.targetLabel }}</strong>
+                  @if (document.vehicle_id) {
+                    <small>{{ documentTarget(document) }}</small>
+                  }
+                </td>
+                <td>{{ documentLabel(document.type) }}</td>
+                <td>
+                  <strong>{{ expiryLabel(document) }}</strong>
+                  <small>{{ document.expires_on }}</small>
+                </td>
+                <td>
+                  @if (document.phone) {
+                    <a class="phone-link" [href]="'tel:' + document.phone">{{ document.phone }}</a>
+                  } @else {
+                    <span class="missing-phone">Téléphone non renseigné</span>
+                  }
+                </td>
+                <td>
+                  <div class="follow-up-actions">
+                    @if (canManage()) {
+                      <button
+                        type="button"
+                        [disabled]="!document.phone || pendingDocumentId() === document.id"
+                        (click)="simulateMessage(document)"
+                      >
+                        Simuler le rappel
+                      </button>
+                      @if (document.daysRemaining < 0 && document.qrTargetId) {
+                        @if (qrWasRevoked(document)) {
+                          <span class="revoked-state">QR révoqué</span>
+                        } @else {
+                          <button
+                            class="danger"
+                            type="button"
+                            [disabled]="pendingQrId() === document.id"
+                            (click)="revokeQr(document)"
+                          >
+                            Révoquer le QR
+                          </button>
+                        }
+                      }
+                      <button type="button" (click)="openRenewal(document)">
+                        Déposer une nouvelle pièce
+                      </button>
+                    }
+                  </div>
+                  @if (simulatedMessages()[document.id]) {
+                    <p class="simulation-note">
+                      Rappel simulé vers {{ document.phone }}.
+                      Aucun SMS réel n’a été envoyé.
+                      <span>{{ messageFor(document) }}</span>
+                    </p>
+                  }
+                  @if (renewalDocumentId() === document.id) {
+                    <form class="renewal-form" (submit)="$event.preventDefault(); saveRenewal(document)">
+                      <label>
+                        Nouvelle date d’expiration
+                        <input
+                          type="date"
+                          [min]="minimumExpiryDate()"
+                          [value]="renewalExpiry()"
+                          (input)="setRenewalExpiry($event)"
+                          required
+                        />
+                      </label>
+                      <label>
+                        Justificatif renouvelé
+                        <input
+                          type="file"
+                          accept="application/pdf,image/jpeg,image/png"
+                          (change)="setRenewalFile($event)"
+                          required
+                        />
+                      </label>
+                      <div class="form-actions">
+                        <button
+                          class="primary-button"
+                          type="submit"
+                          [disabled]="!renewalReady() || pendingDocumentId() === document.id"
+                        >
+                          {{ pendingDocumentId() === document.id ? 'Enregistrement…' : 'Déposer et valider' }}
+                        </button>
+                        <button type="button" (click)="closeRenewal()">Annuler</button>
+                      </div>
+                      <small>La nouvelle pièce sera déposée, validée et le QR lié rechargé.</small>
+                    </form>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="5" class="empty">Aucune pièce active n’expire dans les 30 prochains jours.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (qrRefreshResults().length) {
+        <div class="qr-refreshes" aria-label="Codes QR rechargés">
+          @for (result of qrRefreshResults(); track result.id) {
+            @if (result.imageUrl) {
+              <figure>
+                <img [src]="result.imageUrl" [alt]="'Nouveau QR de ' + result.label" />
+                <figcaption>{{ result.label }} · {{ result.issued ? 'QR réémis' : 'QR rechargé' }}</figcaption>
+              </figure>
+            } @else if (result.unavailable) {
+              <p>{{ result.label }} : aucun QR actif à recharger.</p>
+            } @else {
+              <p>{{ result.label }} : le QR n’a pas pu être rechargé.</p>
+            }
+          }
+        </div>
+      }
+    </section>
+
+    <section class="panel">
+      <header class="section-heading">
+        <div><h2>Chauffeurs non conformes</h2><p>État renvoyé par le registre.</p></div>
         <a routerLink="/registre">Ouvrir le registre</a>
       </header>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Chauffeur</th><th>Motifs de non-conformité</th><th>Statut</th></tr></thead>
+          <thead><tr><th>Chauffeur</th><th>Motifs</th><th>Statut</th></tr></thead>
           <tbody>
             @for (driver of nonCompliantDrivers(); track driver.id) {
               <tr>
-                <td><strong>{{ fullName(driver.first_name, driver.last_name) }}</strong><small>{{ driver.id }}</small></td>
+                <td><strong>{{ fullName(driver.first_name, driver.last_name) }}</strong><small>{{ driver.phone || 'Téléphone non renseigné' }}</small></td>
                 <td>
                   @if (driver.compliance_reasons.length) {
                     {{ driver.compliance_reasons.join(', ') }}
@@ -56,17 +311,17 @@
 
     <section class="panel">
       <header class="section-heading">
-        <div><h2>Véhicules à régulariser</h2><p>Les raisons sont calculées côté backend.</p></div>
+        <div><h2>Véhicules non conformes</h2><p>Tuk-tuks et cyclo-pousses du registre.</p></div>
         <a routerLink="/registre">Ouvrir le registre</a>
       </header>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Véhicule</th><th>Type</th><th>Motifs de non-conformité</th></tr></thead>
+          <thead><tr><th>Véhicule</th><th>Propriétaire</th><th>Motifs</th></tr></thead>
           <tbody>
             @for (vehicle of nonCompliantVehicles(); track vehicle.id) {
               <tr>
-                <td><strong>{{ vehicle.registration_number }}</strong><small>{{ vehicle.id }}</small></td>
-                <td>{{ vehicle.type === 'TUK_TUK' ? 'Tuk-tuk' : 'Cyclo-pousse' }}</td>
+                <td><strong>{{ vehicle.registration_number }}</strong><small>{{ vehicle.type === 'TUK_TUK' ? 'Tuk-tuk' : 'Cyclo-pousse' }}</small></td>
+                <td>{{ ownerLabel(vehicle.owner_id) }}</td>
                 <td>
                   @if (vehicle.compliance_reasons.length) {
                     {{ vehicle.compliance_reasons.join(', ') }}
@@ -88,34 +343,19 @@
         </p>
       }
     </section>
-
     <section class="panel">
       <header class="section-heading">
-        <div><h2>Documents expirés</h2><p>Échéance antérieure à la date locale de consultation.</p></div>
-        <a routerLink="/registre">Gérer les justificatifs</a>
+        <div>
+          <h2>Analyse MobiVerify</h2>
+          <p>Priorisation basée sur les statuts et échéances du registre.</p>
+        </div>
       </header>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Document</th><th>Dossier lié</th><th>Échéance</th><th>Statut</th></tr></thead>
-          <tbody>
-            @for (document of expiredDocuments(); track document.id) {
-              <tr>
-                <td>{{ document.type }}</td>
-                <td>{{ documentTarget(document) }}</td>
-                <td>{{ document.expires_on }}</td>
-                <td>{{ document.status }}</td>
-              </tr>
-            } @empty {
-              <tr><td colspan="4" class="empty">Aucun document actif expiré.</td></tr>
-            }
-          </tbody>
-        </table>
-      </div>
+      <p class="recommendation">{{ recommendation() }}</p>
     </section>
-
     <p class="limitation">
-      Le backend ne fournit pas d’API de suivi administratif, de prise de contact, de restriction
-      ou de régularisation. Aucune sanction ni modification de dossier n’est déclenchée ici.
+      Les rappels sont simulés dans cette interface : aucun SMS n’est transmis à un opérateur.
+      La révocation du QR est toujours une décision manuelle de l’administration après vérification
+      de l’absence de réponse.
     </p>
   }
 </main>

@@ -157,7 +157,7 @@ describe('AnalyticsApiService', () => {
           {
             type: 'Feature',
             geometry: { type: 'Point', coordinates: [49.4, -18.15] },
-            properties: { count: 20 },
+            properties: { count: 20, tuk_tuk: 12, cyclo_pousse: 6, unknown: 2 },
           },
         ],
       },

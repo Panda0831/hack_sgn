@@ -56,7 +56,12 @@ export interface AnalyticsHeatmapFeature {
     type: 'Point';
     coordinates: [longitude: number, latitude: number];
   };
-  properties: { count: number };
+  properties: {
+    count: number;
+    tuk_tuk: number;
+    cyclo_pousse: number;
+    unknown: number;
+  };
 }
 
 export interface AnalyticsHeatmap {

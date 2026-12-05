@@ -15,6 +15,7 @@ from apps.registry.models import (
     Driver,
     Status,
     Vehicle,
+    VehicleType,
 )
 
 pytestmark = pytest.mark.django_db
@@ -85,10 +86,17 @@ def _create_traffic_count(
     )
 
 
-def _create_inspection(agent, *, inspected_at, location=(49.4, -18.15)):
+def _create_inspection(
+    agent,
+    *,
+    inspected_at,
+    location=(49.4, -18.15),
+    vehicle=None,
+):
     return Inspection.objects.create(
         client_id=uuid4(),
         agent=agent,
+        vehicle=vehicle,
         inspected_at=inspected_at,
         location=Point(*location, srid=4326),
         result=InspectionResult.UNKNOWN,
@@ -159,7 +167,7 @@ def test_overview_zero_records_and_invalid_period(client, admin_user):
 
 
 def test_heatmap_keeps_inspections_and_counts_separate(
-    client, municipal_user, police_user
+    client, municipal_user, police_user, owner, vehicle
 ):
     today = timezone.localdate()
     moment = _date_start(today) + timedelta(hours=12)
@@ -182,8 +190,25 @@ def test_heatmap_keeps_inspections_and_counts_separate(
         tuk_count=4,
         cyclo_count=1,
     )
-    _create_inspection(police_user, inspected_at=moment)
-    _create_inspection(police_user, inspected_at=moment + timedelta(minutes=1))
+    cyclo = Vehicle.objects.create(
+        owner=owner,
+        registration_number="TM-720-CY91",
+        type=VehicleType.CYCLO_POUSSE,
+        status=Status.ACTIVE,
+        declared_zone="centre",
+    )
+    _create_inspection(
+        police_user,
+        inspected_at=moment,
+        location=(49.4001, -18.1501),
+        vehicle=vehicle,
+    )
+    _create_inspection(
+        police_user,
+        inspected_at=moment + timedelta(minutes=1),
+        location=(49.4002, -18.1502),
+        vehicle=cyclo,
+    )
     _create_inspection(
         police_user,
         inspected_at=moment,
@@ -212,7 +237,12 @@ def test_heatmap_keeps_inspections_and_counts_separate(
                 "type": "Point",
                 "coordinates": [49.4, -18.15],
             },
-            "properties": {"count": 25},
+            "properties": {
+                "count": 25,
+                "tuk_tuk": 14,
+                "cyclo_pousse": 11,
+                "unknown": 0,
+            },
         },
         {
             "type": "Feature",
@@ -220,12 +250,41 @@ def test_heatmap_keeps_inspections_and_counts_separate(
                 "type": "Point",
                 "coordinates": [49.5, -18.16],
             },
-            "properties": {"count": 5},
+            "properties": {
+                "count": 5,
+                "tuk_tuk": 4,
+                "cyclo_pousse": 1,
+                "unknown": 0,
+            },
         },
     ]
-    assert [feature["properties"]["count"] for feature in inspection_features] == [
-        2,
-        1,
+    assert inspection_features == [
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [49.4, -18.15],
+            },
+            "properties": {
+                "count": 2,
+                "tuk_tuk": 1,
+                "cyclo_pousse": 1,
+                "unknown": 0,
+            },
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [49.5, -18.16],
+            },
+            "properties": {
+                "count": 1,
+                "tuk_tuk": 0,
+                "cyclo_pousse": 0,
+                "unknown": 1,
+            },
+        },
     ]
     assert traffic.json()["source"] == "traffic_counts"
     assert inspections.json()["source"] == "inspections"
@@ -603,16 +662,30 @@ def test_dashboard_endpoints_empty_data_contract_and_types(client, decision_user
         "period",
         "limitations",
         "observations",
+        "legacy_observations",
         "tuk_count",
         "cyclo_count",
         "observed_minutes",
+        "traffic_levels",
     }
     assert traffic_data["period"] == query
     assert isinstance(traffic_data["limitations"], list)
     assert all(
         isinstance(traffic_data[key], int) and traffic_data[key] == 0
-        for key in ("observations", "tuk_count", "cyclo_count", "observed_minutes")
+        for key in (
+            "observations",
+            "legacy_observations",
+            "tuk_count",
+            "cyclo_count",
+            "observed_minutes",
+        )
     )
+    assert traffic_data["traffic_levels"] == {
+        "FLUID": 0,
+        "NORMAL": 0,
+        "DENSE": 0,
+        "BLOCKED": 0,
+    }
 
 
 def test_driver_statistics_counts_compliance_assignments_and_zone(

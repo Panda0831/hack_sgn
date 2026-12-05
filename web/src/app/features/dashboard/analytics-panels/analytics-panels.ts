@@ -1,8 +1,18 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  ElementRef,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import * as L from 'leaflet';
 import { finalize } from 'rxjs';
 import { AnalyticsApiService } from '../../../core/analytics/analytics-api.service';
 import {
@@ -32,6 +42,26 @@ export interface ConcentrationAlert {
 
 type AnalyticsSection = 'overview' | 'carte' | 'pulse' | 'quotas' | 'ia';
 
+type OsmRoadFeature = {
+  type: 'Feature';
+  id: string;
+  geometry: { type: 'LineString'; coordinates: Array<[number, number]> };
+  properties: { highway: string; name: string | null };
+};
+
+type MappedRoad = OsmRoadFeature & {
+  count: number;
+  tuk_tuk: number;
+  cyclo_pousse: number;
+  unknown: number;
+};
+
+type MapCategory = 'all' | 'tuk_tuk' | 'cyclo_pousse';
+
+const TOAMASINA_CENTER: L.LatLngTuple = [-18.15, 49.41];
+const TOAMASINA_INITIAL_ZOOM = 13;
+const ROAD_SNAP_DISTANCE_METERS = 90;
+
 @Component({
   selector: 'app-analytics-panels',
   imports: [ReactiveFormsModule, RouterLink],
@@ -42,6 +72,10 @@ export class AnalyticsPanels {
   private readonly api = inject(AnalyticsApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly mapHost = viewChild<ElementRef<HTMLDivElement>>('mapHost');
+  private mapInstance: L.Map | null = null;
+  private roadLayer: L.LayerGroup | null = null;
+  private pointLayer: L.LayerGroup | null = null;
   private overviewRequestId = 0;
   private driversRequestId = 0;
   private trafficRequestId = 0;
@@ -82,6 +116,7 @@ export class AnalyticsPanels {
     to: '2026-12-04',
   });
   protected readonly activeSection = signal<AnalyticsSection>('overview');
+  protected readonly mapCategory = signal<MapCategory>('all');
   protected readonly activeZone = signal<string | undefined>(undefined);
   protected readonly thresholdValue = signal(200);
   protected readonly thresholdBasis = signal<ThresholdBasis>('traffic');
@@ -92,6 +127,7 @@ export class AnalyticsPanels {
   protected readonly drivers = signal<AnalyticsDrivers | null>(null);
   protected readonly traffic = signal<AnalyticsTraffic | null>(null);
   protected readonly heatmap = signal<AnalyticsHeatmap | null>(null);
+  protected readonly roadNetwork = signal<OsmRoadFeature[]>([]);
   protected readonly simulation = signal<AnalyticsQuotaSimulation | null>(null);
   protected readonly mobilityAi = signal<AiAgentRun | null>(null);
   protected readonly adviceAi = signal<AiAgentRun | null>(null);
@@ -100,6 +136,7 @@ export class AnalyticsPanels {
   protected readonly driversLoading = signal(false);
   protected readonly trafficLoading = signal(false);
   protected readonly heatmapLoading = signal(false);
+  protected readonly roadNetworkLoading = signal(false);
   protected readonly simulationLoading = signal(false);
   protected readonly aiLoading = signal(false);
   protected readonly hasExportData = computed(
@@ -110,6 +147,7 @@ export class AnalyticsPanels {
   protected readonly driversError = signal<string | null>(null);
   protected readonly trafficError = signal<string | null>(null);
   protected readonly heatmapError = signal<string | null>(null);
+  protected readonly roadNetworkError = signal<string | null>(null);
   protected readonly simulationError = signal<string | null>(null);
   protected readonly aiError = signal<string | null>(null);
 
@@ -120,6 +158,21 @@ export class AnalyticsPanels {
 
   protected readonly primaryHotspot = computed<AnalyticsHeatmapFeature | null>(
     () => this.sortedPoints()[0] ?? null,
+  );
+
+  protected readonly mapZoom = signal(TOAMASINA_INITIAL_ZOOM);
+  protected readonly mapHotspot = computed<AnalyticsHeatmapFeature | null>(() => {
+    const points = this.sortedPoints();
+    const maximum = Math.max(0, ...points.map((point) => this.selectedCount(point.properties)));
+    return points.find((point) => this.selectedCount(point.properties) === maximum && maximum > 0) ?? null;
+  });
+  protected readonly mappedRoads = computed<MappedRoad[]>(() => this.matchPointsToRoads());
+  protected readonly busiestRoad = computed<MappedRoad | null>(() => {
+    const activeRoads = this.mappedRoads().filter((road) => this.selectedCount(road) > 0);
+    return activeRoads.sort((a, b) => this.selectedCount(b) - this.selectedCount(a))[0] ?? null;
+  });
+  protected readonly busiestRoadCount = computed(() =>
+    Math.max(1, ...this.mappedRoads().map((road) => this.selectedCount(road))),
   );
 
   protected readonly concentrationAlert = computed<ConcentrationAlert | null>(() => {
@@ -201,6 +254,26 @@ export class AnalyticsPanels {
     return hints;
   });
 
+  private readonly mapHostEffect = effect(() => {
+    const host = this.mapHost()?.nativeElement;
+    if (host && !this.mapInstance) this.initializeMap(host);
+  });
+
+  private readonly mapLayerEffect = effect(() => {
+    const roads = this.mappedRoads();
+    const points = this.sortedPoints();
+    const hotspot = this.mapHotspot();
+    this.mapCategory();
+    if (this.mapInstance) this.renderMapLayers(roads, points, hotspot);
+  });
+
+  private readonly mapVisibilityEffect = effect(() => {
+    const section = this.activeSection();
+    if (section === 'overview' || section === 'carte') {
+      queueMicrotask(() => this.mapInstance?.invalidateSize());
+    }
+  });
+
   constructor() {
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const section = params.get('section');
@@ -212,6 +285,11 @@ export class AnalyticsPanels {
       );
     });
     this.loadAnalytics();
+    this.loadRoadNetwork();
+  }
+
+  protected resetMapView(): void {
+    this.mapInstance?.setView(TOAMASINA_CENTER, TOAMASINA_INITIAL_ZOOM);
   }
 
   protected isVisible(section: Exclude<AnalyticsSection, 'overview'>): boolean {
@@ -404,6 +482,280 @@ export class AnalyticsPanels {
 
   protected points(): AnalyticsHeatmapFeature[] {
     return this.sortedPoints();
+  }
+
+  protected setMapCategory(category: MapCategory): void {
+    this.mapCategory.set(category);
+  }
+
+  private initializeMap(host: HTMLDivElement): void {
+    const map = L.map(host, {
+      center: TOAMASINA_CENTER,
+      zoom: TOAMASINA_INITIAL_ZOOM,
+      minZoom: 10,
+      maxZoom: 19,
+      zoomSnap: 0.5,
+      zoomControl: false,
+    });
+    this.mapInstance = map;
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(map);
+    L.control
+      .zoom({ position: 'topright', zoomInTitle: 'Zoomer', zoomOutTitle: 'Dézoomer' })
+      .addTo(map);
+    this.roadLayer = L.layerGroup().addTo(map);
+    this.pointLayer = L.layerGroup().addTo(map);
+    map.on('zoomend', () => this.mapZoom.set(map.getZoom()));
+    this.mapZoom.set(map.getZoom());
+    this.renderMapLayers(this.mappedRoads(), this.sortedPoints(), this.mapHotspot());
+    queueMicrotask(() => map.invalidateSize());
+  }
+
+  private renderMapLayers(
+    roads: MappedRoad[],
+    points: AnalyticsHeatmapFeature[],
+    hotspot: AnalyticsHeatmapFeature | null,
+  ): void {
+    const roadLayer = this.roadLayer;
+    const pointLayer = this.pointLayer;
+    if (!roadLayer || !pointLayer) return;
+
+    roadLayer.clearLayers();
+    for (const road of roads) {
+      const coordinates = road.geometry.coordinates.map(
+        ([longitude, latitude]): L.LatLngTuple => [latitude, longitude],
+      );
+      L.polyline(coordinates, {
+        className: 'mobility-map__road',
+        color: this.roadColor(road),
+        weight: this.roadWidth(road),
+        opacity: road.count ? 0.88 : 0.32,
+        lineCap: 'round',
+        lineJoin: 'round',
+      })
+        .bindTooltip(this.roadDescription(road))
+        .addTo(roadLayer);
+    }
+
+    pointLayer.clearLayers();
+    const maximum = Math.max(1, ...points.map((point) => this.selectedCount(point.properties)));
+    for (const point of points) {
+      const [longitude, latitude] = point.geometry.coordinates;
+      const isHotspot = point === hotspot;
+      const location: L.LatLngTuple = [latitude, longitude];
+      const radius = this.mapRadius(point.properties);
+      if (isHotspot) {
+        L.circleMarker(location, {
+          className: 'mobility-map__hotspot-halo',
+          radius: radius + 10,
+          color: '#bd493d',
+          weight: 1,
+          fillColor: '#bd493d',
+          fillOpacity: 0.2,
+          interactive: false,
+        }).addTo(pointLayer);
+      }
+      const marker = L.circleMarker(location, {
+        className: 'mobility-map__point',
+        radius,
+        color: isHotspot ? '#8d302b' : '#fff',
+        weight: isHotspot ? 3 : 2,
+        fillColor: this.intensityColor(this.selectedCount(point.properties), maximum),
+        fillOpacity: 0.92,
+      }).bindPopup(this.mapPointPopup(point, isHotspot));
+      if (isHotspot) {
+        marker.bindTooltip(`Point chaud · ${this.formatNumber(point.properties.count)} obs.`, {
+          permanent: true,
+          direction: 'top',
+          offset: [0, -radius],
+          className: 'mobility-map__hotspot-label',
+        });
+      }
+      marker.addTo(pointLayer);
+    }
+  }
+
+  private mapPointPopup(point: AnalyticsHeatmapFeature, isHotspot: boolean): HTMLElement {
+    const content = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = isHotspot ? 'Point chaud principal' : 'Point d’observation';
+    const description = document.createElement('p');
+    description.textContent = this.pointDescription(point.properties);
+    content.append(title, description);
+    return content;
+  }
+
+  ngOnDestroy(): void {
+    this.mapInstance?.remove();
+    this.mapInstance = null;
+  }
+
+  protected roadColor(road: MappedRoad): string {
+    const count = this.selectedCount(road);
+    return count ? this.intensityColor(count, this.busiestRoadCount()) : '#c9d1cb';
+  }
+
+  protected roadWidth(road: MappedRoad): number {
+    const baseWidth =
+      road.properties.highway === 'primary'
+        ? 3.2
+        : road.properties.highway === 'secondary'
+          ? 2.5
+          : road.properties.highway === 'tertiary'
+            ? 1.9
+            : 1.2;
+    const count = this.selectedCount(road);
+    return baseWidth + (count ? Math.sqrt(count / this.busiestRoadCount()) * 2.2 : 0);
+  }
+
+  protected roadDescription(road: MappedRoad): string {
+    const name = road.properties.name ?? `Route ${road.properties.highway}`;
+    return `${name} : ${this.pointDescription(road)}`;
+  }
+
+  protected roadSelectedCount(road: MappedRoad): number {
+    return this.selectedCount(road);
+  }
+
+  protected mapColor(
+    counts: Pick<MappedRoad, 'count' | 'tuk_tuk' | 'cyclo_pousse'>,
+  ): string {
+    const maximum = Math.max(
+      1,
+      ...this.sortedPoints().map((point) => this.selectedCount(point.properties)),
+    );
+    const count = this.selectedCount(counts);
+    return count ? this.intensityColor(count, maximum) : '#c9d1cb';
+  }
+
+  protected mapRadius(
+    counts: Pick<MappedRoad, 'count' | 'tuk_tuk' | 'cyclo_pousse'>,
+  ): number {
+    const maximum = Math.max(
+      1,
+      ...this.sortedPoints().map((point) => this.selectedCount(point.properties)),
+    );
+    return 7 + Math.sqrt(this.selectedCount(counts) / maximum) * 13;
+  }
+
+  protected pointDescription(
+    counts:
+      | AnalyticsHeatmapFeature['properties']
+      | Pick<MappedRoad, 'count' | 'tuk_tuk' | 'cyclo_pousse' | 'unknown'>,
+  ): string {
+    return `${this.formatNumber(counts.count)} observations : ${this.formatNumber(counts.tuk_tuk)} tuk-tuk, ${this.formatNumber(counts.cyclo_pousse)} cyclo-pousse, ${this.formatNumber(counts.unknown)} catégorie inconnue.`;
+  }
+
+  private selectedCount(
+    counts: Pick<MappedRoad, 'count' | 'tuk_tuk' | 'cyclo_pousse'>,
+  ): number {
+    const category = this.mapCategory();
+    return category === 'tuk_tuk'
+      ? counts.tuk_tuk
+      : category === 'cyclo_pousse'
+        ? counts.cyclo_pousse
+        : counts.count;
+  }
+
+  private intensityColor(count: number, maximum: number): string {
+    const share = count / maximum;
+    if (share >= 0.6) return '#bd493d';
+    if (share >= 0.25) return '#d58a26';
+    return '#347b72';
+  }
+
+  private loadRoadNetwork(): void {
+    this.roadNetworkLoading.set(true);
+    this.roadNetworkError.set(null);
+    void import('../../../../assets/data/toamasina-roads.json')
+      .then(({ default: network }) =>
+        this.roadNetwork.set(
+          network.features.map(
+            (feature): OsmRoadFeature => ({
+              type: 'Feature',
+              id: feature.id,
+              geometry: {
+                type: 'LineString',
+                coordinates: feature.geometry.coordinates.map(
+                  ([longitude, latitude]): [number, number] => [longitude, latitude],
+                ),
+              },
+              properties: {
+                highway: feature.properties.highway,
+                name: feature.properties.name,
+              },
+            }),
+          ),
+        ),
+      )
+      .catch(() =>
+        this.roadNetworkError.set(
+          'Le réseau de rues OpenStreetMap ne peut pas être chargé. Les points GPS restent visibles.',
+        ),
+      )
+      .finally(() => this.roadNetworkLoading.set(false));
+  }
+
+  private matchPointsToRoads(): MappedRoad[] {
+    const roads = this.roadNetwork();
+    const pointFeatures = this.heatmap()?.features.features ?? [];
+    const totals = new Map<string, Omit<MappedRoad, keyof OsmRoadFeature>>();
+    for (const point of pointFeatures) {
+      const closest = this.closestRoad(point.geometry.coordinates, roads);
+      if (!closest || closest.distance > ROAD_SNAP_DISTANCE_METERS) continue;
+      const current = totals.get(closest.road.id) ?? {
+        count: 0,
+        tuk_tuk: 0,
+        cyclo_pousse: 0,
+        unknown: 0,
+      };
+      current.count += point.properties.count;
+      current.tuk_tuk += point.properties.tuk_tuk;
+      current.cyclo_pousse += point.properties.cyclo_pousse;
+      current.unknown += point.properties.unknown;
+      totals.set(closest.road.id, current);
+    }
+
+    return roads.map((road) => ({
+      ...road,
+      ...(totals.get(road.id) ?? { count: 0, tuk_tuk: 0, cyclo_pousse: 0, unknown: 0 }),
+    }));
+  }
+
+  private closestRoad(
+    coordinate: [number, number],
+    roads: OsmRoadFeature[],
+  ): { road: OsmRoadFeature; distance: number } | null {
+    const [longitude, latitude] = coordinate;
+    const longitudeScale = 111_320 * Math.cos((-18.15 * Math.PI) / 180);
+    const pointX = longitude * longitudeScale;
+    const pointY = latitude * 110_574;
+    let closest: { road: OsmRoadFeature; distance: number } | null = null;
+
+    for (const road of roads) {
+      const coordinates = road.geometry.coordinates;
+      for (let index = 1; index < coordinates.length; index += 1) {
+        const [startLongitude, startLatitude] = coordinates[index - 1];
+        const [endLongitude, endLatitude] = coordinates[index];
+        const startX = startLongitude * longitudeScale;
+        const startY = startLatitude * 110_574;
+        const dx = endLongitude * longitudeScale - startX;
+        const dy = endLatitude * 110_574 - startY;
+        const lengthSquared = dx * dx + dy * dy;
+        const ratio = lengthSquared
+          ? Math.max(
+              0,
+              Math.min(1, ((pointX - startX) * dx + (pointY - startY) * dy) / lengthSquared),
+            )
+          : 0;
+        const distance = Math.hypot(pointX - startX - ratio * dx, pointY - startY - ratio * dy);
+        if (!closest || distance < closest.distance) closest = { road, distance };
+      }
+    }
+    return closest;
   }
 
   protected formatNumber(value: number): string {

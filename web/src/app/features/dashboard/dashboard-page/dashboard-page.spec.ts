@@ -55,6 +55,7 @@ describe('DashboardPage', () => {
         period,
         limitations: ['Aucune extrapolation n’est calculée.'],
         observations: 2,
+        legacy_observations: 1,
         tuk_count: 5,
         cyclo_count: 4,
         observed_minutes: 15,
@@ -137,20 +138,24 @@ describe('DashboardPage', () => {
     const fromInput = fixture.nativeElement.querySelector(
       'input[formControlName="from"]',
     ) as HTMLInputElement;
-    fromInput.value = '2026-12-05';
+    fromInput.value = '2026-12-06';
     fromInput.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
     const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    api.getOverview.mockClear();
+    api.getDrivers.mockClear();
+    api.getAnomalies.mockClear();
+    api.getTraffic.mockClear();
     form.dispatchEvent(new Event('submit'));
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).toContain(
       'La date de fin doit être postérieure ou égale à la date de début.',
     );
-    expect(api.getOverview).toHaveBeenCalledTimes(1);
-    expect(api.getDrivers).toHaveBeenCalledTimes(1);
-    expect(api.getAnomalies).toHaveBeenCalledTimes(1);
-    expect(api.getTraffic).toHaveBeenCalledTimes(1);
+    expect(api.getOverview).not.toHaveBeenCalled();
+    expect(api.getDrivers).not.toHaveBeenCalled();
+    expect(api.getAnomalies).not.toHaveBeenCalled();
+    expect(api.getTraffic).not.toHaveBeenCalled();
   });
 });

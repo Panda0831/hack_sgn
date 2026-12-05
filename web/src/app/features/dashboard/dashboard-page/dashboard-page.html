@@ -416,7 +416,7 @@
             <div><span>Bloqué</span><strong>{{ formatNumber(data.traffic_levels?.['BLOCKED'] ?? 0) }}</strong></div>
           </div>
           @if ((data.legacy_observations ?? 0) > 0) {
-            <p class="traffic__legacy">Anciens comptages chiffrés : {{ formatNumber(data.tuk_count) }} tuk-tuks et {{ formatNumber(data.cyclo_count) }} cyclo-pousses sur {{ formatNumber(data.observed_minutes) }} minutes.</p>
+            <p class="traffic__legacy">Anciens comptages chiffrés : {{ formatNumber(data.tuk_count) }} Tuk-tuks et {{ formatNumber(data.cyclo_count) }} Cyclo-pousses · {{ formatNumber(data.observed_minutes) }} min observées.</p>
           }
           <details class="data-limits">
             <summary>À propos des données</summary>
@@ -459,8 +459,8 @@
         <article>
           <span>Véhicules enregistrés</span><strong>{{ formatNumber(data.vehicles) }}</strong
           ><small
-            >{{ formatNumber(data.tukTuks) }} tuk-tuk ·
-            {{ formatNumber(data.cycloPousses) }} cyclo-pousse</small
+            >{{ formatNumber(data.tukTuks) }} Tuk-tuk ·
+            {{ formatNumber(data.cycloPousses) }} Cyclo-pousse</small
           >
         </article>
         <article>
