@@ -1,6 +1,6 @@
 app-dashboard-page {
   display: block;
-  height: calc(100% - 72px);
+  height: 100%;
   overflow: auto;
   background: #f7f2ed;
 }
@@ -104,7 +104,7 @@ app-dashboard-page {
 @keyframes dashboard-turn { to { transform:rotate(360deg); } }
 @media(max-width:850px) { .kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .kpi--lead { grid-row:span 2; } }
 @media(max-width:620px) {
-  app-dashboard-page { height:calc(100% - 64px); }
+  app-dashboard-page { height:100%; }
   .dashboard { padding:22px 16px 24px; }
   .dashboard-intro-card { grid-template-columns:minmax(0,1fr) 150px; min-height:140px; margin-bottom:14px; padding:16px 18px; }
   .dashboard-intro-card__meta nav { display:none; }
@@ -410,11 +410,12 @@ app-dashboard-page {
 .trend-card {
   min-width: 0;
   display: grid;
-  gap: 8px;
-  padding: 15px 17px;
-  border: 1px solid #e9dfd5;
-  border-radius: 10px;
-  background: #fff;
+  align-content: start;
+  gap: 7px;
+  padding: 17px;
+  border: 1px solid #e8dfd6;
+  border-radius: 12px;
+  background: linear-gradient(155deg, #fff 20%, #fcf8f2 100%);
 }
 .trend-card > span {
   color: #66564a;
@@ -433,10 +434,55 @@ app-dashboard-page {
   font-size: 11px;
   line-height: 1.4;
 }
+.trend-chart {
+  display: grid;
+  gap: 10px;
+  margin-top: 5px;
+  padding-top: 13px;
+  border-top: 1px solid #eee6de;
+}
+.trend-chart__row {
+  display: grid;
+  grid-template-columns: minmax(94px, 0.9fr) minmax(44px, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  color: #76695f;
+  font-size: 10px;
+}
+.trend-chart__track {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #f0e9e1;
+}
+.trend-chart__bar {
+  width: 100%;
+  height: 100%;
+  display: block;
+  transform-origin: left center;
+  border-radius: inherit;
+  background: var(--color-teal);
+  transition: transform 850ms cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+.trend-chart__bar--previous {
+  background: #c5a98e;
+}
+.trend-chart__row b {
+  min-width: 2ch;
+  color: #50463e;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
 .trend-value--up { color: #376d50; }
 .trend-value--down { color: #a14c3e; }
 .trend-value--same { color: #76695f; }
 .trend-value--new { color: #8a6118; }
+@starting-style {
+  .trend-chart__bar {
+    transform: scaleX(0) !important;
+  }
+}
 .trend-loading {
   padding: 18px;
   border: 1px solid #e9dfd5;
@@ -952,7 +998,7 @@ app-dashboard-page {
 }
 @media (max-width: 620px) {
   app-dashboard-page {
-    height: calc(100% - 64px);
+    height: 100%;
   }
   .dashboard {
     padding: 22px 16px 24px;
@@ -1015,21 +1061,33 @@ app-dashboard-page {
   }
   .trend-card {
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 4px 12px;
+    align-items: start;
+    gap: 5px 12px;
     padding: 12px 14px;
   }
-  .trend-card > span,
-  .trend-card > p {
+  .trend-card > span {
     grid-column: 1;
   }
   .trend-card > strong {
     grid-column: 2;
-    grid-row: 1 / span 2;
+    grid-row: 1 / span 3;
     font-size: 24px;
+  }
+  .trend-card > p,
+  .trend-chart {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  .trend-chart__row {
+    grid-template-columns: minmax(110px, 0.75fr) minmax(48px, 1fr) auto;
   }
   .section-heading {
     align-items: flex-start;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .trend-chart__bar {
+      transition-duration: 0.01ms;
+    }
   }
   .section-heading__period {
     max-width: 110px;

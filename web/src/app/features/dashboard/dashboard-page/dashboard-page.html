@@ -97,6 +97,7 @@
             <span> · précédente : {{ previous.previousPeriod.from }} — {{ previous.previousPeriod.to }}</span>
           }
         </p>
+        <p>Véhicules créés, conformité à date et observations enregistrées.</p>
       </div>
       <span class="trend-period-note">Périodes de même durée</span>
     </div>
@@ -115,6 +116,22 @@
               <p [class]="'trend-value ' + trendDirection(countTrend(current.active_vehicles, previous.activeVehicles))">
                 {{ countTrend(current.active_vehicles, previous.activeVehicles).label }} vs période précédente
               </p>
+              <div
+                class="trend-chart"
+                role="img"
+                [attr.aria-label]="'Parc actif créé : ' + formatNumber(previous.activeVehicles) + ' en période précédente et ' + formatNumber(current.active_vehicles) + ' en période actuelle.'"
+              >
+                <div class="trend-chart__row">
+                  <span>Période précédente</span>
+                  <span class="trend-chart__track"><span class="trend-chart__bar trend-chart__bar--previous" [style.transform]="'scaleX(' + trendBarScale(previous.activeVehicles, current.active_vehicles) + ')'"></span></span>
+                  <b>{{ formatNumber(previous.activeVehicles) }}</b>
+                </div>
+                <div class="trend-chart__row">
+                  <span>Période actuelle</span>
+                  <span class="trend-chart__track"><span class="trend-chart__bar" [style.transform]="'scaleX(' + trendBarScale(current.active_vehicles, previous.activeVehicles) + ')'"></span></span>
+                  <b>{{ formatNumber(current.active_vehicles) }}</b>
+                </div>
+              </div>
             </article>
             <article class="trend-card">
               <span>Conformité du parc</span>
@@ -122,6 +139,22 @@
               <p [class]="'trend-value ' + trendDirection(rateTrend(current.compliant, current.active_vehicles, previous.compliantVehicles, previous.activeVehicles))">
                 {{ rateTrend(current.compliant, current.active_vehicles, previous.compliantVehicles, previous.activeVehicles).label }} vs période précédente
               </p>
+              <div
+                class="trend-chart"
+                role="img"
+                [attr.aria-label]="'Conformité : ' + complianceRate(previous.compliantVehicles, previous.activeVehicles) + ' pour cent en période précédente et ' + complianceRate(current.compliant, current.active_vehicles) + ' pour cent en période actuelle.'"
+              >
+                <div class="trend-chart__row">
+                  <span>Période précédente</span>
+                  <span class="trend-chart__track"><span class="trend-chart__bar trend-chart__bar--previous" [style.transform]="'scaleX(' + complianceBarScale(previous.compliantVehicles, previous.activeVehicles) + ')'"></span></span>
+                  <b>{{ complianceRate(previous.compliantVehicles, previous.activeVehicles) }}%</b>
+                </div>
+                <div class="trend-chart__row">
+                  <span>Période actuelle</span>
+                  <span class="trend-chart__track"><span class="trend-chart__bar" [style.transform]="'scaleX(' + complianceBarScale(current.compliant, current.active_vehicles) + ')'"></span></span>
+                  <b>{{ complianceRate(current.compliant, current.active_vehicles) }}%</b>
+                </div>
+              </div>
             </article>
           }
         }
@@ -133,6 +166,22 @@
               <p [class]="'trend-value ' + trendDirection(countTrend(currentTraffic.observations, previous.trafficObservations))">
                 {{ countTrend(currentTraffic.observations, previous.trafficObservations).label }} vs période précédente
               </p>
+              <div
+                class="trend-chart"
+                role="img"
+                [attr.aria-label]="'Observations de trafic : ' + formatNumber(previous.trafficObservations) + ' en période précédente et ' + formatNumber(currentTraffic.observations) + ' en période actuelle.'"
+              >
+                <div class="trend-chart__row">
+                  <span>Période précédente</span>
+                  <span class="trend-chart__track"><span class="trend-chart__bar trend-chart__bar--previous" [style.transform]="'scaleX(' + trendBarScale(previous.trafficObservations, currentTraffic.observations) + ')'"></span></span>
+                  <b>{{ formatNumber(previous.trafficObservations) }}</b>
+                </div>
+                <div class="trend-chart__row">
+                  <span>Période actuelle</span>
+                  <span class="trend-chart__track"><span class="trend-chart__bar" [style.transform]="'scaleX(' + trendBarScale(currentTraffic.observations, previous.trafficObservations) + ')'"></span></span>
+                  <b>{{ formatNumber(currentTraffic.observations) }}</b>
+                </div>
+              </div>
             </article>
           }
         }

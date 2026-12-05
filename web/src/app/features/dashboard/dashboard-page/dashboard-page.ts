@@ -155,6 +155,15 @@ export class DashboardPage {
     return total === 0 ? 0 : Math.round((value / total) * 100);
   }
 
+  protected trendBarScale(value: number, comparisonValue: number): number {
+    const maximum = Math.max(value, comparisonValue);
+    return maximum === 0 ? 0 : value / maximum;
+  }
+
+  protected complianceBarScale(compliant: number, total: number): number {
+    return total === 0 ? 0 : compliant / total;
+  }
+
   protected countTrend(current: number, previous: number): TrendValue {
     const difference = current - previous;
     if (difference === 0) return { label: 'Stable', direction: 'same' };
@@ -177,9 +186,9 @@ export class DashboardPage {
     previousCompliant: number,
     previousTotal: number,
   ): TrendValue {
-    const currentRate = this.percentage(currentCompliant, currentTotal);
-    const previousRate = this.percentage(previousCompliant, previousTotal);
-    const difference = currentRate - previousRate;
+    const currentRate = currentTotal === 0 ? 0 : currentCompliant / currentTotal;
+    const previousRate = previousTotal === 0 ? 0 : previousCompliant / previousTotal;
+    const difference = Math.round((currentRate - previousRate) * 100);
     if (difference === 0) return { label: 'Stable', direction: 'same' };
     return {
       label: `${difference > 0 ? '+' : '−'}${Math.abs(difference)} point${Math.abs(difference) > 1 ? 's' : ''}`,

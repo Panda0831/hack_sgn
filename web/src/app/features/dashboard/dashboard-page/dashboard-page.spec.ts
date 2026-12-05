@@ -55,6 +55,7 @@ describe('DashboardPage', () => {
         period,
         limitations: ['Aucune extrapolation n’est calculée.'],
         observations: 2,
+        legacy_observations: 2,
         tuk_count: 5,
         cyclo_count: 4,
         observed_minutes: 15,
@@ -99,9 +100,81 @@ describe('DashboardPage', () => {
         ?.getAttribute('aria-hidden'),
     ).toBe('true');
     expect(content).toContain('Aucun signalement détecté');
-    expect(content).toContain('Tuk-tuk');
-    expect(content).toContain('Cyclo-pousse');
-    expect(content).toContain('15 min observées');
+    expect(content).toContain('tuk-tuk');
+    expect(content).toContain('cyclo-pousse');
+    expect(content).toContain('sur 15 minutes');
+  });
+
+  it('compares fleet, compliance and traffic with the immediately preceding period', () => {
+    const activePeriod = api.getOverview.mock.calls[0][0] as {
+      from: string;
+      to: string;
+    };
+    const previousPeriod = api.getOverview.mock.calls[1][0] as {
+      from: string;
+      to: string;
+    };
+    const dayBefore = new Date(`${activePeriod.from}T00:00:00Z`);
+    dayBefore.setUTCDate(dayBefore.getUTCDate() - 1);
+    expect(previousPeriod.to).toBe(dayBefore.toISOString().slice(0, 10));
+    const activeDays =
+      (new Date(`${activePeriod.to}T00:00:00Z`).getTime() -
+        new Date(`${activePeriod.from}T00:00:00Z`).getTime()) /
+        86_400_000 +
+      1;
+    const previousDays =
+      (new Date(`${previousPeriod.to}T00:00:00Z`).getTime() -
+        new Date(`${previousPeriod.from}T00:00:00Z`).getTime()) /
+        86_400_000 +
+      1;
+    expect(previousDays).toBe(activeDays);
+
+    fixture.destroy();
+    api.getOverview.mockReset();
+    api.getOverview.mockImplementation((requestPeriod: { from: string; to: string }) =>
+      of(
+        requestPeriod.from === activePeriod.from
+          ? {
+              ...overview,
+              period: requestPeriod,
+              active_vehicles: 30,
+              compliant: 20,
+            }
+          : {
+              ...overview,
+              period: requestPeriod,
+              active_vehicles: 3,
+              compliant: 1,
+            },
+      ),
+    );
+    api.getTraffic.mockReset();
+    api.getTraffic.mockImplementation((requestPeriod: { from: string; to: string }) =>
+      of({
+        period: requestPeriod,
+        limitations: [],
+        observations: requestPeriod.from === activePeriod.from ? 30 : 10,
+        tuk_count: 0,
+        cyclo_count: 0,
+        observed_minutes: 0,
+      }),
+    );
+    fixture = TestBed.createComponent(DashboardPage);
+    fixture.detectChanges();
+
+    const cards = fixture.nativeElement.querySelectorAll('.trend-card');
+    expect(cards).toHaveLength(3);
+    const content = fixture.nativeElement.textContent as string;
+    expect(content).toContain('Véhicules créés, conformité à date et observations enregistrées.');
+    expect(cards[0].textContent).toContain('+27 · 900%');
+    expect(cards[1].textContent).toContain('+33 points');
+    expect(cards[2].textContent).toContain('+20 · 200%');
+    expect(fixture.nativeElement.querySelectorAll('.trend-chart')).toHaveLength(3);
+    expect(fixture.nativeElement.querySelectorAll('.trend-chart__row')).toHaveLength(6);
+    expect(cards[1].textContent).toContain('33%');
+    expect(cards[1].textContent).toContain('67%');
+    expect(cards[0].querySelector('.trend-chart__bar--previous')?.getAttribute('style'))
+      .toContain('0.1');
   });
 
   it('keeps other sections visible when the anomalies endpoint fails', () => {
@@ -116,7 +189,7 @@ describe('DashboardPage', () => {
     expect(content).toContain('Impossible de charger les anomalies.');
     expect(content).toContain('Véhicules actifs');
     expect(content).toContain('Conducteurs actifs');
-    expect(content).toContain('Tuk-tuk');
+    expect(content).toContain('tuk-tuk');
   });
 
   it('keeps the dashboard usable when driver statistics fail', () => {
@@ -130,14 +203,19 @@ describe('DashboardPage', () => {
     const content = fixture.nativeElement.textContent as string;
     expect(content).toContain('Impossible de charger les statistiques conducteurs.');
     expect(content).toContain('Véhicules actifs');
-    expect(content).toContain('Tuk-tuk');
+    expect(content).toContain('tuk-tuk');
   });
 
   it('rejects a reversed date range without reloading the endpoints', () => {
+    const toInput = fixture.nativeElement.querySelector(
+      'input[formControlName="to"]',
+    ) as HTMLInputElement;
+    const nextDay = new Date(`${toInput.value}T00:00:00Z`);
+    nextDay.setUTCDate(nextDay.getUTCDate() + 1);
     const fromInput = fixture.nativeElement.querySelector(
       'input[formControlName="from"]',
     ) as HTMLInputElement;
-    fromInput.value = '2026-12-05';
+    fromInput.value = nextDay.toISOString().slice(0, 10);
     fromInput.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
@@ -148,9 +226,9 @@ describe('DashboardPage', () => {
     expect(fixture.nativeElement.textContent).toContain(
       'La date de fin doit être postérieure ou égale à la date de début.',
     );
-    expect(api.getOverview).toHaveBeenCalledTimes(1);
+    expect(api.getOverview).toHaveBeenCalledTimes(2);
     expect(api.getDrivers).toHaveBeenCalledTimes(1);
     expect(api.getAnomalies).toHaveBeenCalledTimes(1);
-    expect(api.getTraffic).toHaveBeenCalledTimes(1);
+    expect(api.getTraffic).toHaveBeenCalledTimes(2);
   });
 });

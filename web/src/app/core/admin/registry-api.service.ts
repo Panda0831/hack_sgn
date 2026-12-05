@@ -141,6 +141,14 @@ export class RegistryApiService {
     return this.http.get<QRCode>(`${API}/drivers/${id}/qr/`);
   }
 
+  issueVehicleQr(id: string): Observable<QRCode> {
+    return this.http.post<QRCode>(`${API}/vehicles/${id}/qr/`, {});
+  }
+
+  issueDriverQr(id: string): Observable<QRCode> {
+    return this.http.post<QRCode>(`${API}/drivers/${id}/qr/`, {});
+  }
+
   vehicleQrImage(id: string): Observable<Blob> {
     return this.http.get(`${API}/vehicles/${id}/qr/image/`, { responseType: 'blob' });
   }

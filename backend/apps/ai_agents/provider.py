@@ -91,7 +91,6 @@ def _function_calling_config(tool_names):
         "tool_config": types.ToolConfig(
             function_calling_config=types.FunctionCallingConfig(
                 mode=types.FunctionCallingConfigMode.AUTO,
-                allowed_function_names=list(tool_names),
             )
         ),
         "automatic_function_calling": types.AutomaticFunctionCallingConfig(
@@ -130,6 +129,17 @@ def _retryable_api_error(error):
     return error.code in {408, 500, 502, 503, 504}
 
 
+def _api_failure_code(error):
+    return {
+        400: "GEMINI_INVALID_REQUEST",
+        401: "GEMINI_AUTHENTICATION",
+        403: "GEMINI_PERMISSION_DENIED",
+        404: "GEMINI_MODEL_NOT_FOUND",
+        408: "GEMINI_TIMEOUT",
+        429: "GEMINI_QUOTA",
+    }.get(error.code, "GEMINI_REQUEST_FAILED")
+
+
 def _generate(client, *, contents, config, budget):
     for attempt in range(MAX_PROVIDER_RETRIES + 1):
         budget.reserve()
@@ -149,13 +159,8 @@ def _generate(client, *, contents, config, budget):
             if retryable and attempt < MAX_PROVIDER_RETRIES:
                 time.sleep(0.1)
                 continue
-            failure_code = (
-                "GEMINI_QUOTA"
-                if error.code == 429
-                else "GEMINI_REQUEST_FAILED"
-            )
             raise AIProviderUnavailable(
-                failure_code=failure_code,
+                failure_code=_api_failure_code(error),
                 retryable=retryable,
             ) from error
         except (
@@ -216,6 +221,10 @@ def generate_answer(
             model_content, parts = _content_parts(response)
             calls = _function_calls(parts)
             if not calls:
+                if active_tools:
+                    contents.append(model_content)
+                    tool_call_count = MAX_TOOL_CALLS
+                    continue
                 return _response_text(parts), sources
 
             contents.append(model_content)
@@ -250,6 +259,7 @@ def generate_answer(
                         id=getattr(call, "id", None),
                     )
                 )
-            contents.append(types.Content(role="tool", parts=tool_responses))
+            tool_call_count = MAX_TOOL_CALLS
+            contents.append(types.Content(role="user", parts=tool_responses))
     finally:
         client.close()
