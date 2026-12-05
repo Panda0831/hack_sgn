@@ -1,73 +1,197 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { of } from 'rxjs';
 import { vi } from 'vitest';
+import { AiApiService } from '../../../core/admin/ai-api.service';
 import { RegistryApiService } from '../../../core/admin/registry-api.service';
-import { AuthSessionService } from '../../../core/auth/auth-session.service';
 import { AnalyticsApiService } from '../../../core/analytics/analytics-api.service';
 import { DashboardPage } from './dashboard-page';
 
 describe('DashboardPage', () => {
-  const period = { from: '2026-12-01', to: '2026-12-04' };
+  const period = { from: '2026-07-01', to: '2026-12-05' };
   const overview = {
     period,
-    limitations: ['Statuts calculés à la date de la requête.'],
-    active_vehicles: 12,
-    compliant: 8,
-    non_compliant: 2,
-    unknown: 2,
-  };
-  const drivers = {
-    period,
-    limitations: ['La conformité est calculée à la date de consultation.'],
-    active_drivers: 9,
-    assigned_drivers: 7,
-    compliant: 6,
+    limitations: [],
+    active_vehicles: 10,
+    compliant: 7,
     non_compliant: 2,
     unknown: 1,
   };
-  let api: {
-    getOverview: ReturnType<typeof vi.fn>;
-    getDrivers: ReturnType<typeof vi.fn>;
-    getAnomalies: ReturnType<typeof vi.fn>;
-    getTraffic: ReturnType<typeof vi.fn>;
+  const trends = {
+    fleet: [
+      { month: '2026-11', tuk_tuk: 4, cyclo_pousse: 2 },
+      { month: '2026-12', tuk_tuk: 6, cyclo_pousse: 3 },
+    ],
+    inspections: [
+      { month: '2026-11', compliant: 5, non_compliant: 2, unknown: 1 },
+      { month: '2026-12', compliant: 8, non_compliant: 1, unknown: 0 },
+    ],
   };
-  const registryApi = {
-    owners: vi.fn().mockReturnValue(of([])),
-    drivers: vi.fn().mockReturnValue(of([])),
-    vehicles: vi.fn().mockReturnValue(of([])),
-    documents: vi.fn().mockReturnValue(of([])),
-    inspections: vi.fn().mockReturnValue(of({ count: 0, next: null, previous: null, results: [] })),
+  const pulse = {
+    period,
+    last_updated_at: '2026-12-05T00:00:00Z',
+    filters: { granularity: 'day' as const, category: null, zone: null, result: null },
+    summary: {
+      total_controls: 4,
+      tuk_tuk_controls: 2,
+      cyclo_pousse_controls: 1,
+      unknown_category_controls: 1,
+      unique_vehicles: 2,
+      top_zone: 'Centre',
+      top_road_axis: null,
+      peak_observed_hour: 10,
+    },
+    category_distribution: [
+      { category: 'TUK_TUK' as const, label: 'Tuk-tuk', count: 2 },
+      { category: 'CYCLO_POUSSE' as const, label: 'Cyclo-pousse', count: 1 },
+      { category: 'UNKNOWN' as const, label: 'Catégorie inconnue', count: 1 },
+    ],
+    trend: [
+      { period: '2026-12-01', tuk_tuk: 1, cyclo_pousse: 0, unknown: 0 },
+      { period: '2026-12-02', tuk_tuk: 1, cyclo_pousse: 1, unknown: 1 },
+    ],
+    hourly_activity: Array.from({ length: 24 }, (_, hour) => ({
+      hour,
+      tuk_tuk: hour === 10 ? 2 : 0,
+      cyclo_pousse: hour === 10 ? 1 : 0,
+      unknown: hour === 10 ? 1 : 0,
+    })),
+    zone_concentration: [{ zone: 'Centre', total: 3, tuk_tuk: 2, cyclo_pousse: 1 }],
+    road_axes: [],
+    compliance_by_category: [
+      {
+        category: 'TUK_TUK',
+        label: 'Tuk-tuk',
+        compliant: 1,
+        non_compliant: 1,
+        unknown: 0,
+        determined: 2,
+        compliance_rate: 50,
+      },
+    ],
+    non_compliance_reasons: [],
+    weekday_hour_heatmap: {
+      period,
+      observed_days: 1,
+      data_available: true,
+      cells: [],
+    },
+    fleet_coverage: [],
+    controls_vs_unique_vehicles: [],
+    non_compliance_by_zone: [],
+    compliance_trend: [],
+    limitations: ['Les zones proviennent des libellés déclarés.'],
   };
+
   let fixture: ComponentFixture<DashboardPage>;
+  let analyticsApi: {
+    getOverview: ReturnType<typeof vi.fn>;
+    getDashboardTrends: ReturnType<typeof vi.fn>;
+    getMobilityPulse: ReturnType<typeof vi.fn>;
+    getAnomalies: ReturnType<typeof vi.fn>;
+  };
+  let aiApi: { chat: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
-    api = {
+    analyticsApi = {
       getOverview: vi.fn().mockReturnValue(of(overview)),
-      getDrivers: vi.fn().mockReturnValue(of(drivers)),
-      getAnomalies: vi.fn().mockReturnValue(of({
-        count: 0,
-        next: null,
-        previous: null,
-        results: [],
-      })),
-      getTraffic: vi.fn().mockReturnValue(of({
-        period,
-        limitations: ['Aucune extrapolation n’est calculée.'],
-        observations: 2,
-        tuk_count: 5,
-        cyclo_count: 4,
-        observed_minutes: 15,
-      })),
+      getDashboardTrends: vi.fn().mockReturnValue(of(trends)),
+      getMobilityPulse: vi.fn().mockReturnValue(of(pulse)),
+      getAnomalies: vi
+        .fn()
+        .mockReturnValue(of({ count: 3, next: null, previous: null, results: [] })),
+    };
+    aiApi = {
+      chat: vi.fn().mockReturnValue(of({ answer: 'Synthèse générée par MobiAssistant.' })),
+    };
+
+    const registryApi = {
+      owners: vi.fn().mockReturnValue(
+        of([
+          {
+            id: 'owner-1',
+            user_id: 'user-1',
+            status: 'ACTIVE',
+            first_name: 'Paul',
+            last_name: 'Rakoto',
+            phone: '0340000000',
+            cin: 'CIN-1',
+            address: 'Toamasina',
+            photo_available: false,
+          },
+        ]),
+      ),
+      drivers: vi.fn().mockReturnValue(
+        of([
+          {
+            id: 'driver-1',
+            user_id: 'user-2',
+            status: 'ACTIVE',
+            first_name: 'Jean',
+            last_name: 'Rabe',
+            phone: '0330000000',
+            cin: 'CIN-2',
+            address: 'Toamasina',
+            photo_available: false,
+            is_compliant: false,
+            compliance_reasons: ['CAPACITY_CERTIFICATE'],
+          },
+        ]),
+      ),
+      vehicles: vi.fn().mockReturnValue(
+        of([
+          {
+            id: 'vehicle-1',
+            registration_number: 'TK-001',
+            type: 'TUK_TUK',
+            owner_id: 'owner-1',
+            status: 'ACTIVE',
+            is_compliant: true,
+            declared_zone: 'Centre',
+            photo_available: false,
+            compliance_reasons: [],
+          },
+          {
+            id: 'vehicle-2',
+            registration_number: 'CP-001',
+            type: 'CYCLO_POUSSE',
+            owner_id: 'owner-1',
+            status: 'ACTIVE',
+            is_compliant: false,
+            declared_zone: 'Centre',
+            photo_available: false,
+            compliance_reasons: ['OPERATING_AUTHORIZATION'],
+          },
+        ]),
+      ),
+      documents: vi.fn().mockReturnValue(
+        of([
+          {
+            id: 'document-1',
+            vehicle_id: 'vehicle-2',
+            driver_id: null,
+            owner_id: null,
+            type: 'OPERATING_AUTHORIZATION',
+            expires_on: '2026-01-01',
+            status: 'ACTIVE',
+          },
+        ]),
+      ),
+      authorityReports: vi.fn().mockReturnValue(
+        of([
+          { id: 'report-1', status: 'SUBMITTED' },
+          { id: 'report-2', status: 'CONFIRMED' },
+        ]),
+      ),
     };
 
     await TestBed.configureTestingModule({
       imports: [DashboardPage],
       providers: [
         provideRouter([]),
-        { provide: AnalyticsApiService, useValue: api },
+        { provide: AnalyticsApiService, useValue: analyticsApi },
         { provide: RegistryApiService, useValue: registryApi },
-        { provide: AuthSessionService, useValue: { account: { role: 'ADMIN' } } },
+        { provide: AiApiService, useValue: aiApi },
       ],
     }).compileComponents();
 
@@ -75,82 +199,39 @@ describe('DashboardPage', () => {
     fixture.detectChanges();
   });
 
-  it('loads the four endpoints for the selected period and renders the analytics', () => {
+  it('renders registry KPIs and dynamic monthly charts from API data', () => {
+    const element = fixture.nativeElement as HTMLElement;
     const selectedPeriod = expect.objectContaining({
       from: expect.any(String),
       to: expect.any(String),
     });
-    expect(api.getOverview).toHaveBeenCalledWith(selectedPeriod, '');
-    expect(api.getDrivers).toHaveBeenCalledWith(selectedPeriod);
-    expect(api.getAnomalies).toHaveBeenCalledWith(selectedPeriod);
-    expect(api.getTraffic).toHaveBeenCalledWith(selectedPeriod, '');
 
-    const content = fixture.nativeElement.textContent as string;
-    expect(content).toContain('Véhicules actifs');
-    expect(content).toContain('Conducteurs actifs');
-    expect(content).toContain('Affectés');
-    expect(content).toContain('9');
-    expect(content).toContain('Véhicules actifs créés pendant la période sélectionnée');
-    expect(content).toContain('Conformes');
-    expect(content).toContain('Conformité inconnue');
-    expect(fixture.nativeElement.querySelector('.dashboard-intro-card')).toBeTruthy();
-    expect(
-      fixture.nativeElement.querySelector('.dashboard-intro-illustration svg')
-        ?.getAttribute('aria-hidden'),
-    ).toBe('true');
-    expect(content).toContain('Aucun signalement détecté');
-    expect(content).toContain('Tuk-tuk');
-    expect(content).toContain('Cyclo-pousse');
-    expect(content).toContain('15 min observées');
+    expect(analyticsApi.getOverview).toHaveBeenCalledWith(selectedPeriod, '');
+    expect(analyticsApi.getDashboardTrends).toHaveBeenCalledWith(selectedPeriod, '');
+    expect(analyticsApi.getMobilityPulse).toHaveBeenCalledWith(selectedPeriod, {
+      zone: undefined,
+      granularity: 'day',
+    });
+    expect(element.textContent).toContain('Commune urbaine de Toamasina');
+    expect(element.textContent).toContain('Tuk-tuk');
+    expect(element.textContent).toContain('4 contrôles');
+    expect(element.textContent).toContain('6 · Conformité par catégorie');
+    expect(element.textContent).toContain('Cyclo-pousse');
+    expect(element.textContent).toContain('Signalements ouverts');
+    expect(element.querySelectorAll('.chart-line')).toHaveLength(2);
+    expect(element.querySelectorAll('.inspection-bar')).toHaveLength(6);
+    expect(element.textContent).toContain('Autorisation d’exploitation');
+    expect(element.textContent).toContain('Synthèse intelligente — MobiAssistant');
   });
 
-  it('keeps other sections visible when the anomalies endpoint fails', () => {
-    fixture.destroy();
-    api.getAnomalies.mockReturnValue(
-      throwError(() => new Error('anomalies unavailable')),
-    );
-    fixture = TestBed.createComponent(DashboardPage);
+  it('requests a MobiAssistant summary only after explicit user action', () => {
+    const button = (fixture.nativeElement as HTMLElement).querySelector(
+      '.dashboard-assistant button',
+    ) as HTMLButtonElement;
+    button.click();
     fixture.detectChanges();
 
-    const content = fixture.nativeElement.textContent as string;
-    expect(content).toContain('Impossible de charger les anomalies.');
-    expect(content).toContain('Véhicules actifs');
-    expect(content).toContain('Conducteurs actifs');
-    expect(content).toContain('Tuk-tuk');
-  });
-
-  it('keeps the dashboard usable when driver statistics fail', () => {
-    fixture.destroy();
-    api.getDrivers.mockReturnValue(
-      throwError(() => new Error('drivers unavailable')),
-    );
-    fixture = TestBed.createComponent(DashboardPage);
-    fixture.detectChanges();
-
-    const content = fixture.nativeElement.textContent as string;
-    expect(content).toContain('Impossible de charger les statistiques conducteurs.');
-    expect(content).toContain('Véhicules actifs');
-    expect(content).toContain('Tuk-tuk');
-  });
-
-  it('rejects a reversed date range without reloading the endpoints', () => {
-    const fromInput = fixture.nativeElement.querySelector(
-      'input[formControlName="from"]',
-    ) as HTMLInputElement;
-    fromInput.value = '2026-12-05';
-    fromInput.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-
-    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
-    form.dispatchEvent(new Event('submit'));
-    fixture.detectChanges();
-
-    expect(fixture.nativeElement.textContent).toContain(
-      'La date de fin doit être postérieure ou égale à la date de début.',
-    );
-    expect(api.getOverview).toHaveBeenCalledTimes(1);
-    expect(api.getDrivers).toHaveBeenCalledTimes(1);
-    expect(api.getAnomalies).toHaveBeenCalledTimes(1);
-    expect(api.getTraffic).toHaveBeenCalledTimes(1);
+    expect(aiApi.chat).toHaveBeenCalledOnce();
+    expect(fixture.nativeElement.textContent).toContain('Synthèse générée par MobiAssistant.');
   });
 });

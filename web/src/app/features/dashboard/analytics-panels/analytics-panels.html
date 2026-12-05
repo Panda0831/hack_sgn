@@ -3,9 +3,7 @@
     <header class="zone-analysis-card__header">
       <div class="zone-analysis-card__copy">
         <h1 id="analytics-panels-title">Mobilité &amp; IA</h1>
-        <p>Explorez les observations, comparez des quotas et consultez les analyses assistées.</p>
       </div>
-      <p class="zone-map-note">Données d’observation réelles uniquement</p>
     </header>
 
     <form class="analytics-filters" [formGroup]="filterForm" (ngSubmit)="loadAnalytics()">
@@ -22,13 +20,6 @@
         <input type="text" formControlName="zone" placeholder="Toutes les zones" />
       </label>
       <label>
-        <span>Source des points</span>
-        <select formControlName="source">
-          <option value="inspections">Contrôles</option>
-          <option value="traffic_counts">Comptages de trafic</option>
-        </select>
-      </label>
-      <label>
         <span>Seuil indicatif</span>
         <input
           type="number"
@@ -41,13 +32,50 @@
       <label>
         <span>Base du seuil</span>
         <select formControlName="thresholdBasis" (change)="updateThresholdPreview()">
-          <option value="traffic">Passages observés</option>
+          <option value="inspections">Contrôles enregistrés</option>
           <option value="fleet">Parc actif déclaré</option>
         </select>
       </label>
+      <label>
+        <span>Granularité</span>
+        <select formControlName="granularity">
+          <option value="day">Jour</option>
+          <option value="week">Semaine</option>
+          <option value="month">Mois</option>
+        </select>
+      </label>
+      <label>
+        <span>Catégorie</span>
+        <select formControlName="category">
+          <option value="">Toutes</option>
+          <option value="TUK_TUK">Tuk-tuk</option>
+          <option value="CYCLO_POUSSE">Cyclo-pousse</option>
+          <option value="UNKNOWN">Inconnue</option>
+        </select>
+      </label>
+      <label>
+        <span>Résultat</span>
+        <select formControlName="result">
+          <option value="">Tous</option>
+          <option value="COMPLIANT">Conforme</option>
+          <option value="NON_COMPLIANT">Non conforme</option>
+          <option value="UNKNOWN">Indéterminé</option>
+        </select>
+      </label>
+      <div class="quick-period-filters" aria-label="Périodes rapides">
+        <button type="button" (click)="setQuickPeriod('today')">Aujourd’hui</button>
+        <button type="button" (click)="setQuickPeriod('week')">Cette semaine</button>
+        <button type="button" (click)="setQuickPeriod('month')">Ce mois-ci</button>
+      </div>
       <button
         type="submit"
-        [disabled]="overviewLoading() || driversLoading() || trafficLoading() || heatmapLoading()"
+        [disabled]="
+          overviewLoading() ||
+          driversLoading() ||
+          frequencyLoading() ||
+          heatmapLoading() ||
+          pulseLoading()
+        "
       >
         Actualiser
       </button>
@@ -64,14 +92,323 @@
     @if (periodError()) {
       <p class="analytics-message analytics-message--error" role="alert">{{ periodError() }}</p>
     }
+    @if (overviewError() || driversError() || frequencyError()) {
+      <p class="analytics-message analytics-message--error" role="alert">
+        {{ overviewError() || driversError() || frequencyError() }}
+      </p>
+    }
   </section>
 
   <nav class="analytics-tabs" aria-label="Espaces Mobilité & IA">
-    <a routerLink="/mobilite-ia/carte" [class.active]="activeSection() === 'carte'">Carte &amp; zones</a>
-    <a routerLink="/mobilite-ia/pulse" [class.active]="activeSection() === 'pulse'">Mobility Pulse</a>
+    <a routerLink="/mobilite-ia/carte" [class.active]="activeSection() === 'carte'"
+      >Carte &amp; zones</a
+    >
+    <a routerLink="/mobilite-ia/pulse" [class.active]="activeSection() === 'pulse'"
+      >Mobility Pulse</a
+    >
     <a routerLink="/mobilite-ia/quotas" [class.active]="activeSection() === 'quotas'">Quotas</a>
-    <a routerLink="/mobilite-ia/ia" [class.active]="activeSection() === 'ia'">Intelligence artificielle</a>
+    <a routerLink="/mobilite-ia/ia" [class.active]="activeSection() === 'ia'"
+      >Intelligence artificielle</a
+    >
   </nav>
+
+  <section
+    class="pulse-dashboard"
+    [hidden]="!isVisible('pulse')"
+    aria-label="Indicateurs Mobility Pulse"
+  >
+    @if (pulseLoading()) {
+      <p class="analytics-message" role="status">Chargement des contrôles enregistrés…</p>
+    } @else if (pulseError()) {
+      <p class="analytics-message analytics-message--error" role="alert">{{ pulseError() }}</p>
+    } @else if (pulse(); as data) {
+      <header class="pulse-dashboard__header">
+        <div>
+          <h2>Mobility Pulse · observations des contrôles</h2>
+          <p>
+            {{ formatNumber(data.summary.total_controls) }} contrôles ·
+            {{ formatNumber(data.summary.unique_vehicles) }} véhicules distincts · actualisé le
+            {{ data.last_updated_at | date: 'short' }}
+          </p>
+        </div>
+        <span class="pulse-dashboard__period">{{ data.period.from }} — {{ data.period.to }}</span>
+      </header>
+
+      <div class="pulse-grid">
+        <article class="analytics-card">
+          <h3>Tuk-tuk et cyclo-pousse</h3>
+          <div class="pulse-donut-row">
+            <div
+              class="pulse-donut"
+              [style.background]="categoryRing()"
+              role="img"
+              aria-label="Répartition des contrôles par catégorie"
+            ></div>
+            <div class="pulse-legend">
+              @for (item of data.category_distribution; track item.category) {
+                <p>
+                  <span class="pulse-legend__swatch" [attr.data-category]="item.category"></span>
+                  {{ item.label }} · {{ formatNumber(item.count) }}
+                </p>
+              }
+            </div>
+          </div>
+        </article>
+
+        <article class="analytics-card">
+          <h3>Évolution des contrôles</h3>
+          @if (data.trend.length > 1) {
+            <svg
+              class="pulse-line-chart"
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              role="img"
+              aria-label="Évolution des contrôles par catégorie"
+            >
+              <polyline
+                [attr.points]="trendPoints('tuk_tuk')"
+                class="pulse-line pulse-line--tuk"
+              ></polyline>
+              <polyline
+                [attr.points]="trendPoints('cyclo_pousse')"
+                class="pulse-line pulse-line--cyclo"
+              ></polyline>
+            </svg>
+            <div class="pulse-chart-legend"><span>Tuk-tuk</span><span>Cyclo-pousse</span></div>
+            <p class="analytics-card__limitation">
+              {{ data.trend.length }} périodes · contrôles observés
+            </p>
+          } @else {
+            <p>Données insuffisantes pour une courbe sur plusieurs périodes.</p>
+          }
+        </article>
+
+        <article class="analytics-card">
+          <h3>Créneaux les plus contrôlés</h3>
+          <div class="pulse-hour-chart" role="img" aria-label="Contrôles par heure locale">
+            @for (item of data.hourly_activity; track item.hour) {
+              <div
+                class="pulse-hour-column"
+                [title]="
+                  item.hour +
+                  ' h : ' +
+                  (item.tuk_tuk + item.cyclo_pousse + item.unknown) +
+                  ' contrôles'
+                "
+              >
+                <span class="pulse-hour-column__bar">
+                  <i
+                    class="pulse-bar--tuk"
+                    [style.height.%]="percentage(item.tuk_tuk, hourMaximum())"
+                  ></i>
+                  <i
+                    class="pulse-bar--cyclo"
+                    [style.height.%]="percentage(item.cyclo_pousse, hourMaximum())"
+                  ></i>
+                  <i
+                    class="pulse-bar--unknown"
+                    [style.height.%]="percentage(item.unknown, hourMaximum())"
+                  ></i>
+                </span>
+                @if (item.hour % 6 === 0) {
+                  <small>{{ item.hour }}h</small>
+                }
+              </div>
+            }
+          </div>
+          <p>
+            Pic observé :
+            {{
+              data.summary.peak_observed_hour === null
+                ? '—'
+                : data.summary.peak_observed_hour + ' h'
+            }}
+          </p>
+        </article>
+
+        <article class="analytics-card">
+          <h3>Zones les plus observées</h3>
+          @if (data.zone_concentration.length) {
+            @for (item of data.zone_concentration; track item.zone) {
+              <div class="pulse-ranked-row">
+                <span>{{ item.zone }}</span>
+                <div class="pulse-stacked-bar" [attr.aria-label]="item.total + ' contrôles'">
+                  <i
+                    class="pulse-bar--tuk"
+                    [style.width.%]="percentage(item.tuk_tuk, item.total)"
+                  ></i>
+                  <i
+                    class="pulse-bar--cyclo"
+                    [style.width.%]="percentage(item.cyclo_pousse, item.total)"
+                  ></i>
+                  <i
+                    class="pulse-bar--unknown"
+                    [style.width.%]="
+                      percentage(item.total - item.tuk_tuk - item.cyclo_pousse, item.total)
+                    "
+                  ></i>
+                </div>
+                <strong>{{ formatNumber(item.total) }}</strong>
+              </div>
+            }
+          } @else {
+            <p>Aucun contrôle dans cette période.</p>
+          }
+        </article>
+
+        @if (data.road_axes.length) {
+          <article class="analytics-card">
+            <h3>Axes routiers observés</h3>
+            @for (item of data.road_axes; track item.axis) {
+              <div class="pulse-ranked-row">
+                <span>{{ item.axis }}</span><strong>{{ formatNumber(item.total) }}</strong>
+              </div>
+            }
+          </article>
+        }
+
+        <article class="analytics-card">
+          <h3>Conformité par catégorie</h3>
+          @for (item of data.compliance_by_category; track item.category) {
+            <div class="pulse-compliance-row">
+              <strong>{{ item.label }}</strong>
+              <div
+                class="pulse-stacked-bar pulse-stacked-bar--full"
+                aria-label="Répartition conforme, non conforme et indéterminée"
+              >
+                <i
+                  class="pulse-bar--compliant"
+                  [style.width.%]="segmentPercent(item, 'compliant')"
+                ></i>
+                <i
+                  class="pulse-bar--noncompliant"
+                  [style.width.%]="segmentPercent(item, 'non_compliant')"
+                ></i>
+                <i class="pulse-bar--unknown" [style.width.%]="segmentPercent(item, 'unknown')"></i>
+              </div>
+              <small
+                >{{ item.compliant }} conformes · {{ item.non_compliant }} non conformes ·
+                {{ item.unknown }} indéterminés · {{ item.determined }} déterminés</small
+              >
+            </div>
+          }
+        </article>
+
+        <article class="analytics-card">
+          <h3>Motifs de non-conformité</h3>
+          @if (data.non_compliance_reasons.length) {
+            @for (item of data.non_compliance_reasons; track item.code) {
+              <div class="pulse-ranked-row">
+                <span>{{ item.code }}</span>
+                <div class="pulse-inline-bar">
+                  <i [style.width.%]="percentage(item.count, data.summary.total_controls)"></i>
+                </div>
+                <strong>{{ item.count }}</strong>
+              </div>
+            }
+          } @else {
+            <p>Aucun motif enregistré sur la période.</p>
+          }
+        </article>
+
+        <article class="analytics-card analytics-card--wide">
+          <h3>Jours et heures des contrôles</h3>
+          <p>
+            {{ data.weekday_hour_heatmap.observed_days }} jour(s) avec des contrôles sur la période
+          </p>
+          <div class="pulse-heatmap-scroll">
+            <table class="pulse-heatmap">
+              <thead>
+                <tr>
+                  <th>Jour</th>
+                  @for (hour of data.hourly_activity; track hour.hour) {
+                    <th>{{ hour.hour }}</th>
+                  }
+                </tr>
+              </thead>
+              <tbody>
+                @for (weekday of weekdays; track $index) {
+                  <tr>
+                    <th>{{ weekday }}</th>
+                    @for (hour of data.hourly_activity; track hour.hour) {
+                      @let cell = data.weekday_hour_heatmap.cells[$index * 24 + hour.hour];
+                      <td
+                        [style.background-color]="heatmapOpacity(heatmapTotal(cell))"
+                        [title]="
+                          weekday + ' ' + hour.hour + 'h : ' + heatmapTotal(cell) + ' contrôles'
+                        "
+                      ></td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="analytics-card">
+          <h3>Couverture du parc actif</h3>
+          @for (item of data.fleet_coverage; track item.category) {
+            <div class="pulse-coverage-row">
+              <strong>{{ item.label }}</strong>
+              @if (item.coverage_rate === null) {
+                <p>Masqué : dénominateur nul ou indisponible.</p>
+              } @else {
+                <div class="pulse-inline-bar">
+                  <i [style.width.%]="percentage(item.coverage_rate, 100)"></i>
+                </div>
+                <small
+                  >{{ item.controlled_unique }} / {{ item.active_fleet }} véhicules ·
+                  {{ item.coverage_rate }} % · parc actif au {{ item.reference_date }}</small
+                >
+              }
+            </div>
+          }
+        </article>
+
+        <article class="analytics-card">
+          <h3>Contrôles et véhicules uniques</h3>
+          @for (item of data.controls_vs_unique_vehicles; track item.category) {
+            <div class="pulse-compare-row">
+              <strong>{{ item.label }}</strong>
+              <span>{{ item.controls }} contrôle(s)</span
+              ><span>{{ item.unique_vehicles }} véhicule(s) distinct(s)</span>
+            </div>
+          }
+        </article>
+
+        <article class="analytics-card">
+          <h3>Non-conformité par zone</h3>
+          @for (item of data.non_compliance_by_zone; track item.zone) {
+            <div class="pulse-ranked-row">
+              <span
+                >{{ item.zone }}
+                @if (item.small_sample) {
+                  <small> · petit échantillon</small>
+                }
+              </span>
+              <strong>{{ item.rate === null ? '—' : item.rate + ' %' }}</strong>
+              <small
+                >{{ item.non_compliant }} / {{ item.determined }} déterminés ·
+                {{ item.unknown }} indéterminé(s)</small
+              >
+            </div>
+          }
+        </article>
+
+        <article class="analytics-card">
+          <h3>Évolution de la conformité</h3>
+          @for (item of data.compliance_trend; track item.period + item.category) {
+            <div class="pulse-ranked-row">
+              <span>{{ item.period }} · {{ item.category }}</span>
+              <strong>{{ item.rate === null ? '—' : item.rate + ' %' }}</strong>
+              <small>{{ item.compliant }} conforme(s) / {{ item.determined }} déterminé(s)</small>
+            </div>
+          }
+        </article>
+      </div>
+    }
+  </section>
 
   @if (concentrationAlert(); as alert) {
     <article
@@ -88,86 +425,18 @@
           <p>{{ alert.summary }}</p>
         </div>
       </div>
-      <p class="analytics-card__limitation">{{ alert.note }}</p>
     </article>
   }
 
   <div class="analytics-panels__grid">
-    <article class="analytics-card" [hidden]="!isVisible('pulse')">
-      <h3>Parc dans la période</h3>
-      @if (overviewLoading()) {
-        <p role="status">Chargement des indicateurs…</p>
-      } @else if (overviewError()) {
-        <p class="analytics-message--error" role="alert">{{ overviewError() }}</p>
-      } @else if (overview(); as result) {
-        <p class="analytics-card__metric">
-          {{ formatNumber(result.active_vehicles) }} véhicules actifs
-        </p>
-        <p>
-          {{ formatNumber(result.compliant) }} conformes ·
-          {{ formatNumber(result.non_compliant) }} non conformes ·
-          {{ formatNumber(result.unknown) }} conformité inconnue
-        </p>
-        @for (limitation of result.limitations; track limitation) {
-          <p class="analytics-card__limitation">{{ limitation }}</p>
-        }
-      }
-    </article>
-
-    <article class="analytics-card" [hidden]="!isVisible('pulse')">
-      <h3>Conducteurs dans la période</h3>
-      @if (driversLoading()) {
-        <p role="status">Chargement des conducteurs…</p>
-      } @else if (driversError()) {
-        <p class="analytics-message--error" role="alert">{{ driversError() }}</p>
-      } @else if (drivers(); as result) {
-        <p class="analytics-card__metric">
-          {{ formatNumber(result.active_drivers) }} conducteurs actifs ·
-          {{ formatNumber(result.assigned_drivers) }} affectés
-        </p>
-        <p>
-          {{ formatNumber(result.compliant) }} conformes ·
-          {{ formatNumber(result.non_compliant) }} non conformes ·
-          {{ formatNumber(result.unknown) }} conformité inconnue
-        </p>
-        @for (limitation of result.limitations; track limitation) {
-          <p class="analytics-card__limitation">{{ limitation }}</p>
-        }
-      }
-    </article>
-
-    <article class="analytics-card" [hidden]="!isVisible('pulse')">
-      <h3>Comptages de trafic</h3>
-      @if (trafficLoading()) {
-        <p role="status">Chargement des comptages…</p>
-      } @else if (trafficError()) {
-        <p class="analytics-message--error" role="alert">{{ trafficError() }}</p>
-      } @else if (traffic(); as result) {
-        <p class="analytics-card__metric">
-          {{ formatNumber(result.tuk_count) }} tuk-tuk ·
-          {{ formatNumber(result.cyclo_count) }} cyclo-pousses
-        </p>
-        <p>
-          {{ formatNumber(result.tuk_count + result.cyclo_count) }} passages ·
-          {{ formatNumber(result.observations) }} observations ·
-          {{ formatNumber(result.observed_minutes) }} min observées
-        </p>
-        @for (limitation of result.limitations; track limitation) {
-          <p class="analytics-card__limitation">{{ limitation }}</p>
-        }
-      }
-    </article>
-
-    <article class="analytics-card analytics-card--wide" [hidden]="!isVisible('carte')">
-      <h3>Points de heatmap</h3>
-      @if (heatmapLoading()) {
-        <p role="status">Chargement des points…</p>
-      } @else if (heatmapError()) {
-        <p class="analytics-message--error" role="alert">{{ heatmapError() }}</p>
-      } @else if (heatmap(); as result) {
-        @if (points().length === 0) {
-          <p>Aucun point pour cette période et cette source.</p>
-        } @else {
+    @if (heatmapLoading() && isVisible('carte')) {
+      <p role="status">Chargement des points…</p>
+    } @else if (heatmapError() && isVisible('carte')) {
+      <p class="analytics-message--error" role="alert">{{ heatmapError() }}</p>
+    } @else if (heatmap()) {
+      @if (points().length && isVisible('carte')) {
+        <article class="analytics-card analytics-card--wide">
+          <h3>Carte des contrôles</h3>
           @if (primaryHotspot(); as hotspot) {
             <p class="hotspot-banner">
               Point chaud principal :
@@ -190,28 +459,23 @@
               </li>
             }
           </ul>
-        }
-        @for (limitation of result.limitations; track limitation) {
-          <p class="analytics-card__limitation">{{ limitation }}</p>
-        }
+        </article>
       }
-    </article>
+    }
 
     <article class="analytics-card" [hidden]="!isVisible('quotas')">
       <h3>Simulateur de quota</h3>
-      <p>
-        Comparez un quota au parc actif
-        @if (activeZone(); as zone) {
-          <span>(zone « {{ zone }} »)</span>
-        } @else {
-          <span>(parc global)</span>
-        }
-        sans modifier les données.
-      </p>
       <form class="quota-form" [formGroup]="quotaForm" (ngSubmit)="simulateQuota()">
         <label for="proposed-quota">Quota proposé</label>
-        <input id="proposed-quota" type="number" min="0" step="1" formControlName="proposedQuota" />
-        <button type="submit" [disabled]="simulationLoading()">Simuler</button>
+        <input
+          id="proposed-quota"
+          type="number"
+          min="0"
+          step="1"
+          formControlName="proposedQuota"
+          (input)="clearQuotaSimulation()"
+        />
+        <button type="submit" [disabled]="simulationLoading() || quotaForm.invalid">Simuler</button>
       </form>
       @if (quotaError()) {
         <p class="analytics-message--error" role="alert">{{ quotaError() }}</p>
@@ -223,9 +487,6 @@
           {{ formatNumber(result.proposed_quota) }}
         </p>
         <p>Écart : {{ formatNumber(result.difference) }}</p>
-        @for (limitation of result.limitations; track limitation) {
-          <p class="analytics-card__limitation">{{ limitation }}</p>
-        }
       }
     </article>
 
@@ -233,7 +494,6 @@
       <div class="decision-card__head">
         <div>
           <h3>Aide à la décision &amp; IA</h3>
-          <p>Pistes d’action humaines et synthèse MobiPulse / MobiAdvisor.</p>
         </div>
         <button
           type="button"
@@ -245,17 +505,6 @@
         </button>
       </div>
 
-      <p class="decision-card__note">
-        L’anticipation combine les faits observés, le point chaud et les scénarios simulés. Les
-        propositions restent soumises à validation humaine.
-      </p>
-
-      <ul class="decision-hints">
-        @for (hint of actionHints(); track hint) {
-          <li>{{ hint }}</li>
-        }
-      </ul>
-
       @if (aiError()) {
         <p class="analytics-card__limitation" role="status">{{ aiError() }}</p>
       }
@@ -264,9 +513,6 @@
         <div class="ai-result">
           <strong>{{ run.agent }} · Lecture de la situation</strong>
           <p>{{ run.answer }}</p>
-          @if (run.limitations.length) {
-            <p class="analytics-card__limitation">{{ run.limitations.join(' ') }}</p>
-          }
         </div>
       }
 
@@ -274,9 +520,6 @@
         <div class="ai-result">
           <strong>{{ run.agent }} · Scénario d’anticipation</strong>
           <p>{{ run.answer }}</p>
-          @if (run.limitations.length) {
-            <p class="analytics-card__limitation">{{ run.limitations.join(' ') }}</p>
-          }
         </div>
       }
       <a class="assistant-link" routerLink="/assistance">Poser une question à MobiAssistant</a>

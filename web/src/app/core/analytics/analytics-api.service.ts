@@ -4,9 +4,12 @@ import { Observable } from 'rxjs';
 import {
   AiAgentRun,
   AnalyticsAnomaly,
+  DashboardTrends,
   AnalyticsDrivers,
   AnalyticsHeatmap,
   AnalyticsHeatmapSource,
+  AnalyticsInspectionFrequency,
+  MobilityPulse,
   AnalyticsOverview,
   AnalyticsPeriod,
   AnalyticsQuotaSimulation,
@@ -26,6 +29,30 @@ export class AnalyticsApiService {
     });
   }
 
+  getDashboardTrends(period: AnalyticsPeriod, zone?: string): Observable<DashboardTrends> {
+    return this.http.get<DashboardTrends>(`${ANALYTICS_API}/dashboard-trends/`, {
+      params: this.periodParams(period, zone),
+    });
+  }
+
+  getMobilityPulse(
+    period: AnalyticsPeriod,
+    options: {
+      granularity?: 'day' | 'week' | 'month';
+      category?: 'TUK_TUK' | 'CYCLO_POUSSE' | 'UNKNOWN';
+      zone?: string;
+      result?: 'COMPLIANT' | 'NON_COMPLIANT' | 'UNKNOWN';
+    } = {},
+  ): Observable<MobilityPulse> {
+    let params = this.periodParams(period);
+    if (options.granularity) params = params.set('granularity', options.granularity);
+    if (options.category) params = params.set('category', options.category);
+    if (options.result) params = params.set('result', options.result);
+    const zone = options.zone?.trim();
+    if (zone) params = params.set('zone', zone);
+    return this.http.get<MobilityPulse>(`${ANALYTICS_API}/mobility-pulse/`, { params });
+  }
+
   getDrivers(period: AnalyticsPeriod, zone?: string): Observable<AnalyticsDrivers> {
     return this.http.get<AnalyticsDrivers>(`${ANALYTICS_API}/drivers/`, {
       params: this.periodParams(period, zone),
@@ -40,6 +67,15 @@ export class AnalyticsApiService {
 
   getTraffic(period: AnalyticsPeriod, zone?: string): Observable<AnalyticsTraffic> {
     return this.http.get<AnalyticsTraffic>(`${ANALYTICS_API}/traffic/`, {
+      params: this.periodParams(period, zone),
+    });
+  }
+
+  getInspectionFrequency(
+    period: AnalyticsPeriod,
+    zone?: string,
+  ): Observable<AnalyticsInspectionFrequency> {
+    return this.http.get<AnalyticsInspectionFrequency>(`${ANALYTICS_API}/inspection-frequency/`, {
       params: this.periodParams(period, zone),
     });
   }
@@ -70,11 +106,23 @@ export class AnalyticsApiService {
     return this.http.post<AiAgentRun>('/api/v1/ai/mobility/', payload);
   }
 
-  interpretQuota(proposedQuota: number, zone?: string): Observable<AiAgentRun> {
+  interpretQuota(
+    proposedQuota: number,
+    zone?: string,
+    period?: AnalyticsPeriod,
+  ): Observable<AiAgentRun> {
     const normalizedZone = zone?.trim();
-    const payload = normalizedZone
-      ? { proposed_quota: proposedQuota, zone: normalizedZone }
-      : { proposed_quota: proposedQuota };
+    const payload: {
+      proposed_quota: number;
+      zone?: string;
+      from?: string;
+      to?: string;
+    } = { proposed_quota: proposedQuota };
+    if (normalizedZone) payload.zone = normalizedZone;
+    if (period) {
+      payload.from = period.from;
+      payload.to = period.to;
+    }
     return this.http.post<AiAgentRun>('/api/v1/ai/advice/', payload);
   }
 

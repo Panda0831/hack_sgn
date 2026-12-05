@@ -74,6 +74,11 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'suivi-non-conformites',
+        pathMatch: 'full',
+        redirectTo: 'conformite',
+      },
+      {
         path: 'conformite',
         pathMatch: 'full',
         title: 'Conformité | Mobi’501',

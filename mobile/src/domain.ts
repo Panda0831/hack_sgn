@@ -77,7 +77,6 @@ export type QueuedReport = {
 
 export type Screen =
   | 'home'
-  | 'traffic'
   | 'notifications'
   | 'inspectionHistory'
   | 'scanVehicle'

@@ -166,6 +166,7 @@ export class RegistryPage {
   protected readonly assignmentStartsAt = signal('');
   protected readonly reportDecision = signal<AuthorityReport | null>(null);
   protected readonly reportDecisionReason = signal('');
+  private readonly visibleContactNumbers = signal<Set<string>>(new Set());
   protected readonly reportEvidenceDialog = signal<AuthorityReport | null>(null);
   protected readonly reportEvidenceLoading = signal(false);
   protected readonly reportEvidenceError = signal<string | null>(null);
@@ -212,6 +213,20 @@ export class RegistryPage {
     ),
   );
   protected readonly visibleReports = computed(() => this.paginate(this.filteredReports()));
+  protected toggleContactNumber(reportId: string, contactType: 'driver' | 'owner'): void {
+    const key = `${reportId}:${contactType}`;
+    this.visibleContactNumbers.update((visible) => {
+      const updated = new Set(visible);
+      if (updated.has(key)) updated.delete(key);
+      else updated.add(key);
+      return updated;
+    });
+  }
+
+  protected isContactNumberVisible(reportId: string, contactType: 'driver' | 'owner'): boolean {
+    return this.visibleContactNumbers().has(`${reportId}:${contactType}`);
+  }
+
   protected readonly pageCount = computed(() =>
     Math.max(1, Math.ceil(this.currentItemCount() / 20)),
   );

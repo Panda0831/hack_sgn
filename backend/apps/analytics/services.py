@@ -1,12 +1,21 @@
 from datetime import UTC, datetime, time, timedelta
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from django.db.models import CharField, Count, F, Q, Value
+from django.db.models.functions import Coalesce, NullIf, Trim
 from django.utils import timezone
 
 from apps.analytics import selectors
 from apps.mobility.models import Shift
 from apps.mobility.services import aggregate_traffic_counts
-from apps.registry.models import Assignment, Document, DocumentType, Status, Vehicle
+from apps.registry.models import (
+    Assignment,
+    Document,
+    DocumentType,
+    Status,
+    Vehicle,
+    VehicleType,
+)
 from apps.registry.services import find_duplicate_records, get_compliance_status
 
 OVERVIEW_LIMITATIONS = [
@@ -98,6 +107,59 @@ def get_heatmap(*, actor, from_date, to_date, source, zone=None):
         "limitations": [*OBSERVATION_LIMITATIONS, *source_limitations],
         "source": source,
         "features": {"type": "FeatureCollection", "features": features},
+    }
+
+
+def get_inspection_frequency(*, actor, from_date, to_date, zone=None):
+    rows = (
+        selectors.inspection_frequency_rows(
+            actor=actor,
+            from_date=from_date,
+            to_date=to_date,
+            zone=zone,
+        )
+        .annotate(
+            registered_zone=Coalesce(
+                NullIf(Trim(F("vehicle__declared_zone")), Value("")),
+                Value("Zone non renseignée"),
+                output_field=CharField(),
+            )
+        )
+        .values("registered_zone")
+        .annotate(
+            tuk_tuk_count=Count(
+                "id",
+                filter=Q(vehicle__type=VehicleType.TUK_TUK),
+            ),
+            cyclo_count=Count(
+                "id",
+                filter=Q(vehicle__type=VehicleType.CYCLO_POUSSE),
+            ),
+            unidentified_count=Count(
+                "id",
+                filter=Q(vehicle__isnull=True),
+            ),
+            total=Count("id"),
+        )
+        .order_by("registered_zone")
+    )
+    return {
+        "period": _period(from_date, to_date),
+        "limitations": [
+            "Chaque contrôle enregistré compte une fois, y compris les contrôles non conformes.",
+            "La zone provient du libellé déclaré au dossier du véhicule; le GPS reste disponible sur la carte des contrôles.",
+            "Une association chauffeur-véhicule active n'est pas requise pour compter un contrôle.",
+        ],
+        "zones": [
+            {
+                "zone": row["registered_zone"],
+                "tuk_tuk_count": row["tuk_tuk_count"],
+                "cyclo_count": row["cyclo_count"],
+                "unidentified_count": row["unidentified_count"],
+                "total": row["total"],
+            }
+            for row in rows
+        ],
     }
 
 

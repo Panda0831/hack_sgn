@@ -8,6 +8,7 @@ import { CompliancePage } from './compliance-page';
 describe('CompliancePage', () => {
   let fixture: ComponentFixture<CompliancePage>;
   const api = {
+    owners: vi.fn(() => of([])),
     drivers: vi.fn(() =>
       of([
         {
@@ -56,7 +57,22 @@ describe('CompliancePage', () => {
     expect(content).toContain('CAPACITY_CERTIFICATE');
     expect(content).toContain('Documents expirés');
     expect(content).toContain('2020-01-01');
-    expect(content).toContain('Aucune sanction ni modification de dossier');
+    expect(content).toContain('Les compteurs et graphiques reflètent les données réellement chargées');
     expect((fixture.nativeElement as HTMLElement).querySelector('button.danger')).toBeNull();
+  });
+
+  it('renders a chart from the loaded compliance data and filters tracked records', () => {
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelectorAll('.chart-row')).toHaveLength(5);
+    expect(element.querySelector('.tracking-case')?.textContent).toContain('Mina Rabe');
+
+    const search = element.querySelector<HTMLInputElement>('.tracking-search input');
+    expect(search).not.toBeNull();
+    search!.value = 'aucun résultat';
+    search!.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+
+    expect(element.querySelector('.tracking-case')).toBeNull();
+    expect(element.textContent).toContain('Aucun dossier ne correspond à cette recherche');
   });
 });

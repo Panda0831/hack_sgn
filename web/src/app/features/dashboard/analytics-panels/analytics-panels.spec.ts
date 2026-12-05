@@ -6,13 +6,22 @@ import { vi } from 'vitest';
 import { AnalyticsApiService } from '../../../core/analytics/analytics-api.service';
 import { AnalyticsPanels } from './analytics-panels';
 
+function dateInputValue(value: Date): string {
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, '0');
+  const day = String(value.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 describe('AnalyticsPanels', () => {
-  const period = { from: '2026-12-01', to: '2026-12-04' };
+  const today = dateInputValue(new Date());
+  const period = { from: today, to: today };
   let api: {
     getOverview: ReturnType<typeof vi.fn>;
     getDrivers: ReturnType<typeof vi.fn>;
-    getTraffic: ReturnType<typeof vi.fn>;
+    getInspectionFrequency: ReturnType<typeof vi.fn>;
     getHeatmap: ReturnType<typeof vi.fn>;
+    getMobilityPulse: ReturnType<typeof vi.fn>;
     simulateQuota: ReturnType<typeof vi.fn>;
     interpretMobility: ReturnType<typeof vi.fn>;
     interpretQuota: ReturnType<typeof vi.fn>;
@@ -42,21 +51,26 @@ describe('AnalyticsPanels', () => {
           unknown: 1,
         }),
       ),
-      getTraffic: vi.fn().mockReturnValue(
+      getInspectionFrequency: vi.fn().mockReturnValue(
         of({
           period,
           limitations: [],
-          observations: 1,
-          tuk_count: 90,
-          cyclo_count: 60,
-          observed_minutes: 15,
+          zones: [
+            {
+              zone: 'centre',
+              tuk_tuk_count: 90,
+              cyclo_count: 60,
+              unidentified_count: 0,
+              total: 150,
+            },
+          ],
         }),
       ),
       getHeatmap: vi.fn().mockReturnValue(
         of({
           period,
           limitations: [],
-          source: 'traffic_counts',
+          source: 'inspections',
           features: {
             type: 'FeatureCollection',
             features: [
@@ -72,6 +86,103 @@ describe('AnalyticsPanels', () => {
               },
             ],
           },
+        }),
+      ),
+      getMobilityPulse: vi.fn().mockReturnValue(
+        of({
+          period,
+          last_updated_at: '2026-12-04T09:00:00Z',
+          filters: {
+            granularity: 'day',
+            category: null,
+            zone: null,
+            result: null,
+          },
+          summary: {
+            total_controls: 4,
+            tuk_tuk_controls: 2,
+            cyclo_pousse_controls: 1,
+            unknown_category_controls: 1,
+            unique_vehicles: 2,
+            top_zone: 'centre',
+            top_road_axis: null,
+            peak_observed_hour: 10,
+          },
+          category_distribution: [
+            { category: 'TUK_TUK', label: 'Tuk-tuk', count: 2 },
+            { category: 'CYCLO_POUSSE', label: 'Cyclo-pousse', count: 1 },
+            { category: 'UNKNOWN', label: 'Catégorie inconnue', count: 1 },
+          ],
+          trend: [
+            { period: '2026-12-01', tuk_tuk: 1, cyclo_pousse: 0, unknown: 0 },
+            { period: '2026-12-02', tuk_tuk: 1, cyclo_pousse: 1, unknown: 1 },
+          ],
+          hourly_activity: Array.from({ length: 24 }, (_, hour) => ({
+            hour,
+            tuk_tuk: hour === 10 ? 2 : 0,
+            cyclo_pousse: hour === 10 ? 1 : 0,
+            unknown: hour === 10 ? 1 : 0,
+          })),
+          zone_concentration: [{ zone: 'centre', total: 3, tuk_tuk: 2, cyclo_pousse: 1 }],
+          road_axes: [],
+          compliance_by_category: [
+            {
+              category: 'TUK_TUK',
+              label: 'Tuk-tuk',
+              compliant: 1,
+              non_compliant: 1,
+              unknown: 0,
+              determined: 2,
+              compliance_rate: 50,
+            },
+          ],
+          non_compliance_reasons: [{ code: 'DOCUMENT_EXPIRED', count: 1 }],
+          weekday_hour_heatmap: {
+            period,
+            observed_days: 1,
+            data_available: true,
+            cells: Array.from({ length: 7 * 24 }, (_, index) => ({
+              weekday: Math.floor(index / 24),
+              hour: index % 24,
+              tuk_tuk: index === 10 ? 2 : 0,
+              cyclo_pousse: index === 10 ? 1 : 0,
+              unknown: index === 10 ? 1 : 0,
+            })),
+          },
+          fleet_coverage: [
+            {
+              category: 'TUK_TUK',
+              label: 'Tuk-tuk',
+              controlled_unique: 2,
+              active_fleet: 10,
+              reference_date: '2026-12-04',
+              coverage_rate: 20,
+            },
+          ],
+          controls_vs_unique_vehicles: [
+            { category: 'TUK_TUK', label: 'Tuk-tuk', controls: 2, unique_vehicles: 1 },
+          ],
+          non_compliance_by_zone: [
+            {
+              zone: 'centre',
+              non_compliant: 1,
+              determined: 2,
+              unknown: 0,
+              rate: 50,
+              small_sample: true,
+            },
+          ],
+          compliance_trend: [
+            {
+              period: '2026-12-01',
+              category: 'TUK_TUK',
+              compliant: 1,
+              non_compliant: 0,
+              determined: 1,
+              rate: 100,
+            },
+          ],
+          limitations: [],
         }),
       ),
       simulateQuota: vi.fn().mockReturnValue(
@@ -116,34 +227,79 @@ describe('AnalyticsPanels', () => {
     fixture.detectChanges();
   });
 
-  it('loads analytics panels, highlights the main hotspot and warns at 75% threshold', () => {
+  it('loads current-period analytics and applies a user-provided threshold', () => {
     expect(api.getOverview).toHaveBeenCalledWith(period, undefined);
     expect(api.getDrivers).toHaveBeenCalledWith(period, undefined);
-    expect(api.getTraffic).toHaveBeenCalledWith(period, undefined);
-    expect(api.getHeatmap).toHaveBeenCalledWith(period, 'traffic_counts', undefined);
+    expect(api.getInspectionFrequency).toHaveBeenCalledWith(period, undefined);
+    expect(api.getHeatmap).toHaveBeenCalledWith(period, 'inspections', undefined);
+    expect(api.getMobilityPulse).toHaveBeenCalledWith(period, {
+      granularity: 'day',
+      category: undefined,
+      result: undefined,
+      zone: undefined,
+    });
 
     const content = fixture.nativeElement.textContent as string;
     const zoneCard = fixture.nativeElement.querySelector('.zone-analysis-card') as HTMLElement;
-    expect(content).toContain('12 véhicules actifs');
-    expect(content).toContain('9 conducteurs actifs · 7 affectés');
-    expect(content).toContain('Points de heatmap');
+    expect(content).not.toContain('12 véhicules actifs');
+    expect(content).not.toContain('9 conducteurs actifs');
+    expect(content).toContain('Carte des contrôles');
     expect(content).toContain('130 observations');
     expect(content).toContain('49.4000° long.');
-    expect(zoneCard.querySelector('#analytics-panels-title')?.textContent).toContain('Mobilité & IA');
+    expect(zoneCard.querySelector('#analytics-panels-title')?.textContent).toContain(
+      'Mobilité & IA',
+    );
     expect(zoneCard.querySelector('.analytics-filters')).toBeTruthy();
-    expect(zoneCard.textContent).toContain('Données d’observation réelles uniquement');
+    expect(zoneCard.textContent).not.toContain('Données d’observation réelles uniquement');
     expect(fixture.nativeElement.querySelector('.analytics-tabs')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('a[href="/mobilite-ia/carte"]')).toBeTruthy();
     expect(content).toContain('Point chaud principal');
-    expect(content).toContain('Concentration élevée à vérifier');
-    expect(content).toContain('75 %');
-    expect(content).toContain('150 / 200 passages');
+    expect(content).not.toContain('Fréquence des contrôles par zone');
+    expect(content).not.toContain('Parc dans la période');
+    expect(content).not.toContain('Conducteurs dans la période');
+    expect(
+      (fixture.nativeElement.querySelector('input[formControlName="from"]') as HTMLInputElement)
+        .value,
+    ).toBe(today);
+    expect(
+      (fixture.nativeElement.querySelector('input[formControlName="to"]') as HTMLInputElement)
+        .value,
+    ).toBe(today);
+    expect(
+      (
+        fixture.nativeElement.querySelector(
+          'input[formControlName="threshold"]',
+        ) as HTMLInputElement
+      ).value,
+    ).toBe('');
+    expect((fixture.nativeElement.querySelector('#proposed-quota') as HTMLInputElement).value).toBe(
+      '',
+    );
+    expect(content).not.toContain('0 / 200');
+    expect(content).not.toContain('Alerte indicative');
+    expect(content).not.toContain('Les créneaux horaires décrivent');
+    expect(content).not.toContain('Observations partielles');
+    expect(content).not.toContain('Comptages de trafic');
+
+    const thresholdInput = fixture.nativeElement.querySelector(
+      'input[formControlName="threshold"]',
+    ) as HTMLInputElement;
+    thresholdInput.value = '200';
+    thresholdInput.dispatchEvent(new Event('input'));
+    (fixture.nativeElement.querySelector('.analytics-filters') as HTMLFormElement).dispatchEvent(
+      new Event('submit'),
+    );
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Concentration élevée à vérifier');
+    expect(fixture.nativeElement.textContent).toContain('75 %');
+    expect(fixture.nativeElement.textContent).toContain('150 / 200 contrôles');
   });
 
-  it('applies zone, threshold, heatmap source, quota simulation and AI interpretation', () => {
+  it('applies zone, threshold, quota simulation and AI interpretation', () => {
     api.getOverview.mockClear();
     api.getDrivers.mockClear();
-    api.getTraffic.mockClear();
+    api.getInspectionFrequency.mockClear();
     api.getHeatmap.mockClear();
 
     const zoneInput = fixture.nativeElement.querySelector(
@@ -151,12 +307,6 @@ describe('AnalyticsPanels', () => {
     ) as HTMLInputElement;
     zoneInput.value = ' centre ';
     zoneInput.dispatchEvent(new Event('input'));
-
-    const sourceSelect = fixture.nativeElement.querySelector(
-      'select[formControlName="source"]',
-    ) as HTMLSelectElement;
-    sourceSelect.value = 'inspections';
-    sourceSelect.dispatchEvent(new Event('change'));
 
     const thresholdInput = fixture.nativeElement.querySelector(
       'input[formControlName="threshold"]',
@@ -170,8 +320,14 @@ describe('AnalyticsPanels', () => {
 
     expect(api.getOverview).toHaveBeenCalledWith(period, 'centre');
     expect(api.getDrivers).toHaveBeenCalledWith(period, 'centre');
-    expect(api.getTraffic).toHaveBeenCalledWith(period, 'centre');
+    expect(api.getInspectionFrequency).toHaveBeenCalledWith(period, 'centre');
     expect(api.getHeatmap).toHaveBeenCalledWith(period, 'inspections', 'centre');
+    expect(api.getMobilityPulse).toHaveBeenCalledWith(period, {
+      granularity: 'day',
+      category: undefined,
+      result: undefined,
+      zone: 'centre',
+    });
     expect(fixture.nativeElement.textContent).toContain('Seuil indicatif atteint ou dépassé');
 
     const quotaInput = fixture.nativeElement.querySelector('#proposed-quota') as HTMLInputElement;
@@ -189,7 +345,7 @@ describe('AnalyticsPanels', () => {
     fixture.detectChanges();
 
     expect(api.interpretMobility).toHaveBeenCalledWith(period, 'centre');
-    expect(api.interpretQuota).toHaveBeenCalledWith(20, 'centre');
+    expect(api.interpretQuota).toHaveBeenCalledWith(20, 'centre', period);
     expect(fixture.nativeElement.textContent).toContain('MobiPulse');
     expect(fixture.nativeElement.textContent).toContain('MobiAdvisor');
   });
@@ -203,7 +359,8 @@ describe('AnalyticsPanels', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).toContain('Service IA indisponible');
-    expect(fixture.nativeElement.textContent).toContain('Concentration élevée à vérifier');
+    expect(fixture.nativeElement.textContent).not.toContain('Concentration élevée à vérifier');
+    expect(api.interpretQuota).not.toHaveBeenCalled();
   });
 
   it('exports loaded analytics as CSV and neutralizes formula-like zone values', async () => {

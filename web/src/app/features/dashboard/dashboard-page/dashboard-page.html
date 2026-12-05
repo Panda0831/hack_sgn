@@ -10,13 +10,7 @@
         </nav>
       </div>
       <h1 id="dashboard-title">Tableau de bord</h1>
-      <p class="dashboard-intro-card__description">
-        Le parc, les anomalies et les comptages de mobilité urbaine.
-      </p>
-      <a class="dashboard-analytics-link" routerLink="/mobilite-ia">
-        Ouvrir les analyses
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
-      </a>
+      <p class="dashboard-intro-card__description">Commune urbaine de Toamasina</p>
     </div>
     <div class="dashboard-intro-illustration">
       <svg viewBox="0 0 260 160" aria-hidden="true" focusable="false">
@@ -77,7 +71,7 @@
       <input type="date" formControlName="to" [min]="periodForm.controls.from.value" />
     </label>
     <label>
-      <span>Zone (API analytics)</span>
+      <span>Zone</span>
       <input type="search" formControlName="zone" placeholder="Toutes les zones" />
     </label>
     <button type="submit">Actualiser</button>
@@ -87,378 +81,423 @@
     <p class="dashboard-form-error" role="alert">{{ periodError() }}</p>
   }
 
-  <section class="fleet-section" aria-labelledby="fleet-title" [attr.aria-busy]="overviewLoading()">
-    <div class="section-heading">
-      <div>
-        <h2 id="fleet-title">Parc enregistré</h2>
-        <p>Véhicules actifs créés pendant la période sélectionnée</p>
-      </div>
-      <span class="section-heading__period"
-        >{{ activePeriod()?.from }} — {{ activePeriod()?.to }}</span
-      >
+  @if (registryLoading()) {
+    <div class="message-state" role="status">
+      <span class="loading-mark" aria-hidden="true"></span>Chargement du registre…
     </div>
-
-    @if (overviewLoading()) {
-      <div class="message-state" role="status">
-        <span class="loading-mark" aria-hidden="true"></span>Chargement des indicateurs…
-      </div>
-    } @else if (overviewError()) {
-      <div class="message-state message-state--error" role="alert">
-        <span>{{ overviewError() }}</span>
-        <button type="button" (click)="retryPeriod()">Réessayer</button>
-      </div>
-    } @else if (overview(); as data) {
-      <div class="kpi-grid">
-        <article class="kpi kpi--lead">
-          <div class="kpi__top"><span>Parc actif</span></div>
-          <strong>{{ formatNumber(data.active_vehicles) }}</strong>
-          <p>Véhicules actifs créés sur la période</p>
-        </article>
-        <article class="kpi">
-          <span>Conformes</span>
-          <strong>{{ formatNumber(data.compliant) }}</strong>
-          <p>Statut connu et conforme</p>
-        </article>
-        <article class="kpi kpi--non-compliant">
-          <span>Non conformes</span>
-          <strong>{{ formatNumber(data.non_compliant) }}</strong>
-          <p>Statut connu et non conforme</p>
-        </article>
-        <article class="kpi kpi--unknown">
-          <span>Conformité inconnue</span>
-          <strong>{{ formatNumber(data.unknown) }}</strong>
-          <p>À vérifier, non assimilée aux conformes</p>
-        </article>
-      </div>
-      <div
-        class="fleet-proportions"
-        role="group"
-        aria-label="Répartition du parc selon la conformité"
-      >
-        <div class="fleet-proportions__bar" aria-hidden="true">
-          @if (data.compliant > 0) {
-            <span
-              class="fleet-proportions__segment fleet-proportions__segment--compliant"
-              [style.flex-grow]="data.compliant"
-            ></span>
-          }
-          @if (data.non_compliant > 0) {
-            <span
-              class="fleet-proportions__segment fleet-proportions__segment--non-compliant"
-              [style.flex-grow]="data.non_compliant"
-            ></span>
-          }
-          @if (data.unknown > 0) {
-            <span
-              class="fleet-proportions__segment fleet-proportions__segment--unknown"
-              [style.flex-grow]="data.unknown"
-            ></span>
-          }
-        </div>
-        <ul class="fleet-proportions__legend">
-          <li>
-            <span
-              class="fleet-proportions__key fleet-proportions__key--compliant"
-              aria-hidden="true"
-            ></span
-            ><span>Conformes</span
-            ><strong>{{ percentage(data.compliant, data.active_vehicles) }}%</strong>
-          </li>
-          <li>
-            <span
-              class="fleet-proportions__key fleet-proportions__key--non-compliant"
-              aria-hidden="true"
-            ></span
-            ><span>Non conformes</span
-            ><strong>{{ percentage(data.non_compliant, data.active_vehicles) }}%</strong>
-          </li>
-          <li>
-            <span
-              class="fleet-proportions__key fleet-proportions__key--unknown"
-              aria-hidden="true"
-            ></span
-            ><span>À vérifier</span
-            ><strong>{{ percentage(data.unknown, data.active_vehicles) }}%</strong>
-          </li>
-        </ul>
-      </div>
-      <details class="data-limits">
-        <summary>À propos de ces chiffres</summary>
-        <ul>
-          @for (limitation of data.limitations; track limitation) {
-            <li>{{ limitation }}</li>
-          }
-        </ul>
-      </details>
-    } @else {
-      <div class="message-state">Aucun indicateur à afficher pour cette période.</div>
-    }
-  </section>
-
-  <section class="drivers-section" aria-labelledby="drivers-title" [attr.aria-busy]="driversLoading()">
-    <div class="section-heading">
-      <div>
-        <h2 id="drivers-title">Conducteurs enregistrés</h2>
-        <p>Conducteurs actifs créés pendant la période sélectionnée</p>
-      </div>
-      <span class="section-heading__period">{{ activePeriod()?.from }} — {{ activePeriod()?.to }}</span>
+  } @else if (registryError()) {
+    <div class="message-state message-state--error" role="alert">
+      <span>{{ registryError() }}</span>
+      <button type="button" (click)="loadRegistrySummary()">Réessayer</button>
     </div>
+  } @else if (registrySummary(); as summary) {
+    <section class="kpi-grid dashboard-fleet-kpis" aria-label="Parc enregistré">
+      <article class="kpi dashboard-kpi">
+        <svg class="dashboard-kpi__icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 13v-2l2-5h12l3 5v2M5 13h14M6 17h.01M18 17h.01M5 13v4h2m12-4v4h-2" />
+          <circle cx="7" cy="17" r="1.5" />
+          <circle cx="17" cy="17" r="1.5" />
+        </svg>
+        <span>Tuk-tuk</span>
+        <strong>{{ formatNumber(summary.tukTuks) }}</strong>
+      </article>
+      <article class="kpi dashboard-kpi">
+        <svg class="dashboard-kpi__icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="6" cy="17" r="3" />
+          <circle cx="18" cy="17" r="3" />
+          <path d="m6 17 4-8h4l4 8m-8-8 3 8M9 9l-2-2m9 2h3" />
+        </svg>
+        <span>Cyclo-pousse</span>
+        <strong>{{ formatNumber(summary.cycloPousses) }}</strong>
+      </article>
+      <article class="kpi dashboard-kpi">
+        <svg class="dashboard-kpi__icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="9" cy="8" r="3" />
+          <circle cx="17" cy="9" r="2.5" />
+          <path d="M3 19c.5-4 2.5-6 6-6s5.5 2 6 6m1-5c2.8 0 4.5 1.7 5 5" />
+        </svg>
+        <span>Chauffeurs</span>
+        <strong>{{ formatNumber(summary.drivers) }}</strong>
+      </article>
+      <article class="kpi dashboard-kpi">
+        <svg class="dashboard-kpi__icon" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="4" y="3" width="16" height="18" rx="2" />
+          <circle cx="12" cy="9" r="3" />
+          <path d="M8 17c.7-2 2-3 4-3s3.3 1 4 3" />
+        </svg>
+        <span>Propriétaires</span>
+        <strong>{{ formatNumber(summary.owners) }}</strong>
+      </article>
+    </section>
 
-    @if (driversLoading()) {
-      <div class="message-state" role="status"><span class="loading-mark" aria-hidden="true"></span>Chargement des statistiques conducteurs…</div>
-    } @else if (driversError()) {
-      <div class="message-state message-state--error" role="alert">
-        <span>{{ driversError() }}</span>
-        <button type="button" (click)="retryPeriod()">Réessayer</button>
-      </div>
-    } @else if (drivers(); as data) {
-      @if (data.active_drivers === 0) {
-        <div class="empty-state drivers-empty-state">
-          <span class="empty-state__symbol" aria-hidden="true">—</span>
-          <strong>Aucun conducteur sur cette période</strong>
-          <p>Les statistiques apparaîtront dès qu’un conducteur actif aura été enregistré.</p>
-        </div>
-      } @else {
-        <div class="kpi-grid drivers-kpi-grid">
-          <article class="kpi kpi--lead kpi--drivers">
-            <div class="kpi__top"><span>Conducteurs actifs</span><span class="kpi__mark" aria-hidden="true">↗</span></div>
-            <strong>{{ formatNumber(data.active_drivers) }}</strong>
-            <p>Actifs, créés sur la période</p>
-          </article>
-          <article class="kpi kpi--created">
-            <span>Affectés</span>
-            <strong>{{ formatNumber(data.assigned_drivers) }}</strong>
-            <p>Avec une affectation active</p>
-          </article>
-          <article class="kpi">
-            <span>Conformes</span>
-            <strong>{{ formatNumber(data.compliant) }}</strong>
-            <p>Licence et documents valides</p>
-          </article>
-          <article class="kpi kpi--non-compliant">
-            <span>Non conformes</span>
-            <strong>{{ formatNumber(data.non_compliant) }}</strong>
-            <p>Documents à régulariser</p>
-          </article>
-          <article class="kpi kpi--unknown">
-            <span>À vérifier</span>
-            <strong>{{ formatNumber(data.unknown) }}</strong>
-            <p>Conformité non déterminée</p>
-          </article>
-        </div>
-        <details class="data-limits">
-          <summary>À propos de ces chiffres</summary>
-          <ul>
-            @for (limitation of data.limitations; track limitation) {
-              <li>{{ limitation }}</li>
-            }
-          </ul>
-        </details>
-      }
-    } @else {
-      <div class="message-state">Aucune statistique conducteur disponible.</div>
-    }
-  </section>
+    <section class="dashboard-summary-kpis" aria-label="Dossiers et signalements">
+      <article class="kpi kpi--non-compliant">
+        <span>Non conformes</span>
+        <strong>{{ formatNumber(summary.nonCompliant) }}</strong>
+      </article>
+      <article class="kpi kpi--unknown">
+        <span>Dossiers en attente</span>
+        <strong>{{ formatNumber(summary.pending) }}</strong>
+      </article>
+      <article class="kpi">
+        <span>Signalements ouverts</span>
+        <strong>{{ formatNumber(summary.openReports) }}</strong>
+      </article>
+    </section>
+  }
 
-  <div class="insights-grid">
-    <section
-      class="insight-panel anomalies"
-      aria-labelledby="anomalies-title"
-      [attr.aria-busy]="anomaliesLoading()"
-    >
-      <div class="panel-heading">
-        <div>
-          <h2 id="anomalies-title">Anomalies à vérifier</h2>
-          <p>Signaux détectés dans les données</p>
-        </div>
-        @if (!anomaliesLoading() && !anomaliesError() && anomalies(); as data) {
-          <span class="count-badge">{{ formatNumber(data.count) }}</span>
-        }
-      </div>
-      @if (anomaliesLoading()) {
-        <div class="message-state" role="status">
-          <span class="loading-mark" aria-hidden="true"></span>Recherche des anomalies…
-        </div>
-      } @else if (anomaliesError()) {
-        <div class="message-state message-state--error" role="alert">
-          <span>{{ anomaliesError() }}</span>
-          <button type="button" (click)="retryPeriod()">Réessayer</button>
-        </div>
-      } @else if (anomalies(); as data) {
-        @if (data.count === 0) {
-          <div class="empty-state">
-            <span class="empty-state__symbol" aria-hidden="true">✓</span>
-            <strong>Aucun signalement détecté</strong>
-            <p>Aucune anomalie suspectée sur la période.</p>
+  <section class="dashboard-pulse-priority" aria-label="Mobility Pulse — contrôles observés">
+    @if (pulseLoading()) {
+      <div class="message-state" role="status">Chargement des contrôles observés…</div>
+    } @else if (pulseError()) {
+      <p class="dashboard-chart-error" role="alert">{{ pulseError() }}</p>
+    } @else if (pulse(); as data) {
+      <article class="insight-panel dashboard-pulse-summary">
+        <div class="panel-heading">
+          <div>
+            <h2>Mobility Pulse · contrôles observés</h2>
+            <p>
+              {{ data.period.from }} — {{ data.period.to }} · actualisé
+              {{ data.last_updated_at | date: 'short' }}
+            </p>
           </div>
-        } @else {
-          <ul class="anomaly-list">
-            @for (anomaly of data.results; track anomaly.id) {
-              <li>
-                <span class="anomaly-list__marker" aria-hidden="true"></span>
-                <div>
-                  <strong>{{ anomalyLabel(anomaly) }}</strong>
-                  <span>{{ anomaly.status === 'SUSPECTED' ? 'À vérifier' : anomaly.status }}</span>
-                </div>
-              </li>
-            }
-          </ul>
-          <p class="panel-note">
-            Ces signaux sont des suspicions, pas des fraudes établies.
-            @if (data.count > data.results.length) {
-              <span>
-                Première page affichée : {{ formatNumber(data.results.length) }} sur
-                {{ formatNumber(data.count) }} signaux.</span
+          <a routerLink="/mobilite-ia/pulse">Voir les 12 analyses</a>
+        </div>
+        <div class="dashboard-pulse-summary__metrics">
+          <strong>{{ formatNumber(data.summary.total_controls) }} contrôles</strong>
+          <span>{{ formatNumber(data.summary.unique_vehicles) }} véhicules uniques</span>
+          <span>{{ formatNumber(data.summary.tuk_tuk_controls) }} tuk-tuk</span>
+          <span>{{ formatNumber(data.summary.cyclo_pousse_controls) }} cyclo-pousse</span>
+          <span>{{ formatNumber(data.summary.unknown_category_controls) }} catégorie inconnue</span>
+        </div>
+      </article>
+
+      <div class="dashboard-pulse-grid">
+        <article class="insight-panel">
+          <h2>1 · Répartition par catégorie</h2>
+          <div
+            class="dashboard-pulse-donut"
+            [style.background]="pulseRing()"
+            role="img"
+            aria-label="Répartition des contrôles de tuk-tuk, cyclo-pousse et catégorie inconnue"
+          ></div>
+        </article>
+        <article class="insight-panel">
+          <h2>2 · Évolution des contrôles</h2>
+          @if (data.trend.length > 1) {
+            <svg
+              class="dashboard-pulse-line"
+              viewBox="0 0 400 140"
+              role="img"
+              aria-label="Évolution des contrôles par catégorie"
+            >
+              <polyline
+                class="dashboard-pulse-line__tuk"
+                [attr.points]="pulseTrendPoints('tuk_tuk')"
+              ></polyline>
+              <polyline
+                class="dashboard-pulse-line__cyclo"
+                [attr.points]="pulseTrendPoints('cyclo_pousse')"
+              ></polyline>
+            </svg>
+          } @else {
+            <p class="empty-state">Données insuffisantes pour une évolution.</p>
+          }
+        </article>
+        <article class="insight-panel">
+          <h2>3 · Heures les plus contrôlées</h2>
+          <p>
+            Pic d’activité des contrôles :
+            {{
+              data.summary.peak_observed_hour === null
+                ? '—'
+                : data.summary.peak_observed_hour + ' h'
+            }}
+          </p>
+          <div class="dashboard-pulse-hours" aria-label="Contrôles par heure locale">
+            @for (hour of data.hourly_activity; track hour.hour) {
+              <span
+                class="dashboard-pulse-hours__column"
+                [title]="hour.hour + ' h : ' + (hour.tuk_tuk + hour.cyclo_pousse + hour.unknown)"
               >
+                <i class="dashboard-pulse-hours__bar">
+                  <b
+                    class="dashboard-pulse-hours__tuk"
+                    [style.height.%]="pulseBarWidth(hour.tuk_tuk, pulseHourlyMaximum())"
+                  ></b>
+                  <b
+                    class="dashboard-pulse-hours__cyclo"
+                    [style.height.%]="pulseBarWidth(hour.cyclo_pousse, pulseHourlyMaximum())"
+                  ></b>
+                  <b
+                    class="dashboard-pulse-hours__unknown"
+                    [style.height.%]="pulseBarWidth(hour.unknown, pulseHourlyMaximum())"
+                  ></b>
+                </i>
+                @if (hour.hour % 6 === 0) {
+                  <small>{{ hour.hour }}h</small>
+                }
+              </span>
             }
-          </p>
-        }
-      } @else {
-        <div class="message-state">Aucune donnée d’anomalie disponible.</div>
-      }
-    </section>
-
-    <section
-      class="insight-panel traffic"
-      aria-labelledby="traffic-title"
-      [attr.aria-busy]="trafficLoading()"
-    >
-      <div class="panel-heading">
-        <div>
-          <h2 id="traffic-title">Comptages de trafic</h2>
-          <p>Totaux observés, sans extrapolation</p>
-        </div>
-        <span class="traffic__glyph" aria-hidden="true"
-          ><span></span><span></span><span></span
-        ></span>
-      </div>
-      @if (trafficLoading()) {
-        <div class="message-state" role="status">
-          <span class="loading-mark" aria-hidden="true"></span>Chargement des comptages…
-        </div>
-      } @else if (trafficError()) {
-        <div class="message-state message-state--error" role="alert">
-          <span>{{ trafficError() }}</span>
-          <button type="button" (click)="retryPeriod()">Réessayer</button>
-        </div>
-      } @else if (traffic(); as data) {
-        @if (data.observations === 0) {
-          <div class="empty-state">
-            <strong>Aucun comptage sur cette période</strong>
-            <p>Les données apparaîtront dès qu’un comptage aura été enregistré.</p>
           </div>
-        } @else {
-          <div class="traffic__summary">
-            <strong>{{ formatNumber(data.observations) }}</strong>
-            <span>observations<br />{{ formatNumber(data.observed_minutes) }} min observées</span>
-          </div>
-          <div class="traffic__counts">
-            <div>
-              <span class="traffic__dot traffic__dot--tuk" aria-hidden="true"></span
-              ><span>Tuk-tuk</span><strong>{{ formatNumber(data.tuk_count) }}</strong>
+        </article>
+        <article class="insight-panel">
+          <h2>4 · Zones les plus observées</h2>
+          @for (zone of data.zone_concentration.slice(0, 5); track zone.zone) {
+            <div class="dashboard-pulse-zone">
+              <span>{{ zone.zone }}</span>
+              <strong>{{ formatNumber(zone.total) }}</strong>
+              <div>
+                <i [style.width.%]="pulseBarWidth(zone.total, data.summary.total_controls)"></i>
+              </div>
             </div>
-            <div>
-              <span class="traffic__dot traffic__dot--cyclo" aria-hidden="true"></span
-              ><span>Cyclo-pousse</span><strong>{{ formatNumber(data.cyclo_count) }}</strong>
+          } @empty {
+            <p class="empty-state">Aucune zone déclarée sur la période.</p>
+          }
+        </article>
+        <article class="insight-panel">
+          <h2>6 · Conformité par catégorie</h2>
+          @for (item of data.compliance_by_category; track item.category) {
+            <div class="dashboard-pulse-compliance">
+              <strong>{{ item.label }}</strong>
+              <div class="dashboard-pulse-compliance__bar">
+                <i
+                  class="dashboard-pulse-compliance__good"
+                  [style.width.%]="
+                    pulseBarWidth(
+                      item.compliant,
+                      item.compliant + item.non_compliant + item.unknown
+                    )
+                  "
+                ></i>
+                <i
+                  class="dashboard-pulse-compliance__bad"
+                  [style.width.%]="
+                    pulseBarWidth(
+                      item.non_compliant,
+                      item.compliant + item.non_compliant + item.unknown
+                    )
+                  "
+                ></i>
+                <i
+                  class="dashboard-pulse-compliance__unknown"
+                  [style.width.%]="
+                    pulseBarWidth(item.unknown, item.compliant + item.non_compliant + item.unknown)
+                  "
+                ></i>
+              </div>
+              <small
+                >{{ item.compliant }} conformes · {{ item.non_compliant }} non conformes ·
+                {{ item.unknown }} indéterminés · taux
+                {{ item.compliance_rate === null ? '—' : item.compliance_rate + '%' }}</small
+              >
             </div>
-          </div>
-          <details class="data-limits">
-            <summary>Limites des comptages</summary>
-            <ul>
-              @for (limitation of data.limitations; track limitation) {
-                <li>{{ limitation }}</li>
-              }
-            </ul>
-          </details>
-        }
-      } @else {
-        <div class="message-state">Aucune donnée de trafic disponible.</div>
+          }
+        </article>
+      </div>
+      @for (limitation of data.limitations.slice(0, 2); track limitation) {
+        <p class="dashboard-pulse-limit">{{ limitation }}</p>
       }
-    </section>
-  </div>
-
-  <section
-    class="registry-summary"
-    aria-labelledby="registry-summary-title"
-    [attr.aria-busy]="registryLoading()"
-  >
-    <div class="section-heading">
-      <div>
-        <h2 id="registry-summary-title">Registre municipal</h2>
-        <p>Totaux actuellement exposés par les API du registre</p>
-      </div>
-      <a routerLink="/registre">Ouvrir le registre</a>
-    </div>
-    @if (registryLoading()) {
-      <div class="message-state" role="status">
-        <span class="loading-mark" aria-hidden="true"></span>Chargement des totaux du registre…
-      </div>
-    } @else if (registryError()) {
-      <div class="message-state message-state--error" role="alert">
-        <span>{{ registryError() }}</span>
-        <button type="button" (click)="loadRegistrySummary()">Réessayer</button>
-      </div>
-    } @else if (registrySummary(); as data) {
-      <div class="registry-kpis">
-        <article>
-          <span>Véhicules enregistrés</span><strong>{{ formatNumber(data.vehicles) }}</strong
-          ><small
-            >{{ formatNumber(data.tukTuks) }} tuk-tuk ·
-            {{ formatNumber(data.cycloPousses) }} cyclo-pousse</small
-          >
-        </article>
-        <article>
-          <span>Propriétaires</span><strong>{{ formatNumber(data.owners) }}</strong>
-        </article>
-        <article>
-          <span>Chauffeurs</span><strong>{{ formatNumber(data.drivers) }}</strong>
-        </article>
-        <article>
-          <span>Dossiers en attente</span><strong>{{ formatNumber(data.pending) }}</strong>
-        </article>
-        <article>
-          <span>Documents valides</span><strong>{{ formatNumber(data.validDocuments) }}</strong>
-        </article>
-        <article>
-          <span>Documents expirés</span><strong>{{ formatNumber(data.expiredDocuments) }}</strong>
-        </article>
-        <article>
-          <span>Contrôles enregistrés</span><strong>{{ formatNumber(data.inspections) }}</strong>
-        </article>
-      </div>
-      <div class="registry-summary-notes">
-        @if (data.issuedDocuments !== null) {
-          <p>
-            Certificats et autorisations délivrés :
-            <strong>{{ formatNumber(data.issuedDocuments) }}</strong>.
-          </p>
-        } @else {
-          <p>
-            Les certificats et autorisations délivrés ne sont pas consultables pour ce rôle selon
-            les permissions actuelles.
-          </p>
-        }
-        <p>
-          Pas d’API disponible pour les signalements, les activités récentes ou une évolution
-          temporelle. Le filtre de zone ne concerne que les indicateurs analytics compatibles; le
-          filtre par type n’est pas exposé par ces endpoints.
-        </p>
-      </div>
-    } @else {
-      <div class="message-state">Aucun total du registre disponible.</div>
     }
   </section>
 
-  <section class="analytics-entry" aria-labelledby="analytics-entry-title">
-    <div>
-      <h2 id="analytics-entry-title">Explorer le territoire</h2>
-      <p>Filtrez par zone, consultez les points observés et comparez un quota.</p>
-    </div>
-    <a routerLink="/mobilite-ia">Accéder à Mobilité &amp; IA</a>
+  <section class="dashboard-visuals" aria-label="Graphiques du tableau de bord">
+    <article class="insight-panel dashboard-chart dashboard-chart--fleet">
+      <div class="panel-heading">
+        <div>
+          <h2>Évolution du parc</h2>
+          <p>Parc cumulé par mois d’enregistrement</p>
+        </div>
+      </div>
+      @if (trendsLoading()) {
+        <div class="message-state" role="status">Chargement de l’évolution du parc…</div>
+      } @else if (trendsError()) {
+        <p class="dashboard-chart-error" role="alert">{{ trendsError() }}</p>
+      } @else if (trends(); as data) {
+        @if (data.fleet.length) {
+          <svg
+            class="fleet-line-chart"
+            viewBox="0 0 424 190"
+            role="img"
+            aria-label="Évolution mensuelle du nombre de tuk-tuks et cyclo-pousses"
+          >
+            <path class="chart-grid-line" d="M20 30H410M20 72H410M20 114H410M20 156H410" />
+            <path class="chart-line chart-line--tuk" [attr.d]="fleetLinePath('tuk_tuk')" />
+            <path class="chart-line chart-line--cyclo" [attr.d]="fleetLinePath('cyclo_pousse')" />
+            @for (point of data.fleet; track point.month; let index = $index) {
+              <text class="chart-axis-label" [attr.x]="fleetMonthX(index)" y="179">
+                {{ formatMonth(point.month) }}
+              </text>
+            }
+          </svg>
+          <div class="chart-legend">
+            <span><i class="legend-dot legend-dot--tuk"></i>Tuk-tuk</span>
+            <span><i class="legend-dot legend-dot--cyclo"></i>Cyclo-pousse</span>
+          </div>
+        } @else {
+          <p class="empty-state">Aucun véhicule enregistré pendant cette période.</p>
+        }
+      }
+    </article>
+
+    <article class="insight-panel dashboard-chart dashboard-chart--compliance">
+      <div class="panel-heading">
+        <div>
+          <h2>Conformité</h2>
+          <p>Véhicules créés pendant la période</p>
+        </div>
+      </div>
+      @if (overviewLoading()) {
+        <div class="message-state" role="status">Chargement de la conformité…</div>
+      } @else if (overviewError()) {
+        <p class="dashboard-chart-error" role="alert">{{ overviewError() }}</p>
+      } @else if (overview(); as data) {
+        <div class="compliance-donut" [style.background]="complianceGradient(data)">
+          <div class="compliance-donut__center">
+            <strong>{{ percentage(data.compliant, data.active_vehicles) }}%</strong>
+            <span>Conformes</span>
+          </div>
+        </div>
+        <ul class="donut-legend">
+          <li>
+            <i class="legend-dot legend-dot--compliant"></i>Conformes
+            <b>{{ formatNumber(data.compliant) }}</b>
+          </li>
+          <li>
+            <i class="legend-dot legend-dot--non-compliant"></i>Non conformes
+            <b>{{ formatNumber(data.non_compliant) }}</b>
+          </li>
+          <li>
+            <i class="legend-dot legend-dot--unknown"></i>À vérifier
+            <b>{{ formatNumber(data.unknown) }}</b>
+          </li>
+        </ul>
+      }
+    </article>
+
+    <article class="insight-panel dashboard-chart dashboard-chart--inspections">
+      <div class="panel-heading">
+        <div>
+          <h2>Contrôles policiers</h2>
+          <p>Résultats des inspections par mois</p>
+        </div>
+      </div>
+      @if (trendsLoading()) {
+        <div class="message-state" role="status">Chargement des contrôles…</div>
+      } @else if (trendsError()) {
+        <p class="dashboard-chart-error" role="alert">{{ trendsError() }}</p>
+      } @else if (trends(); as data) {
+        @if (data.inspections.length) {
+          <svg
+            class="inspection-chart"
+            viewBox="0 0 424 190"
+            role="img"
+            aria-label="Contrôles conformes, non conformes et inconnus par mois"
+          >
+            <path class="chart-grid-line" d="M20 30H410M20 72H410M20 114H410M20 156H410" />
+            @for (point of data.inspections; track point.month; let index = $index) {
+              <rect
+                class="inspection-bar inspection-bar--compliant"
+                [attr.x]="inspectionBarX(index, 0)"
+                [attr.y]="150 - inspectionBarHeight(point.compliant)"
+                [attr.width]="inspectionBarWidth()"
+                [attr.height]="inspectionBarHeight(point.compliant)"
+                rx="3"
+              />
+              <rect
+                class="inspection-bar inspection-bar--non-compliant"
+                [attr.x]="inspectionBarX(index, 1)"
+                [attr.y]="150 - inspectionBarHeight(point.non_compliant)"
+                [attr.width]="inspectionBarWidth()"
+                [attr.height]="inspectionBarHeight(point.non_compliant)"
+                rx="3"
+              />
+              <rect
+                class="inspection-bar inspection-bar--unknown"
+                [attr.x]="inspectionBarX(index, 2)"
+                [attr.y]="150 - inspectionBarHeight(point.unknown)"
+                [attr.width]="inspectionBarWidth()"
+                [attr.height]="inspectionBarHeight(point.unknown)"
+                rx="3"
+              />
+              <text class="chart-axis-label" [attr.x]="inspectionMonthX(index)" y="179">
+                {{ formatMonth(point.month) }}
+              </text>
+            }
+          </svg>
+          <div class="chart-legend">
+            <span><i class="legend-dot legend-dot--compliant"></i>Conformes</span>
+            <span><i class="legend-dot legend-dot--non-compliant"></i>Non conformes</span>
+            <span><i class="legend-dot legend-dot--unknown"></i>Inconnus</span>
+          </div>
+        } @else {
+          <p class="empty-state">Aucun contrôle enregistré pendant cette période.</p>
+        }
+      }
+    </article>
+
+    <article class="insight-panel dashboard-chart dashboard-chart--expired">
+      <div class="panel-heading">
+        <div>
+          <h2>Documents expirés</h2>
+          <p>Par catégorie · registre à jour</p>
+        </div>
+      </div>
+      @if (registrySummary(); as summary) {
+        @if (summary.expiredDocumentTypes.length) {
+          <div class="expired-list">
+            @for (category of summary.expiredDocumentTypes; track category.type) {
+              <div class="expired-category">
+                <div>
+                  <span>{{ category.label }}</span
+                  ><strong>{{ formatNumber(category.count) }}</strong>
+                </div>
+                <div class="expired-track">
+                  <span [style.width.%]="expiredDocumentWidth(category.count)"></span>
+                </div>
+              </div>
+            }
+          </div>
+        } @else {
+          <p class="empty-state">Aucun document actif expiré.</p>
+        }
+      }
+    </article>
   </section>
 
-  <footer class="dashboard__footer">
-    <span>Les indicateurs reflètent les données enregistrées dans la période choisie.</span>
-    <span>Conformité calculée à la date de consultation.</span>
-  </footer>
+  <section class="insight-panel dashboard-assistant">
+    <div class="panel-heading">
+      <div>
+        <h2>Synthèse intelligente — MobiAssistant</h2>
+        <p>Aperçu des indicateurs vérifiés du registre</p>
+      </div>
+      <button type="button" (click)="generateAssistantSummary()" [disabled]="assistantLoading()">
+        {{ assistantLoading() ? 'Analyse en cours…' : 'Actualiser avec l’IA' }}
+      </button>
+    </div>
+    <p>{{ assistantAnswer() ?? dashboardSummary() }}</p>
+    @if (assistantError()) {
+      <p class="assistant-error" role="alert">{{ assistantError() }}</p>
+    }
+    <a routerLink="/mobilite-ia">Consulter l’analyse complète dans Mobilité & IA</a>
+  </section>
+
+  <section class="insight-panel dashboard-actions">
+    <div class="panel-heading"><h2>Actions prioritaires</h2></div>
+    <a routerLink="/registre">
+      <span>Dossiers à approuver</span>
+      <strong>{{ formatNumber(registrySummary()?.pending ?? 0) }}</strong>
+      <span aria-hidden="true">›</span>
+    </a>
+    <a routerLink="/signalements">
+      <span>Signalements à traiter</span>
+      <strong>{{ formatNumber(registrySummary()?.openReports ?? 0) }}</strong>
+      <span aria-hidden="true">›</span>
+    </a>
+    <a routerLink="/mobilite-ia">
+      <span>Anomalies à vérifier</span>
+      <strong>{{ formatNumber(anomalies()?.count ?? 0) }}</strong>
+      <span aria-hidden="true">›</span>
+    </a>
+  </section>
 </main>

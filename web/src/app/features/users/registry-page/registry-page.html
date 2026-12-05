@@ -404,14 +404,28 @@
                   <small>{{ report.target_id }}</small>
                   <small>Contrôle observé · {{ date(report.observed_at) }}</small>
                   @if (report.contact_details?.driver; as driverContact) {
-                    <a class="contact-link" [href]="'tel:' + driverContact.phone">
-                      Appeler le chauffeur · {{ driverContact.name || driverContact.phone }}
-                    </a>
+                    <button
+                      type="button"
+                      class="contact-link"
+                      (click)="toggleContactNumber(report.id, 'driver')"
+                    >
+                      Contacter le chauffeur
+                    </button>
+                    @if (isContactNumberVisible(report.id, 'driver')) {
+                      <span class="contact-number">{{ driverContact.phone }}</span>
+                    }
                   }
                   @if (report.contact_details?.owner; as ownerContact) {
-                    <a class="contact-link" [href]="'tel:' + ownerContact.phone">
-                      Appeler le propriétaire · {{ ownerContact.name || ownerContact.phone }}
-                    </a>
+                    <button
+                      type="button"
+                      class="contact-link"
+                      (click)="toggleContactNumber(report.id, 'owner')"
+                    >
+                      Contacter le propriétaire
+                    </button>
+                    @if (isContactNumberVisible(report.id, 'owner')) {
+                      <span class="contact-number">{{ ownerContact.phone }}</span>
+                    }
                   }
                 </td>
                 <td>{{ date(report.created_at) }}</td>

@@ -12,7 +12,6 @@ import {
   Animated,
   Alert,
   Image,
-  type ColorValue,
   Pressable,
   Platform,
   ScrollView,
@@ -43,11 +42,9 @@ import { notifySyncState, requestSyncNotificationPermission } from './src/syncNo
 import { TukTukRide } from './src/TukTukRide';
 import { colors, radius, spacing, typeScale } from './src/theme';
 import {
-  createTrafficCount,
   getUnreadNotificationCount,
   listInspections,
   listNotifications,
-  listTrafficCounts,
   markAllNotificationsRead,
   markNotificationRead,
   pullSyncSnapshot,
@@ -58,7 +55,6 @@ import {
   type Inspection,
   type FraudAnalysis,
   type NotificationItem,
-  type TrafficCount,
 } from './src/policeService';
 
 function createUuid() {
@@ -110,7 +106,6 @@ function AppContent() {
   const savingRef = useRef(false);
   const reconnectSyncRef = useRef(false);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
-  const [trafficCounts, setTrafficCounts] = useState<TrafficCount[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [inspectionHistory, setInspectionHistory] = useState<Inspection[]>([]);
   const [syncSnapshotAt, setSyncSnapshotAt] = useState<string | null>(null);
@@ -248,14 +243,12 @@ function AppContent() {
 
   async function refreshEndpointData() {
     try {
-      const [unread, traffic, notificationsPage, inspectionsPage] = await Promise.all([
+      const [unread, notificationsPage, inspectionsPage] = await Promise.all([
         getUnreadNotificationCount(),
-        listTrafficCounts(1, 20),
         listNotifications(1, 20),
         listInspections(1, 20),
       ]);
       setUnreadNotifications(unread.count);
-      setTrafficCounts(traffic.results);
       setNotifications(notificationsPage.results);
       setInspectionHistory(inspectionsPage.results);
     } catch (error) {
@@ -507,15 +500,27 @@ function AppContent() {
     if (!vehicle || !driver || savingRef.current) return;
     savingRef.current = true;
     setLoadingLabel('Obtention de la position…');
-    let location: { longitude: number; latitude: number } | undefined;
+    let location: { longitude: number; latitude: number };
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
-      if (permission.granted) {
-        const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        location = { longitude: position.coords.longitude, latitude: position.coords.latitude };
+      if (!permission.granted) {
+        throw new Error('Autorisez la position pour enregistrer un contrôle géolocalisé.');
       }
-    } catch {
-      location = undefined;
+      const position = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      location = {
+        longitude: position.coords.longitude,
+        latitude: position.coords.latitude,
+      };
+    } catch (error) {
+      savingRef.current = false;
+      setLoadingLabel(null);
+      Alert.alert(
+        'Position nécessaire',
+        error instanceof Error ? error.message : 'Impossible d’obtenir la position GPS.',
+      );
+      return;
     }
     setLoadingLabel(null);
 
@@ -555,29 +560,6 @@ function AppContent() {
     setUnreadNotifications(0);
     setNotifications((current) => current.map((item) => ({ ...item, read_at: item.read_at ?? new Date().toISOString() })));
     if (!result.updated_count) await refreshEndpointData();
-  }
-
-  async function submitTrafficCount(duration: 5 | 10 | 15, tukCount: number, cycloCount: number, zone: string) {
-    setLoadingLabel('Enregistrement du comptage…');
-    try {
-      const permission = await Location.requestForegroundPermissionsAsync();
-      if (!permission.granted) throw new Error('Autorisez la position pour enregistrer un comptage.');
-      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      await createTrafficCount({
-        started_at: new Date().toISOString(),
-        duration_minutes: duration,
-        tuk_count: tukCount,
-        cyclo_count: cycloCount,
-        zone,
-        location: { type: 'Point', coordinates: [position.coords.longitude, position.coords.latitude] },
-      });
-      await refreshEndpointData();
-      Alert.alert('Comptage enregistré', 'Le relevé a été envoyé au serveur.');
-    } catch (error) {
-      Alert.alert('Comptage non enregistré', error instanceof Error ? error.message : 'Échec de l’envoi.');
-    } finally {
-      setLoadingLabel(null);
-    }
   }
 
   async function syncControl(controlId: string) {
@@ -798,7 +780,6 @@ function AppContent() {
                 onOpenQueue={() => navigate('queue')}
               />
             )}
-            {screen === 'traffic' && <TrafficScreen counts={trafficCounts} onSubmit={submitTrafficCount} onRefresh={refreshEndpointData} onBack={() => navigate('home')} />}
             {screen === 'notifications' && <NotificationsScreen items={notifications} unreadCount={unreadNotifications} onRead={readNotification} onReadAll={readAllNotifications} onRefresh={refreshEndpointData} onBack={() => navigate('home')} />}
             {screen === 'inspectionHistory' && <InspectionHistoryScreen items={inspectionHistory} onRefresh={refreshEndpointData} onBack={() => navigate('home')} />}
             {screen === 'scanVehicle' && <ScanScreen kind="vehicle" onSubmitToken={submitVehicleToken} onBack={() => navigate('home')} />}
@@ -872,10 +853,9 @@ function AppContent() {
           <AgentLoginScreen configured={isApiConfigured()} error={authError} bottomInset={insets.bottom} onSubmit={signIn} />
         )}
 
-        {agent && (screen === 'home' || screen === 'queue' || screen === 'traffic' || screen === 'notifications' || screen === 'inspectionHistory') && (
+        {agent && (screen === 'home' || screen === 'queue' || screen === 'notifications' || screen === 'inspectionHistory') && (
           <View style={[styles.bottomNav, { paddingBottom: Math.max(insets.bottom, spacing.xs) }]}>
             <NavButton icon="scan-outline" activeIcon="scan" label="Contrôle" active={screen === 'home'} onPress={() => navigate('home')} />
-            <NavButton icon="speedometer-outline" activeIcon="speedometer" label="Trafic" active={screen === 'traffic'} onPress={() => { void refreshEndpointData(); navigate('traffic'); }} />
             <NavButton icon="document-text-outline" activeIcon="document-text" label="Historique" active={screen === 'inspectionHistory'} onPress={() => { void refreshEndpointData(); navigate('inspectionHistory'); }} />
             <NavButton icon="notifications-outline" activeIcon="notifications" label="Alertes" badge={unreadNotifications || undefined} active={screen === 'notifications'} onPress={() => { void refreshEndpointData(); navigate('notifications'); }} />
           </View>
@@ -906,29 +886,41 @@ function HomeScreen({ isControlAgent, pendingCount, syncSnapshotAt, onStart, onO
   return (
     <>
       <View style={styles.heroCard}>
-        <Text style={styles.heroTitle}>Bonjour</Text>
-        <Text style={styles.heroCopy}>Votre session est active. Vous pouvez commencer un contrôle.</Text>
+        <Text style={styles.heroEyebrow}>POSTE DE CONTRÔLE · MOBI’501</Text>
+        <Text style={styles.heroTitle}>Un contrôle simple, étape par étape.</Text>
+        <Text style={styles.heroCopy}>Scannez le QR du véhicule puis le badge chauffeur. La conformité, les anomalies et la position seront vérifiées.</Text>
         <Pressable
-          style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.heroAction, pressed && styles.pressed]}
           onPress={onStart}
           accessibilityRole="button"
         >
-          <AppIcon name="scan-outline" size={20} tone="inverse" />
-          <Text style={styles.primaryButtonText}>Commencer un contrôle</Text>
+          <AppIcon name="scan-outline" size={20} tone="primary" />
+          <Text style={styles.heroActionText}>Nouveau contrôle</Text>
+          <AppIcon name="arrow-forward" size={18} tone="primary" />
         </Pressable>
       </View>
 
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Compte et synchronisation</Text>
-      </View>
       <View style={styles.statusCard}>
-        <StatusRow label="Compte" value="Connecté" valueColor={colors.success} dotColor={colors.success} />
-        <View style={styles.divider} />
-        <StatusRow label="Habilitation" value={isControlAgent ? 'Agent de contrôle' : 'Non reconnue'} />
-        <View style={styles.divider} />
-        <StatusRow label="Envoi terrain" value={pendingCount ? `${pendingCount} élément(s) en attente` : 'À jour'} valueColor={pendingCount ? colors.warningText : colors.success} />
-        <View style={styles.divider} />
-        <StatusRow label="Registre local" value={syncSnapshotAt ? formatControlDate(syncSnapshotAt) : 'Pas encore synchronisé'} />
+        <View style={styles.sectionHeader}>
+          <View>
+            <Text style={styles.sectionTitle}>État du poste</Text>
+            <Text style={styles.statusIntro}>Les contrôles sont comptés automatiquement.</Text>
+          </View>
+          <View style={styles.onlineBadge}>
+            <View style={styles.onlineDot} />
+            <Text style={styles.onlineText}>Actif</Text>
+          </View>
+        </View>
+        <View style={styles.statusGrid}>
+          <StatusTile label="Compte" value={isControlAgent ? 'Policier' : 'À vérifier'} />
+          <StatusTile label="Synchronisation" value={pendingCount ? `${pendingCount} en attente` : 'À jour'} />
+        </View>
+        <View style={styles.syncHint}>
+          <AppIcon name="cloud-done-outline" size={18} />
+          <Text style={styles.syncHintText}>
+            {syncSnapshotAt ? `Registre actualisé · ${formatControlDate(syncSnapshotAt)}` : 'Le registre sera téléchargé à la connexion.'}
+          </Text>
+        </View>
       </View>
 
       <Pressable
@@ -944,30 +936,16 @@ function HomeScreen({ isControlAgent, pendingCount, syncSnapshotAt, onStart, onO
         </View>
         <AppIcon name="chevron-forward" size={19} tone="secondary" />
       </Pressable>
-      <DemoNotice text="Les contrôles et signalements restent dans la file locale jusqu’à confirmation du serveur." />
+      <View style={styles.infoCard}>
+        <AppIcon name="location-outline" size={20} />
+        <View style={styles.queueCopy}>
+          <Text style={styles.queueTitle}>Position et fréquence</Text>
+          <Text style={styles.queueSubtitle}>Chaque contrôle enregistré capture le lieu et le type de véhicule pour les statistiques municipales par zone.</Text>
+        </View>
+      </View>
+      <DemoNotice text="Hors ligne, les contrôles et signalements sont conservés sur cet appareil puis synchronisés dès que le réseau revient." />
     </>
   );
-}
-
-function TrafficScreen({ counts, onSubmit, onRefresh, onBack }: { counts: TrafficCount[]; onSubmit: (duration: 5 | 10 | 15, tuk: number, cyclo: number, zone: string) => Promise<void>; onRefresh: () => Promise<void>; onBack: () => void }) {
-  const [duration, setDuration] = useState<5 | 10 | 15>(5);
-  const [tuk, setTuk] = useState('0');
-  const [cyclo, setCyclo] = useState('0');
-  const [zone, setZone] = useState('');
-  return <>
-    <BackButton label="Retour" onPress={onBack} />
-    <Text style={styles.pageEyebrow}>Mobilité</Text><Text style={styles.pageTitle}>Comptage de trafic</Text>
-    <Text style={styles.sectionTitle}>Durée</Text>
-    <View style={{ flexDirection: 'row', gap: spacing.sm }}>{([5, 10, 15] as const).map((value) => <Pressable key={value} style={[styles.secondaryButton, { flex: 1 }, duration === value && styles.optionRowActive]} onPress={() => setDuration(value)}><Text style={styles.secondaryButtonText}>{value} min</Text></Pressable>)}</View>
-    <Text style={[styles.sectionTitle, styles.spacedSection]}>Véhicules observés</Text>
-    <TextInput style={styles.noteInput} value={tuk} onChangeText={setTuk} keyboardType="number-pad" placeholder="Nombre de tuk-tuks" />
-    <TextInput style={[styles.noteInput, { marginTop: spacing.sm }]} value={cyclo} onChangeText={setCyclo} keyboardType="number-pad" placeholder="Nombre de cyclo-pousses" />
-    <TextInput style={[styles.noteInput, { marginTop: spacing.sm }]} value={zone} onChangeText={setZone} placeholder="Zone (facultatif)" />
-    <Pressable style={[styles.primaryButton, { marginTop: spacing.md }]} onPress={() => void onSubmit(duration, Number(tuk) || 0, Number(cyclo) || 0, zone.trim())}><Text style={styles.primaryButtonText}>Envoyer le comptage</Text></Pressable>
-    <Pressable style={[styles.secondaryButton, { marginTop: spacing.sm }]} onPress={() => void onRefresh()}><Text style={styles.secondaryButtonText}>Actualiser les derniers relevés</Text></Pressable>
-    <Text style={[styles.sectionTitle, styles.spacedSection]}>Derniers relevés</Text>
-    {counts.map((count) => <View key={count.id} style={styles.queueItem}><Text style={styles.queueItemTitle}>{count.tuk_count} tuk-tuk · {count.cyclo_count} cyclo</Text><Text style={styles.queueItemMeta}>{count.duration_minutes} min · {count.zone || 'Sans zone'}</Text></View>)}
-  </>;
 }
 
 function NotificationsScreen({ items, unreadCount, onRead, onReadAll, onRefresh, onBack }: { items: NotificationItem[]; unreadCount: number; onRead: (id: string) => Promise<void>; onReadAll: () => Promise<void>; onRefresh: () => Promise<void>; onBack: () => void }) {
@@ -1006,6 +984,7 @@ function ScanScreen({
   const [scanLocked, setScanLocked] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [token, setToken] = useState('');
+  const [manualEntryVisible, setManualEntryVisible] = useState(false);
   const scanLockedRef = useRef(false);
 
   async function handleBarcode(data: string) {
@@ -1025,13 +1004,24 @@ function ScanScreen({
   return (
     <>
       <BackButton label="Retour" onPress={onBack} />
+      <View style={styles.stepProgress} accessibilityLabel={`Étape ${isVehicle ? '1' : '2'} sur 2`}>
+        <View style={styles.stepIndicator}>
+          <Text style={styles.stepNumber}>1</Text>
+          <Text style={[styles.stepLabel, isVehicle && styles.stepLabelActive]}>Véhicule</Text>
+        </View>
+        <View style={[styles.stepConnector, !isVehicle && styles.stepConnectorActive]} />
+        <View style={styles.stepIndicator}>
+          <Text style={[styles.stepNumber, !isVehicle && styles.stepNumberActive]}>2</Text>
+          <Text style={[styles.stepLabel, !isVehicle && styles.stepLabelActive]}>Chauffeur</Text>
+        </View>
+      </View>
       <Text style={styles.pageEyebrow}>Étape {isVehicle ? '1' : '2'} sur 2</Text>
       <Text style={styles.pageTitle}>{isVehicle ? 'Scanner le véhicule' : 'Scanner le conducteur'}</Text>
       <Text style={styles.pageSubtitle}>
         {isVehicle ? 'Scannez le QR du titre du véhicule.' : 'Scannez maintenant la carte du conducteur.'}
       </Text>
       {scannedItem ? <View style={styles.scannedStrip}><Text style={styles.scannedCheck}>✓</Text><Text style={styles.scannedText}>{scannedItem}</Text></View> : null}
-      <View style={[styles.scanUnavailable, { padding: 0, overflow: 'hidden' }]}>
+      <View style={[styles.cameraCard, { padding: 0, overflow: 'hidden' }]}>
         {permission?.granted ? (
           <CameraView
             style={{ width: '100%', height: 300 }}
@@ -1062,9 +1052,19 @@ function ScanScreen({
       </View>
       {cameraError ? <Text style={styles.inlineWarningText}>{`Caméra indisponible : ${cameraError}`}</Text> : null}
       {scanLocked ? <Text style={styles.pageSubtitle}>QR détecté, vérification en cours…</Text> : null}
-      <View style={styles.scanUnavailable}>
-        <Text style={styles.scanUnavailableTitle}>Saisie manuelle</Text>
-        <Text style={styles.scanUnavailableCopy}>Si la caméra ne fonctionne pas, collez le token signé.</Text>
+      <Pressable
+        style={styles.manualEntryToggle}
+        onPress={() => setManualEntryVisible((visible) => !visible)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: manualEntryVisible }}
+      >
+        <AppIcon name="key-outline" size={18} />
+        <Text style={styles.manualEntryToggleText}>
+          {manualEntryVisible ? 'Masquer la saisie manuelle' : 'La caméra ne fonctionne pas ?'}
+        </Text>
+      </Pressable>
+      {manualEntryVisible ? <View style={styles.scanUnavailable}>
+        <Text style={styles.scanUnavailableTitle}>Saisie manuelle du code</Text>
         <TextInput
           style={[styles.noteInput, { minHeight: 72, marginTop: spacing.sm }]}
           value={token}
@@ -1076,10 +1076,10 @@ function ScanScreen({
           multiline
           accessibilityLabel="Jeton QR"
         />
-      </View>
-      <Pressable style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]} onPress={() => void onSubmitToken(token)} accessibilityRole="button">
-        <Text style={styles.primaryButtonText}>Vérifier ce jeton</Text>
-      </Pressable>
+        <Pressable style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]} onPress={() => void onSubmitToken(token)} accessibilityRole="button">
+          <Text style={styles.primaryButtonText}>Vérifier le code</Text>
+        </Pressable>
+      </View> : null}
       <DemoNotice text="QR vérifié par le serveur ou par le dernier registre synchronisé si le réseau est indisponible." />
     </>
   );
@@ -1379,8 +1379,13 @@ function DetailField({ label, value, prominent = false }: { label: string; value
   );
 }
 
-function StatusRow({ label, value, valueColor = colors.textPrimary, dotColor }: { label: string; value: string; valueColor?: ColorValue; dotColor?: ColorValue }) {
-  return <View style={styles.statusRow}><Text style={styles.statusLabel}>{label}</Text><View style={styles.statusValueWrap}>{dotColor ? <View style={[styles.statusDot, { backgroundColor: dotColor }]} /> : null}<Text style={[styles.statusValue, { color: valueColor }]}>{value}</Text></View></View>;
+function StatusTile({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.statusTile}>
+      <Text style={styles.statusTileLabel}>{label}</Text>
+      <Text style={styles.statusTileValue}>{value}</Text>
+    </View>
+  );
 }
 
 function QueueState({ state }: { state: QueuedControl['syncState'] }) {
@@ -1464,7 +1469,7 @@ function AppIcon({
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
   appShell: { flex: 1, backgroundColor: colors.background },
-  topBar: { width: '100%', maxWidth: 680, minHeight: 60, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.xl, paddingVertical: spacing.sm, gap: spacing.md },
+  topBar: { width: '100%', maxWidth: 680, minHeight: 68, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.xl, paddingVertical: spacing.sm, gap: spacing.md, backgroundColor: colors.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   topBarLogo: { width: 42, height: 42, borderRadius: radius.control },
   topBarTitleWrap: { flex: 1, gap: 2 },
   topBarTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: '700' },
@@ -1473,10 +1478,13 @@ const styles = StyleSheet.create({
   sessionLoading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   rideOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 20, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xl, backgroundColor: 'rgba(0, 0, 0, 0.18)' },
   rideCard: { width: '100%', maxWidth: 360, minHeight: 82, justifyContent: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.panel, backgroundColor: colors.surface, shadowColor: '#000000', shadowOpacity: 0.1, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 4 },
-  content: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: spacing.xl, paddingTop: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.lg },
-  heroCard: { paddingTop: spacing.xs, paddingBottom: spacing.sm },
-  heroTitle: { color: colors.textPrimary, fontSize: 30, lineHeight: 36, fontWeight: '700', letterSpacing: -0.4 },
-  heroCopy: { color: colors.textSecondary, fontSize: typeScale.body, lineHeight: 22, marginTop: spacing.xs, maxWidth: 340 },
+  content: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.md },
+  heroCard: { padding: spacing.xl, borderRadius: radius.panel, backgroundColor: '#105343', gap: spacing.sm },
+  heroEyebrow: { color: '#BFE3D6', fontSize: typeScale.caption, fontWeight: '700', letterSpacing: 0.8 },
+  heroTitle: { color: '#FFFFFF', fontSize: 27, lineHeight: 33, fontWeight: '700', letterSpacing: -0.4, marginTop: spacing.xs },
+  heroCopy: { color: '#E1F0EA', fontSize: typeScale.body, lineHeight: 22, marginTop: spacing.xs },
+  heroAction: { minHeight: 52, borderRadius: radius.control, backgroundColor: '#FFFFFF', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg, marginTop: spacing.md },
+  heroActionText: { color: '#105343', fontSize: typeScale.body, fontWeight: '700' },
   primaryButton: { minHeight: 56, borderRadius: radius.control, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg, marginTop: spacing.lg },
   primaryButtonText: { color: '#FFFFFF', fontSize: typeScale.body, fontWeight: '600' },
   pressed: { opacity: 0.82 },
@@ -1484,21 +1492,27 @@ const styles = StyleSheet.create({
   rowPressed: { backgroundColor: colors.primaryLight },
   navPressed: { opacity: 0.72 },
   calloutPressed: { backgroundColor: colors.primaryLight },
-  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: spacing.xs },
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.md },
   sectionTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: '600' },
-  statusCard: { backgroundColor: colors.surface, borderRadius: radius.card, paddingHorizontal: spacing.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  statusRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  statusLabel: { flex: 1, color: colors.textSecondary, fontSize: typeScale.body },
-  statusValueWrap: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm, flexShrink: 1 },
-  statusValue: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '500', textAlign: 'right', flexShrink: 1 },
-  statusDot: { width: 8, height: 8, borderRadius: 4 },
+  statusIntro: { color: colors.textSecondary, fontSize: typeScale.caption, marginTop: 3 },
+  statusCard: { backgroundColor: colors.surface, borderRadius: radius.card, padding: spacing.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  onlineBadge: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, backgroundColor: colors.successLight, paddingHorizontal: spacing.sm, paddingVertical: 6, borderRadius: radius.round },
+  onlineDot: { width: 7, height: 7, borderRadius: radius.round, backgroundColor: colors.success },
+  onlineText: { color: colors.success, fontSize: typeScale.caption, fontWeight: '700' },
+  statusGrid: { flexDirection: 'row', gap: spacing.sm },
+  statusTile: { flex: 1, minHeight: 68, justifyContent: 'center', gap: spacing.xs, backgroundColor: colors.background, borderRadius: radius.control, paddingHorizontal: spacing.md },
+  statusTileLabel: { color: colors.textSecondary, fontSize: typeScale.caption },
+  statusTileValue: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '700' },
+  syncHint: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.md },
+  syncHintText: { flex: 1, color: colors.textSecondary, fontSize: typeScale.caption, lineHeight: 17 },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
   queueCallout: { minHeight: 70, flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: colors.surface, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   queueCopy: { flex: 1, gap: 3 },
   queueTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '600' },
   queueSubtitle: { color: colors.textSecondary, fontSize: typeScale.footnote },
+  infoCard: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, backgroundColor: colors.primaryLight, padding: spacing.lg, borderRadius: radius.card },
   demoNotice: { color: colors.textSecondary, fontSize: typeScale.caption, lineHeight: 17, paddingHorizontal: spacing.xs },
-  bottomNav: { width: '100%', maxWidth: 680, minHeight: 62, alignSelf: 'center', flexDirection: 'row', backgroundColor: colors.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: spacing.xs, paddingHorizontal: spacing.sm },
+  bottomNav: { width: '100%', maxWidth: 680, minHeight: 66, alignSelf: 'center', flexDirection: 'row', backgroundColor: colors.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: spacing.xs, paddingHorizontal: spacing.md, elevation: 8 },
   navButton: { flex: 1, minHeight: 54, alignItems: 'center', justifyContent: 'center' },
   navIndicatorWrap: { height: 3, width: 48, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.xs },
   navIndicator: { height: 3, width: 28, borderRadius: radius.round, backgroundColor: colors.primary },
@@ -1515,6 +1529,17 @@ const styles = StyleSheet.create({
   scanUnavailableTitle: { color: colors.textPrimary, fontSize: typeScale.body, fontWeight: '600' },
   scanUnavailableCopy: { color: colors.textSecondary, fontSize: typeScale.body, lineHeight: 21 },
   scannedStrip: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.control, backgroundColor: colors.successLight },
+  stepProgress: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.xs, marginBottom: spacing.sm, paddingHorizontal: spacing.xs },
+  stepIndicator: { alignItems: 'center', gap: spacing.xs },
+  stepNumber: { width: 28, height: 28, borderRadius: radius.round, textAlign: 'center', textAlignVertical: 'center', color: colors.textSecondary, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, fontWeight: '700', overflow: 'hidden' },
+  stepNumberActive: { color: '#FFFFFF', backgroundColor: colors.primary, borderColor: colors.primary },
+  stepLabel: { color: colors.textSecondary, fontSize: typeScale.caption },
+  stepLabelActive: { color: colors.primary, fontWeight: '700' },
+  stepConnector: { height: 2, flex: 1, backgroundColor: colors.border, marginHorizontal: spacing.sm, marginBottom: spacing.lg },
+  stepConnectorActive: { backgroundColor: colors.primary },
+  cameraCard: { backgroundColor: colors.surface, borderRadius: radius.panel, marginTop: spacing.xs, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  manualEntryToggle: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, borderRadius: radius.control, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  manualEntryToggleText: { color: colors.primary, fontSize: typeScale.footnote, fontWeight: '600' },
   scannedCheck: { color: colors.success, fontSize: 16, fontWeight: '700' },
   scannedText: { flex: 1, color: colors.success, fontSize: typeScale.footnote, fontWeight: '600' },
   spacedSection: { marginTop: spacing.sm },

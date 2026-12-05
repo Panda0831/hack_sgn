@@ -1,0 +1,258 @@
+.metric-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 7px;
+  padding: 17px;
+  border: 1px solid #e3ebe6;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.metric-card > span {
+  color: #53665e;
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+.metric-card > strong {
+  color: #19372c;
+  font-size: 1.8rem;
+  line-height: 1;
+}
+
+.metric-card > small {
+  color: #778780;
+  font-size: 0.75rem;
+}
+
+.metric-card--danger > strong {
+  color: #b84b45;
+}
+
+.metric-card--warning > strong {
+  color: #bd7a20;
+}
+
+.metric-card--muted > strong {
+  color: #65756e;
+}
+
+.compliance-chart-panel,
+.tracking-panel {
+  margin-top: 18px;
+}
+
+.compliance-chart {
+  display: grid;
+  gap: 15px;
+  padding-top: 8px;
+}
+
+.chart-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(100px, 2fr) 32px;
+  align-items: center;
+  gap: 14px;
+}
+
+.chart-label {
+  color: #465950;
+  font-size: 0.86rem;
+}
+
+.chart-track {
+  height: 11px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #edf2ef;
+}
+
+.chart-bar {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: inherit;
+  transition: width 240ms ease;
+}
+
+.chart-value {
+  color: #243a31;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tracking-search {
+  display: block;
+  margin: 0 0 15px;
+}
+
+.tracking-search input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 13px;
+  border: 1px solid #dfe8e3;
+  border-radius: 10px;
+  background: #fff;
+  color: #243a31;
+  font: inherit;
+}
+
+.tracking-search input:focus {
+  border-color: #75a991;
+  outline: 3px solid rgb(25 118 91 / 12%);
+}
+
+.tracking-list {
+  display: grid;
+  gap: 11px;
+}
+
+.tracking-case {
+  padding: 15px;
+  border: 1px solid #e2eae5;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.tracking-case__heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tracking-case__heading h3 {
+  margin: 0 0 4px;
+  color: #20372e;
+  font-size: 1rem;
+}
+
+.tracking-case__heading > div > span {
+  color: #74837c;
+  font-size: 0.8rem;
+}
+
+.case-status {
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: #edf1ef;
+  color: #5b6963;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.case-status--danger {
+  background: #fcebea;
+  color: #a63e39;
+}
+
+.case-status--warning {
+  background: #fff4df;
+  color: #99620f;
+}
+
+.tracking-reason {
+  margin: 13px 0;
+  color: #455951;
+  font-size: 0.88rem;
+}
+
+.tracking-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tracking-actions button,
+.tracking-actions a {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 11px;
+  border: 1px solid #dce6e0;
+  border-radius: 8px;
+  background: #fff;
+  color: #315746;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.tracking-actions button:hover:not(:disabled),
+.tracking-actions a:hover {
+  background: #f3f8f5;
+}
+
+.tracking-actions .restrict-action,
+.tracking-actions .restrict-action:disabled {
+  border-color: #ead9d7;
+  background: #fbf5f4;
+  color: #9b514c;
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.contact-number {
+  color: #243a31;
+  font-size: 0.85rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.missing-phone {
+  padding: 5px 0;
+  color: #74837c;
+  font-size: 0.78rem;
+}
+
+.recommendation {
+  margin: 0;
+  padding: 14px 16px;
+  border-left: 3px solid #278263;
+  border-radius: 4px 10px 10px 4px;
+  background: #f1f8f4;
+  color: #355548;
+  line-height: 1.55;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 700px) {
+  .chart-row {
+    grid-template-columns: 1fr 30px;
+    gap: 7px 12px;
+  }
+
+  .chart-label {
+    grid-column: 1;
+  }
+
+  .chart-track {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .chart-value {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  .tracking-case__heading {
+    flex-direction: column;
+  }
+}

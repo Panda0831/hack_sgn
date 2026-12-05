@@ -124,9 +124,29 @@ class MobilityQuerySerializer(DateRangeInputMixin, StrictSerializer):
         return attrs
 
 
-class QuotaSerializer(StrictSerializer):
+class QuotaSerializer(DateRangeInputMixin, StrictSerializer):
     proposed_quota = serializers.IntegerField(min_value=0, max_value=1_000_000)
     zone = serializers.CharField(required=False, allow_blank=False, max_length=120)
+    from_date = serializers.DateField(source="from", required=False)
+    to_date = serializers.DateField(source="to", required=False)
+
+    def validate(self, attrs):
+        has_from, has_to = "from" in attrs, "to" in attrs
+        if has_from != has_to:
+            raise serializers.ValidationError(
+                {"non_field_errors": ["from et to doivent être fournis ensemble."]}
+            )
+        if has_from:
+            start, end = attrs["from"], attrs["to"]
+            if end < start:
+                raise serializers.ValidationError(
+                    {"to": ["La date de fin doit être postérieure ou égale à la date de début."]}
+                )
+            if (end - start).days > 365:
+                raise serializers.ValidationError(
+                    {"to": ["La période ne peut pas dépasser 366 jours."]}
+                )
+        return attrs
 
 
 class ReportSerializer(DateRangeInputMixin, QuestionSerializer):

@@ -54,16 +54,6 @@ export type SyncSnapshot = {
   max_age_seconds: number;
 };
 
-export type TrafficCount = {
-  id: string;
-  started_at: string;
-  duration_minutes: 5 | 10 | 15;
-  tuk_count: number;
-  cyclo_count: number;
-  zone: string;
-  location: { type: 'Point'; coordinates: [number, number] };
-};
-
 export type NotificationItem = {
   id: string;
   type: string;
@@ -161,21 +151,6 @@ export async function uploadAuthorityReportEvidence(reportId: string, files: Rep
     method: 'POST',
     body: form,
   });
-}
-
-export async function createTrafficCount(payload: {
-  started_at: string;
-  duration_minutes: 5 | 10 | 15;
-  tuk_count: number;
-  cyclo_count: number;
-  zone?: string;
-  location: { type: 'Point'; coordinates: [number, number] };
-}) {
-  return requestControlAgentJson<TrafficCount>('traffic-counts/', { method: 'POST', body: JSON.stringify(payload) });
-}
-
-export async function listTrafficCounts(page = 1, pageSize = 20) {
-  return requestControlAgentJson<Paginated<TrafficCount>>(withQuery('traffic-counts/', { page, page_size: pageSize }));
 }
 
 export async function listNotifications(page = 1, pageSize = 20, unread?: boolean) {
