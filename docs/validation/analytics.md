@@ -25,8 +25,10 @@ erreur interne, même si les indicateurs du parc et les comptages fonctionnent.
   évaluée à la date de la requête ; la période ne reconstitue pas un état passé.
 - `GET /api/v1/analytics/heatmap/?from=...&to=...&source=inspections` ou
   `source=traffic_counts` renvoie une FeatureCollection distincte par source.
-  Une inspection vaut une observation ; une cellule de comptage additionne les
-  tuk-tuk et cyclo-pousses aux coordonnées identiques.
+  Les positions proches sont agrégées par cellule GPS d’environ 100 m.
+  `properties` contient `count`, `tuk_tuk`, `cyclo_pousse` et `unknown`. Une
+  inspection vaut un véhicule contrôlé; une cellule de comptage additionne les
+  tuk-tuk et cyclo-pousses. Ces valeurs ne représentent pas un débit exhaustif.
 - `GET /api/v1/analytics/anomalies/?from=...&to=...&page=1` renvoie une liste
   paginée d'anomalies suspectées : immatriculations/documents dupliqués,
   affectations qui se chevauchent et relèves signalées comme chevauchantes.
@@ -91,10 +93,20 @@ la zone facultative, puis la heatmap avec une source obligatoire
 `getAnomalies` n'envoie que la période et `page=1`, jamais `zone`.
 
 La réponse heatmap contient des points GeoJSON : `coordinates` suit l'ordre
-`[longitude, latitude]` et `properties.count` donne le nombre d'observations
-associées au point. Le panneau affiche ces points sous forme de liste; il ne
-dessine pas de fond cartographique ni de limites de zones. Les zones ne sont
-pas un filtre heatmap, car le contrat de cet endpoint ne propose pas `zone`.
+`[longitude, latitude]` et `properties` répartit les observations en total,
+tuk-tuk, cyclo-pousse et catégorie inconnue. Dans l'onglet « Carte & zones », le
+web charge l'extrait de voirie OSM de Toamasina, intégré à l'application web
+(`web/src/assets/data/toamasina-roads.json`), et rapproche chaque cellule du
+segment routier le plus proche à 90 m maximum. Les contrôles sont attribués à une
+seule route; les couleurs montrent le volume relatif de contrôles, pas un débit
+de circulation exhaustif. Le rapprochement se fait dans le navigateur : aucune
+coordonnée de contrôle n'est envoyée à OpenStreetMap.
+
+L'extrait OSM est un instantané au 2026-12-05, simplifié à environ 6 m, sous
+ODbL 1.0. L'interface affiche l'attribution © OpenStreetMap contributors et
+renvoie vers la licence. Le fichier `web/src/assets/data/NOTICE.txt` précise sa
+provenance. Les zones ne sont pas un filtre heatmap, car le contrat de cet
+endpoint ne propose pas `zone`.
 
 `simulateQuota(proposedQuota)` poste un entier positif ou nul dans le corps
 `{"proposed_quota": 15}`. Le résultat fournit `current_active`,

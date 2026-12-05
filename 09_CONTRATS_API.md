@@ -849,13 +849,20 @@ Réponse :
           ]
         },
         "properties": {
-          "count": 20
+          "count": 20,
+          "tuk_tuk": 12,
+          "cyclo_pousse": 8,
+          "unknown": 0
         }
       }
     ]
   }
 }
 ```
+Les contrôles sont regroupés par cellules GPS d’environ 100 m. Pour la source
+`inspections`, `count` et les catégories comptent les véhicules effectivement
+contrôlés, pas l’ensemble des passages. La réponse ne déduit pas de nom d’axe
+routier depuis les coordonnées.
 
 ### GET `/analytics/anomalies/` — 200
 Accès : mairie/décideur/admin.

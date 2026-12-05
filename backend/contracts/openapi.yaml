@@ -665,8 +665,10 @@ paths:
   /api/v1/analytics/heatmap/:
     get:
       operationId: v1_analytics_heatmap_retrieve
-      description: Génère une collection de points pour une seule source. Les inspections
-        et les comptages ne sont jamais fusionnés.
+      description: Génère une collection de points regroupés en cellules GPS d’environ 100
+        m, avec les totaux par type. Les inspections et les comptages ne sont jamais
+        fusionnés; une inspection est un véhicule contrôlé, pas un comptage exhaustif
+        du trafic.
       parameters:
       - in: query
         name: from
@@ -6798,9 +6800,7 @@ components:
         geometry:
           $ref: '#/components/schemas/GeoJSONPoint'
         properties:
-          type: object
-          additionalProperties:
-            type: integer
+          $ref: '#/components/schemas/HeatmapProperties'
       required:
       - geometry
       - properties
@@ -6880,6 +6880,26 @@ components:
       - limitations
       - period
       - source
+    HeatmapProperties:
+      type: object
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        tuk_tuk:
+          type: integer
+          minimum: 0
+        cyclo_pousse:
+          type: integer
+          minimum: 0
+        unknown:
+          type: integer
+          minimum: 0
+      required:
+      - count
+      - cyclo_pousse
+      - tuk_tuk
+      - unknown
     Inspection:
       type: object
       properties:

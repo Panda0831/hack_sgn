@@ -234,7 +234,7 @@ def test_overview_zero_records_and_invalid_period(client, admin_user):
 
 
 def test_heatmap_keeps_inspections_and_counts_separate(
-    client, municipal_user, police_user
+    client, municipal_user, police_user, owner, vehicle
 ):
     today = timezone.localdate()
     moment = _date_start(today) + timedelta(hours=12)
@@ -257,8 +257,25 @@ def test_heatmap_keeps_inspections_and_counts_separate(
         tuk_count=4,
         cyclo_count=1,
     )
-    _create_inspection(police_user, inspected_at=moment)
-    _create_inspection(police_user, inspected_at=moment + timedelta(minutes=1))
+    cyclo = Vehicle.objects.create(
+        owner=owner,
+        registration_number="TM-720-CY91",
+        type=VehicleType.CYCLO_POUSSE,
+        status=Status.ACTIVE,
+        declared_zone="centre",
+    )
+    _create_inspection(
+        police_user,
+        inspected_at=moment,
+        location=(49.4001, -18.1501),
+        vehicle=vehicle,
+    )
+    _create_inspection(
+        police_user,
+        inspected_at=moment + timedelta(minutes=1),
+        location=(49.4002, -18.1502),
+        vehicle=cyclo,
+    )
     _create_inspection(
         police_user,
         inspected_at=moment,
@@ -287,7 +304,12 @@ def test_heatmap_keeps_inspections_and_counts_separate(
                 "type": "Point",
                 "coordinates": [49.4, -18.15],
             },
-            "properties": {"count": 25},
+            "properties": {
+                "count": 25,
+                "tuk_tuk": 14,
+                "cyclo_pousse": 11,
+                "unknown": 0,
+            },
         },
         {
             "type": "Feature",
@@ -295,12 +317,41 @@ def test_heatmap_keeps_inspections_and_counts_separate(
                 "type": "Point",
                 "coordinates": [49.5, -18.16],
             },
-            "properties": {"count": 5},
+            "properties": {
+                "count": 5,
+                "tuk_tuk": 4,
+                "cyclo_pousse": 1,
+                "unknown": 0,
+            },
         },
     ]
-    assert [feature["properties"]["count"] for feature in inspection_features] == [
-        2,
-        1,
+    assert inspection_features == [
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [49.4, -18.15],
+            },
+            "properties": {
+                "count": 2,
+                "tuk_tuk": 1,
+                "cyclo_pousse": 1,
+                "unknown": 0,
+            },
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [49.5, -18.16],
+            },
+            "properties": {
+                "count": 1,
+                "tuk_tuk": 0,
+                "cyclo_pousse": 0,
+                "unknown": 1,
+            },
+        },
     ]
     assert traffic.json()["source"] == "traffic_counts"
     assert inspections.json()["source"] == "inspections"

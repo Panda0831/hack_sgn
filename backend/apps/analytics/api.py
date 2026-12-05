@@ -73,8 +73,9 @@ class AnalyticsHeatmapView(APIView):
         parameters=[HeatmapQuerySerializer],
         responses={200: HeatmapSerializer, **ERROR_RESPONSES},
         description=(
-            "Génère une collection de points pour une seule source. "
-            "Les inspections et les comptages ne sont jamais fusionnés."
+            "Génère une collection de points regroupés en cellules GPS d’environ 100 m, "
+            "avec les totaux par type. Les inspections et les comptages ne sont jamais fusionnés; "
+            "une inspection est un véhicule contrôlé, pas un comptage exhaustif du trafic."
         ),
     )
     def get(self, request):

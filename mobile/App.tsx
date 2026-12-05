@@ -511,14 +511,21 @@ function AppContent() {
     let location: { longitude: number; latitude: number } | undefined;
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
-      if (permission.granted) {
-        const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        location = { longitude: position.coords.longitude, latitude: position.coords.latitude };
+      if (!permission.granted) {
+        throw new Error('Autorisez l’accès à la position pour enregistrer ce contrôle géolocalisé.');
       }
-    } catch {
-      location = undefined;
+      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      location = { longitude: position.coords.longitude, latitude: position.coords.latitude };
+    } catch (error) {
+      savingRef.current = false;
+      Alert.alert(
+        'Position GPS requise',
+        error instanceof Error ? error.message : 'Impossible de récupérer la position du téléphone.',
+      );
+      return;
+    } finally {
+      setLoadingLabel(null);
     }
-    setLoadingLabel(null);
 
     const draft: ControlDraft = { vehicle, driver, infractions, note: note.trim(), location };
     const created = {
