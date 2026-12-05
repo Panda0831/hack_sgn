@@ -16,4 +16,9 @@ export interface AdminUserPayload {
   is_active?: boolean;
 }
 
-export type AdminUserPage = AdminUser[];
+export interface AdminUserPage {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: AdminUser[];
+}
